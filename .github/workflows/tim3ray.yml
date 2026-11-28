@@ -107,7 +107,7 @@ jobs:
         echo "sdk.dir=${ANDROID_HOME}" > local.properties
         chmod 755 gradlew
         ./gradlew licensePlaystoreReleaseReport
-        ./gradlew testPlaystoreReleaseUnitTest --tests "*HotspotShareServerTest*"
+        ./gradlew testPlaystoreDebugUnitTest --tests "*HotspotShareServerTest*"
         ./gradlew assemblePlaystoreRelease \
           -PMINIFY=${{ github.event.inputs.minify || 'true' }} \
           -Pandroid.injected.signing.store.file=$KS \
