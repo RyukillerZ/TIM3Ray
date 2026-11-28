@@ -132,14 +132,14 @@ jobs:
             || { echo "::error::geosite.dat lacks CATEGORY-ADS-ALL"; exit 1; }
           echo "dex files: $(unzip -l "$apk" | grep -c 'classes.*\.dex')  dex bytes: $(unzip -l "$apk" | awk '/classes.*\.dex/ {s+=$1} END {print s}')"
           $APKSIGNER verify --print-certs "$apk" | grep -E "certificate (DN|SHA-256)"
-          # 16 KB page size: every native library must be 16 KB aligned or it can fail to load on 16 KB devices
-          rm -rf /tmp/libs && unzip -q -o "$apk" 'lib/*' -d /tmp/libs
-          for so in $(find /tmp/libs -name '*.so'); do
+          # 16 KB page size (64-bit devices only): arm64 libraries must be 16 KB aligned or they can fail to load
+          rm -rf /tmp/libs && mkdir -p /tmp/libs && unzip -q -o "$apk" 'lib/*' -d /tmp/libs
+          for so in $(find /tmp/libs/lib/arm64-v8a -name '*.so' 2>/dev/null); do
             if readelf -lW "$so" | awk '$1=="LOAD"{print $NF}' | grep -qx "0x1000"; then
               echo "::error::$(basename $so) in $(basename $apk) is only 4 KB aligned"; exit 1
             fi
           done
-          echo "native libs: all 16 KB aligned"
+          echo "arm64 native libs 16 KB aligned: $(find /tmp/libs/lib/arm64-v8a -name '*.so' 2>/dev/null | wc -l) checked"
         done
 
     - name: Upload arm64-v8a APK
