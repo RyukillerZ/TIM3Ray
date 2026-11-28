@@ -1,0 +1,48 @@
+name: Publish test build
+
+# Attaches the APKs of a finished "Build TIM3Ray" run to a pre-release, so they can be downloaded
+# straight to a phone. TEST-signed builds are for trying on your own device, not for customers.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Run ID of the Build TIM3Ray run to publish"
+        required: true
+        type: string
+      tag:
+        description: "Tag for the pre-release, e.g. test-1"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download APKs from the build run and create a pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -e
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --dir out
+          mkdir upload
+          for d in out/*; do
+            name=$(basename "$d")
+            for f in "$d"/*.apk; do
+              [ -e "$f" ] || continue
+              case "$name" in *TEST*) suffix="-TEST";; *) suffix="";; esac
+              cp "$f" "upload/$(basename "${f%.apk}")${suffix}.apk"
+            done
+          done
+          ls -la upload
+          sha256sum upload/*.apk
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+            --title "TIM3Ray test build $TAG" \
+            --notes "Test build from run $RUN_ID. Files ending in -TEST are signed with a throwaway key: for trying on your own phone only, not for customers." \
+            upload/*.apk
