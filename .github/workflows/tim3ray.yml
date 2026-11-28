@@ -131,7 +131,7 @@ jobs:
             && echo "adblock list: CATEGORY-ADS-ALL present" \
             || { echo "::error::geosite.dat lacks CATEGORY-ADS-ALL"; exit 1; }
           echo "dex files: $(unzip -l "$apk" | grep -c 'classes.*\.dex')  dex bytes: $(unzip -l "$apk" | awk '/classes.*\.dex/ {s+=$1} END {print s}')"
-          $APKSIGNER verify --print-certs "$apk" | grep -E "Signer #1 certificate (DN|SHA-256)"
+          $APKSIGNER verify --print-certs "$apk" | grep -E "certificate (DN|SHA-256)"
           # 16 KB page size: every native library must be 16 KB aligned or it can fail to load on 16 KB devices
           rm -rf /tmp/libs && unzip -q -o "$apk" 'lib/*' -d /tmp/libs
           for so in $(find /tmp/libs -name '*.so'); do
