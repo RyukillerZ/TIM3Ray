@@ -1,0 +1,74 @@
+# Add project specific ProGuard rules here.
+# You can control the set of applied configuration files using the
+# proguardFiles setting in build.gradle.
+#
+# For more details, see
+#   http://developer.android.com/guide/developing/tools/proguard.html
+
+# If your project uses WebView with JS, uncomment the following
+# and specify the fully qualified class name to the JavaScript interface
+# class:
+#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
+#   public *;
+#}
+
+# Uncomment this to preserve the line number information for
+# debugging stack traces.
+#-keepattributes SourceFile,LineNumberTable
+
+# If you keep the line number information, uncomment this to
+# hide the original source file name.
+#-renamesourcefileattribute SourceFile
+# ---------------------------------------------------------------------------
+# TIM3Ray: rules for R8 (upstream builds with minify off, so none existed).
+# Reasoning for each block is next to it; if a release build crashes, rebuild
+# with -PMINIFY=false to confirm R8 is the cause, then widen the matching rule.
+# ---------------------------------------------------------------------------
+
+# Keep stack traces readable in crash reports
+-keepattributes SourceFile,LineNumberTable,Signature,InnerClasses,EnclosingMethod,*Annotation*
+-renamesourcefileattribute SourceFile
+
+# gomobile (libv2ray.aar): Go calls into Java by class/method name via the seq bridge.
+-keep class go.** { *; }
+-keep class libv2ray.** { *; }
+-keep interface libv2ray.** { *; }
+
+# hev-socks5-tunnel JNI registers natives on com/v2ray/ang/service/TProxyService (see compile-hevtun.sh PKGNAME)
+-keep class com.v2ray.ang.service.TProxyService { *; }
+-keep class com.v2ray.ang.service.TProxyService$Companion { *; }
+-keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
+
+# Gson: config/profile models are (de)serialised by field name and stored in MMKV.
+# Renaming a field would silently break saved profiles and generated Xray JSON.
+-keep class com.v2ray.ang.dto.** { *; }
+-keep class com.v2ray.ang.fmt.** { *; }
+-keep enum com.v2ray.ang.enums.** { *; }
+-keep class com.v2ray.ang.handler.StoredProfileReference { *; }
+-keep class com.v2ray.ang.handler.SpeedtestManager$RemoteEndpointInfo { *; }
+-keepclassmembers,allowobfuscation class * { @com.google.gson.annotations.SerializedName <fields>; }
+-keep class * extends com.google.gson.TypeAdapter
+-keep class * implements com.google.gson.TypeAdapterFactory
+-keep class * implements com.google.gson.JsonSerializer
+-keep class * implements com.google.gson.JsonDeserializer
+-keep,allowobfuscation,allowshrinking class com.google.gson.reflect.TypeToken
+-keep,allowobfuscation,allowshrinking class * extends com.google.gson.reflect.TypeToken
+
+# MMKV native bridge
+-keep class com.tencent.mmkv.** { *; }
+
+# Serializable messages passed between the UI and :daemon processes via Intent extras
+-keepclassmembers class * implements java.io.Serializable {
+    static final long serialVersionUID;
+    private static final java.io.ObjectStreamField[] serialPersistentFields;
+    private void writeObject(java.io.ObjectOutputStream);
+    private void readObject(java.io.ObjectInputStream);
+    java.lang.Object writeReplace();
+    java.lang.Object readResolve();
+}
+
+# Strip verbose/debug log calls from release builds (less work on the hot path)
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+}

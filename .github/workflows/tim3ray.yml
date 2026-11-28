@@ -1,0 +1,162 @@
+name: Build TIM3Ray
+
+# Builds a signed release APK on GitHub's servers (Android SDK, NDK, libv2ray, hev-socks5-tunnel).
+# With 4 repository secrets (APP_KEYSTORE_BASE64, APP_KEYSTORE_PASSWORD, APP_KEYSTORE_ALIAS, APP_KEY_PASSWORD)
+# the APK is release-signed. Without them it is signed with a throwaway TEST key, for trying on your own phone only.
+
+on:
+  workflow_dispatch:
+    inputs:
+      minify:
+        description: "R8 minify (true = smaller/faster; false = compare against upstream behaviour)"
+        required: false
+        default: "true"
+        type: choice
+        options: ["true", "false"]
+  push:
+    branches:
+      - main
+      - tim3ray
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        submodules: 'recursive'
+        fetch-depth: '0'
+
+    - name: Setup Android SDK
+      uses: android-actions/setup-android@v4
+      with:
+        log-accepted-android-sdk-licenses: false
+        cmdline-tools-version: '14742923'
+        packages: 'platforms;android-37.0 build-tools;37.0.0 platform-tools'
+
+    - name: Install NDK
+      run: |
+        echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager \
+          --channel=0 \
+          --install "ndk;30.0.16248370"
+        echo "NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> $GITHUB_ENV
+        sed -i '10i\
+        \
+            ndkVersion = "30.0.16248370"' ${{ github.workspace }}/V2rayNG/app/build.gradle.kts
+
+    - name: Build libhevtun (arm only)
+      run: |
+        sed -i 's/^ABIS=.*/ABIS="armeabi-v7a arm64-v8a"/' compile-hevtun.sh
+        bash compile-hevtun.sh
+        cp -r ${{ github.workspace }}/libs ${{ github.workspace }}/V2rayNG/app
+
+    - name: Fetch AndroidLibXrayLite tag
+      run: |
+        pushd AndroidLibXrayLite
+        CURRENT_TAG=$(git describe --tags --abbrev=0)
+        echo "Current tag in this repo: $CURRENT_TAG"
+        echo "CURRENT_TAG=$CURRENT_TAG" >> $GITHUB_ENV
+        popd
+
+    - name: Download libv2ray
+      uses: robinraju/release-downloader@v1.13
+      with:
+        repository: '2dust/AndroidLibXrayLite'
+        tag: ${{ env.CURRENT_TAG }}
+        fileName: 'libv2ray.aar'
+        out-file-path: V2rayNG/app/libs/
+
+    - name: Setup Java
+      uses: actions/setup-java@v6.3.0
+      with:
+        distribution: 'temurin'
+        java-version: '21'
+
+    - name: Prepare signing key
+      env:
+        KS_B64: ${{ secrets.APP_KEYSTORE_BASE64 }}
+        KS_PASS: ${{ secrets.APP_KEYSTORE_PASSWORD }}
+        KS_ALIAS: ${{ secrets.APP_KEYSTORE_ALIAS }}
+        KEY_PASS: ${{ secrets.APP_KEY_PASSWORD }}
+      run: |
+        KS="$RUNNER_TEMP/tim3ray.jks"
+        if [ -n "$KS_B64" ]; then
+          echo "$KS_B64" | base64 -d > "$KS"
+          echo "SIGNING=release" >> $GITHUB_ENV
+        else
+          # No secrets yet: sign with a throwaway key so the build can be tested on a phone.
+          # A TEST build cannot be updated by a release build (uninstall first). Never give it to customers.
+          KS_PASS=tim3raytest; KS_ALIAS=test; KEY_PASS=tim3raytest
+          keytool -genkeypair -keystore "$KS" -storepass "$KS_PASS" -keypass "$KEY_PASS" -alias "$KS_ALIAS" \
+            -keyalg RSA -keysize 2048 -validity 30 -dname "CN=TIM3Ray TEST ONLY"
+          echo "SIGNING=TEST" >> $GITHUB_ENV
+          echo "::warning::Signing secrets are missing: this is a TEST-signed build, not for customers."
+        fi
+        echo "KS=$KS" >> $GITHUB_ENV
+        echo "::add-mask::$KS_PASS"; echo "::add-mask::$KEY_PASS"
+        echo "KS_PASS=$KS_PASS" >> $GITHUB_ENV; echo "KS_ALIAS=$KS_ALIAS" >> $GITHUB_ENV; echo "KEY_PASS=$KEY_PASS" >> $GITHUB_ENV
+
+    - name: Build APK
+      run: |
+        cd ${{ github.workspace }}/V2rayNG
+        echo "sdk.dir=${ANDROID_HOME}" > local.properties
+        chmod 755 gradlew
+        ./gradlew licensePlaystoreReleaseReport
+        ./gradlew testPlaystoreReleaseUnitTest --tests "*HotspotShareServerTest*"
+        ./gradlew assemblePlaystoreRelease \
+          -PMINIFY=${{ github.event.inputs.minify || 'true' }} \
+          -Pandroid.injected.signing.store.file=$KS \
+          -Pandroid.injected.signing.store.password=$KS_PASS \
+          -Pandroid.injected.signing.key.alias=$KS_ALIAS \
+          -Pandroid.injected.signing.key.password=$KEY_PASS
+
+    - name: Verify APK (evidence for every build)
+      run: |
+        set -e
+        AAPT2=$(ls $ANDROID_HOME/build-tools/*/aapt2 | tail -1)
+        APKSIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | tail -1)
+        for apk in V2rayNG/app/build/outputs/apk/playstore/release/*.apk; do
+          echo "=== $(basename $apk) — $(du -h "$apk" | cut -f1) — signing: $SIGNING"
+          $AAPT2 dump badging "$apk" | grep -E "^package:|application-debuggable" || true
+          if $AAPT2 dump badging "$apk" | grep -q "application-debuggable"; then
+            echo "::error::$apk is debuggable"; exit 1
+          fi
+          $AAPT2 dump badging "$apk" | grep -q "name='my.tim3.ray'" || { echo "::error::wrong package name"; exit 1; }
+          unzip -p "$apk" assets/geosite.dat | strings | grep -qx "CATEGORY-ADS-ALL" \
+            && echo "adblock list: CATEGORY-ADS-ALL present" \
+            || { echo "::error::geosite.dat lacks CATEGORY-ADS-ALL"; exit 1; }
+          echo "dex files: $(unzip -l "$apk" | grep -c 'classes.*\.dex')  dex bytes: $(unzip -l "$apk" | awk '/classes.*\.dex/ {s+=$1} END {print s}')"
+          $APKSIGNER verify --print-certs "$apk" | grep -E "Signer #1 certificate (DN|SHA-256)"
+          # 16 KB page size: every native library must be 16 KB aligned or it can fail to load on 16 KB devices
+          rm -rf /tmp/libs && unzip -q -o "$apk" 'lib/*' -d /tmp/libs
+          for so in $(find /tmp/libs -name '*.so'); do
+            if readelf -lW "$so" | awk '$1=="LOAD"{print $NF}' | grep -qx "0x1000"; then
+              echo "::error::$(basename $so) in $(basename $apk) is only 4 KB aligned"; exit 1
+            fi
+          done
+          echo "native libs: all 16 KB aligned"
+        done
+
+    - name: Upload arm64-v8a APK
+      uses: actions/upload-artifact@v7
+      with:
+        name: TIM3Ray-arm64-v8a-${{ env.SIGNING }}
+        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/release/*arm64-v8a*.apk
+
+    - name: Upload armeabi-v7a APK
+      uses: actions/upload-artifact@v7
+      with:
+        name: TIM3Ray-armeabi-v7a-${{ env.SIGNING }}
+        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/release/*armeabi-v7a*.apk
+
+    - name: Upload R8 mapping (needed to read crash stack traces)
+      if: ${{ github.event.inputs.minify != 'false' }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: TIM3Ray-r8-mapping
+        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/mapping/playstoreRelease/mapping.txt

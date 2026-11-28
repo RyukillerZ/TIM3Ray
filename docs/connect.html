@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>TIM3Ray — Sambung</title>
+<style>
+  html,body{margin:0;background:#000;color:#ededed;font-family:system-ui,sans-serif}
+  main{max-width:360px;margin:0 auto;padding:48px 24px;text-align:center}
+  h1{font-size:20px;font-weight:500;margin:0 0 8px}
+  p{color:#888780;font-size:14px;line-height:1.6;margin:0 0 24px}
+  a.btn{display:block;padding:14px;border-radius:12px;text-decoration:none;font-size:15px;margin-bottom:12px}
+  .primary{background:#1D9E75;color:#fff}
+  .ghost{border:1px solid #2c2c2c;color:#ededed}
+  .err{color:#f09595}
+</style>
+</head>
+<body>
+<main>
+  <h1>TIM3Ray</h1>
+  <p id="msg">Membuka app untuk sambung…</p>
+  <a class="btn primary" id="open" href="#">Buka dalam TIM3Ray</a>
+  <a class="btn ghost" id="get" href="#">Belum ada app? Muat turun</a>
+</main>
+<script>
+// Hosted one-tap page: WhatsApp/Telegram make https:// links tappable but usually not custom schemes,
+// so you send https://YOUR-DOMAIN/connect.html?sub=<sub url>&name=<label> and this page opens tim3ray://.
+// Params: sub = subscription URL, or cfg = single vless:// / vmess:// link; name = optional label.
+(function () {
+  var APK_URL = "https://github.com/CHANGE_ME/TIM3Ray/releases/latest"; // or your Shopee / Drive link
+  var q = new URLSearchParams(location.search);
+  var sub = q.get("sub"), cfg = q.get("cfg"), name = q.get("name") || "";
+  var get = document.getElementById("get"), open = document.getElementById("open"), msg = document.getElementById("msg");
+  get.href = APK_URL;
+  if (!sub && !cfg) {
+    msg.textContent = "Link tak lengkap. Minta link baharu daripada penjual.";
+    msg.className = "err";
+    open.style.display = "none";
+    return;
+  }
+  var host = sub ? "install-sub" : "install-config";
+  var deep = "tim3ray://" + host + "?url=" + encodeURIComponent(sub || cfg) + "&connect=1" +
+             (name ? "#" + encodeURIComponent(name) : "");
+  open.href = deep;
+  location.href = deep;
+  setTimeout(function () {
+    msg.textContent = "Kalau app tak terbuka, tekan butang di bawah.";
+  }, 1500);
+})();
+</script>
+</body>
+</html>

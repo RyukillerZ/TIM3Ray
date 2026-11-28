@@ -1,0 +1,89 @@
+# TIM3Ray
+
+TIM3Ray is a rebrand of [v2rayNG](https://github.com/2dust/v2rayNG) (GPL-3.0). It keeps the same Xray core and adds one-tap connect links, built-in ad blocking and battery-friendly defaults.
+
+## Changes from upstream v2rayNG 2.4.0
+
+| Area | Change | File |
+|---|---|---|
+| Identity | `applicationId` `my.tim3.ray`, name "TIM3Ray", APK `TIM3Ray_<ver>_<abi>.apk`. Installs alongside v2rayNG without conflicts. | `app/build.gradle.kts`, `res/values/strings.xml` |
+| Xray detection | `Utils.isXray()` returns true. Upstream checked the package name, which the rebrand changes. | `util/Utils.kt` |
+| Size and speed | R8 minify and resource shrinking on (upstream release builds ship unminified). Phone ABIs only (arm64-v8a, armeabi-v7a). English resources only. | `app/build.gradle.kts`, `app/proguard-rules.pro` |
+| Ad blocking | Setting "Block ads" (on by default) adds a `geosite:category-ads-all → block` rule before the user's rules. | `core/CoreConfigManager.kt`, `ui/settings/SettingsActivity.kt` |
+| Defaults | Core log level `error` on fresh installs. Dark theme by default with true-black (#000000) surfaces. Material You dynamic colour off, so the brand colour shows. | `handler/SettingsManager.kt`, `ui/compose/Theme.kt` |
+| One-tap links | `tim3ray://install-sub?url=…&connect=1` imports the link, selects its first server and starts the VPN. Upstream opened the main screen before the import had finished. | `ui/UrlSchemeActivity.kt`, `ui/main/MainActivity.kt` |
+| Hotspot mode | Menu → Hotspot mode shares the VPN with devices on the phone's hotspot through the local proxy (one port for HTTP and SOCKS). Shows the address, port and a QR code; serves a setup page and PAC file on proxy port + 1. Clients on non-private addresses are refused. | `ui/HotspotActivity.kt`, `handler/HotspotShareServer.kt`, `core/CoreConfigManager.kt` |
+| Upstream links | Promotion menu hidden. Update check, source and support links read from `Brand.kt`. | `Brand.kt`, `AppConfig.kt`, `ui/main/MainDrawer.kt` |
+
+## Branding
+
+| What | Where |
+|---|---|
+| GitHub repo, support link, promotion link | `V2rayNG/app/src/main/java/com/v2ray/ang/Brand.kt` |
+| App name, notification channel name | `V2rayNG/app/src/main/res/values/strings.xml` (`app_name`, `notification_channel_service`) |
+| Brand colour | `BrandAccent` in `ui/compose/Theme.kt` |
+| Launcher icon | `res/mipmap-*/ic_launcher*.png` and `res/mipmap-anydpi-v26/`. In Android Studio, use *New → Image Asset* to regenerate every size from one 512×512 PNG. |
+| Status-bar icon | `res/drawable/ic_stat_name.xml` (must be a single-colour vector) |
+
+The package name `my.tim3.ray` must never change after customers have installed the app. A new package name installs as a separate app, and users would lose their saved servers.
+
+## One-tap links for customers
+
+App link format:
+
+```
+tim3ray://install-sub?url=<URL-encoded subscription URL>&connect=1#Name
+tim3ray://install-config?url=<URL-encoded vless://… link>&connect=1
+```
+
+WhatsApp and Telegram make `https://` links tappable but often not custom schemes like `tim3ray://`. Host `docs/connect.html` on any HTTPS site (Cloudflare Pages, your NAS) and send customers:
+
+```
+https://YOUR-DOMAIN/connect.html?sub=<URL-encoded sub URL>&name=TIM3VPN
+```
+
+The page opens TIM3Ray and has a download button for customers who don't have the app yet. Set `APK_URL` inside the page first. The subscription URL appears in your web server's access log, so host the page somewhere you control.
+
+## Hotspot mode
+
+Android does not route hotspot traffic through a VPN app, and a normal app cannot change that without root. Hotspot mode shares the VPN as a proxy instead:
+
+1. Connect the VPN, turn on the phone's hotspot, open Menu → Hotspot mode and switch on sharing.
+2. On the other device, join the hotspot and scan the QR code (or open `http://<phone-ip>:10809/`).
+3. Follow the page: iPhone, Windows and Mac use the PAC address (`http://<phone-ip>:10809/proxy.pac`); Android uses manual proxy `<phone-ip>` port `10808`.
+
+Limits: only apps that follow the system proxy use the VPN (browsers and most apps; many games and calling apps don't). If the VPN is off, devices that still have the proxy set lose internet until they turn the proxy off. To require a login, set a SOCKS username and password in Settings.
+
+## Building (GitHub Actions)
+
+This environment can't reach Google's Maven or the Android SDK, so the build runs on GitHub.
+
+Without the signing secrets the workflow still builds, signed with a throwaway TEST key: fine for trying on your own phone, never for customers (a release build can't update it).
+
+1. Create a signing key once and keep it safe. Losing it means customers can't update and have to uninstall first.
+   ```
+   keytool -genkeypair -v -keystore tim3ray.jks -alias tim3ray -keyalg RSA -keysize 4096 -validity 10000
+   base64 -w0 tim3ray.jks > tim3ray.jks.b64
+   ```
+2. In the repo, go to Settings → Secrets and variables → Actions and add:
+   `APP_KEYSTORE_BASE64` (contents of `tim3ray.jks.b64`), `APP_KEYSTORE_PASSWORD`, `APP_KEYSTORE_ALIAS` (`tim3ray`), `APP_KEY_PASSWORD`.
+3. Push to `main` or `tim3ray`, or open Actions → *Build TIM3Ray* → *Run workflow*.
+4. The *Verify APK* step prints the package name, debuggable flag, ad-list presence, dex size and signing certificate. The APKs are attached to the run as artifacts.
+
+If a minified build crashes, run the workflow with `minify = false`. If the crash goes away, R8 caused it: send the stack trace and the `TIM3Ray-r8-mapping` artifact.
+
+## Test checklist (on a phone)
+
+- [ ] Install over nothing; the app opens in black theme.
+- [ ] Open a `tim3ray://install-sub?...&connect=1` link: VPN permission prompt → connects without touching anything.
+- [ ] Send the same link again while connected: no duplicate subscription, stays connected.
+- [ ] Settings → Core → "Block ads" on: an ad-heavy website shows fewer ads. Turn it off: ads come back after reconnect.
+- [ ] VMess, VLESS (Reality/Vision), Trojan, Shadowsocks, Hysteria2 and WireGuard profiles all connect.
+- [ ] Hotspot mode: with VPN connected and hotspot on, the screen shows the hotspot address and a QR code.
+- [ ] From an iPhone, a Windows laptop and an Android phone on the hotspot: follow the setup page, then check the public IP in a browser is the VPN's.
+- [ ] Turn sharing off: the other devices can no longer reach port 10808.
+- [ ] Battery: `adb shell dumpsys batterystats --reset`, use for a few hours, then `adb shell dumpsys batterystats my.tim3.ray`.
+
+## Licence
+
+GPL-3.0, same as v2rayNG. Anyone who receives the APK is entitled to the source. Keep this repository public, or send the source on request, and keep the upstream copyright notices.
