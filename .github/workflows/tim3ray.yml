@@ -237,8 +237,9 @@ jobs:
 
   # Installs the APK on an Android emulator, opens a one-tap link and checks that traffic really crosses
   # the VPN to a server laid out like TIM3VPN port 80.
-  #   x86_64    = same source built for the emulator's own CPU
-  #   arm64-v8a = the exact phone APK, run through the emulator's ARM translation
+  # It runs the x86_64 build of the same source. The arm64 phone APK cannot run here: the emulator's ARM
+  # translator (libndk_translation) raises SIGILL on "mrs x0, id_aa64isar0_el1", the CPU feature probe in
+  # the Go core, which a real ARM kernel answers. Re-add arm64-v8a to the matrix if a later image handles it.
   smoke:
     needs: build
     runs-on: ubuntu-latest
@@ -247,7 +248,7 @@ jobs:
       fail-fast: false
       matrix:
         api-level: [34, 36]
-        abi: [x86_64, arm64-v8a]
+        abi: [x86_64]
     steps:
     - name: Checkout code
       uses: actions/checkout@v7
