@@ -55,21 +55,63 @@ jobs:
         bash compile-hevtun.sh
         cp -r ${{ github.workspace }}/libs ${{ github.workspace }}/V2rayNG/app
 
-    - name: Fetch AndroidLibXrayLite tag
-      run: |
-        pushd AndroidLibXrayLite
-        CURRENT_TAG=$(git describe --tags --abbrev=0)
-        echo "Current tag in this repo: $CURRENT_TAG"
-        echo "CURRENT_TAG=$CURRENT_TAG" >> $GITHUB_ENV
-        popd
-
-    - name: Download libv2ray
-      uses: robinraju/release-downloader@v1.13
+    # TIM3Ray builds its own Xray core: upstream Xray plus core/patches/ (plain VLESS on port 80 stays usable).
+    - name: Setup Go (version from AndroidLibXrayLite)
+      uses: actions/setup-go@v6
       with:
-        repository: '2dust/AndroidLibXrayLite'
-        tag: ${{ env.CURRENT_TAG }}
-        fileName: 'libv2ray.aar'
-        out-file-path: V2rayNG/app/libs/
+        go-version-file: 'AndroidLibXrayLite/go.mod'
+        cache: false
+
+    - name: Fetch and patch Xray-core
+      run: |
+        set -euo pipefail
+        PSEUDO=$(awk '$1=="github.com/xtls/xray-core"{print $2}' AndroidLibXrayLite/go.mod)
+        REV=${PSEUDO##*-}
+        echo "xray-core pinned by AndroidLibXrayLite: $PSEUDO (commit $REV)"
+        git clone --filter=blob:none https://github.com/XTLS/Xray-core "$RUNNER_TEMP/xray-core"
+        cd "$RUNNER_TEMP/xray-core"
+        git checkout --detach "$REV"
+        mkdir -p "$RUNNER_TEMP/bin"
+        # control binary: same commit, NOT patched
+        CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/bin/xray-upstream" ./main
+        for p in "$GITHUB_WORKSPACE"/core/patches/*.patch; do echo "apply $(basename $p)"; git apply --verbose "$p"; done
+        git --no-pager diff --stat
+        CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/bin/xray-tim3" ./main
+        "$RUNNER_TEMP/bin/xray-tim3" version | head -1
+
+    - name: Test core against a TIM3VPN-style non-TLS server
+      run: |
+        set -euo pipefail
+        # server side = the Xray release the VPS runs
+        curl -fsSL -o "$RUNNER_TEMP/xs.zip" https://github.com/XTLS/Xray-core/releases/download/v25.10.15/Xray-linux-64.zip
+        mkdir -p "$RUNNER_TEMP/xs" && unzip -q -o "$RUNNER_TEMP/xs.zip" -d "$RUNNER_TEMP/xs" && chmod +x "$RUNNER_TEMP/xs/xray"
+        "$RUNNER_TEMP/xs/xray" version | head -1
+        echo "127.0.0.1 my.tim3.org" | sudo tee -a /etc/hosts
+        echo "--- patched core: must connect on tcp/ws/httpupgrade/xhttp; upstream must refuse the same configs"
+        bash core/test-ntls.sh "$RUNNER_TEMP/bin/xray-tim3" "$RUNNER_TEMP/xs/xray" "$RUNNER_TEMP/bin/xray-upstream"
+        echo "--- negative control: the unpatched core as client must FAIL this test"
+        if bash core/test-ntls.sh "$RUNNER_TEMP/bin/xray-upstream" "$RUNNER_TEMP/xs/xray"; then
+          echo "::error::unpatched core passed, the test proves nothing"; exit 1
+        fi
+        echo "negative control failed as expected"
+
+    - name: Install NDK for gomobile (same as AndroidLibXrayLite)
+      run: |
+        echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --channel=0 --install "ndk;29.0.14206865"
+
+    - name: Build libv2ray.aar from the patched core
+      run: |
+        set -euo pipefail
+        export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865
+        go install golang.org/x/mobile/cmd/gomobile@latest
+        export PATH=$PATH:$(go env GOPATH)/bin
+        cd AndroidLibXrayLite
+        go mod edit -replace github.com/xtls/xray-core="$RUNNER_TEMP/xray-core"
+        gomobile init
+        go mod tidy
+        gomobile bind -v -androidapi 24 -target android/arm64,android/arm -trimpath \
+          -ldflags='-s -w -buildid= -checklinkname=0' -o "$GITHUB_WORKSPACE/V2rayNG/app/libs/libv2ray.aar" ./
+        ls -la "$GITHUB_WORKSPACE/V2rayNG/app/libs/"
 
     - name: Setup Java
       uses: actions/setup-java@v6.3.0
@@ -139,6 +181,13 @@ jobs:
               echo "::error::$(basename $so) in $(basename $apk) is only 4 KB aligned"; exit 1
             fi
           done
+          # the refusal text of upstream Xray must be gone from the core inside the APK
+          for so in $(find /tmp/libs/lib -name libgojni.so); do
+            if grep -a -q "vless without TLS or other encryption is prohibited" "$so"; then
+              echo "::error::$so still contains the upstream plain-VLESS refusal"; exit 1
+            fi
+            echo "patched core in $(basename $(dirname $so)): plain-VLESS refusal absent"
+          done
           echo "arm64 native libs 16 KB aligned: $(find /tmp/libs/lib/arm64-v8a -name '*.so' 2>/dev/null | wc -l) checked"
         done
 
@@ -153,6 +202,12 @@ jobs:
       with:
         name: TIM3Ray-armeabi-v7a-${{ env.SIGNING }}
         path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/release/*armeabi-v7a*.apk
+
+    - name: Upload core test binary (linux-amd64, for sandbox tests)
+      uses: actions/upload-artifact@v7
+      with:
+        name: xray-tim3-linux-amd64
+        path: ${{ runner.temp }}/bin/xray-tim3
 
     - name: Upload R8 mapping (needed to read crash stack traces)
       if: ${{ github.event.inputs.minify != 'false' }}

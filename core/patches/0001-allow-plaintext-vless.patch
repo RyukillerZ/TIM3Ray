@@ -1,0 +1,21 @@
+diff --git a/infra/conf/xray.go b/infra/conf/xray.go
+index 2c94ce5..30d04c4 100644
+--- a/infra/conf/xray.go
++++ b/infra/conf/xray.go
+@@ -252,14 +252,8 @@ func validateOutboundTransportSecurity(rawConfig interface{}, senderSettings *pr
+ 		return nil
+ 	}
+ 
+-	if vlessCfg, ok := rawConfig.(*VLessOutboundConfig); ok {
+-		if vlessCfg.Encryption != "" && vlessCfg.Encryption != "none" {
+-			return nil
+-		}
+-		if requiresTransportSecurity(vlessCfg.Address) {
+-			return errors.New("vless without TLS or other encryption is prohibited unless the server address is a private IP or domain")
+-		}
+-	}
++	// TIM3Ray: VLESS without TLS or VLESS Encryption is accepted for any server address.
++	// Upstream refuses it for public addresses; TIM3VPN still serves plain VLESS on port 80.
+ 
+ 	if tjCfg, ok := rawConfig.(*TrojanClientConfig); ok {
+ 		if requiresTransportSecurity(tjCfg.Servers[0].Address) {

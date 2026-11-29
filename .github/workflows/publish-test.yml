@@ -40,9 +40,11 @@ jobs:
               cp "$f" "upload/$(basename "${f%.apk}")${suffix}.apk"
             done
           done
+          # patched Xray core for Linux, used for sandbox tests of the same core the APK carries
+          [ -f out/xray-tim3-linux-amd64/xray-tim3 ] && cp out/xray-tim3-linux-amd64/xray-tim3 upload/xray-tim3-linux-amd64
           ls -la upload
-          sha256sum upload/*.apk
+          sha256sum upload/*
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
             --title "TIM3Ray test build $TAG" \
             --notes "Test build from run $RUN_ID. Files ending in -TEST are signed with a throwaway key: for trying on your own phone only, not for customers." \
-            upload/*.apk
+            upload/*
