@@ -49,9 +49,10 @@ jobs:
         \
             ndkVersion = "30.0.16248370"' ${{ github.workspace }}/V2rayNG/app/build.gradle.kts
 
-    - name: Build libhevtun (arm only)
+    # x86_64 is built only for the emulator smoke test; the APKs for phones stay arm-only.
+    - name: Build libhevtun (arm + x86_64 for the emulator test)
       run: |
-        sed -i 's/^ABIS=.*/ABIS="armeabi-v7a arm64-v8a"/' compile-hevtun.sh
+        sed -i 's/^ABIS=.*/ABIS="armeabi-v7a arm64-v8a x86_64"/' compile-hevtun.sh
         bash compile-hevtun.sh
         cp -r ${{ github.workspace }}/libs ${{ github.workspace }}/V2rayNG/app
 
@@ -116,7 +117,7 @@ jobs:
         cp -v data/*.dat assets/
         gomobile init
         go mod tidy
-        gomobile bind -v -androidapi 24 -target android/arm64,android/arm -trimpath \
+        gomobile bind -v -androidapi 24 -target android/arm64,android/arm,android/amd64 -trimpath \
           -ldflags='-s -w -buildid= -checklinkname=0' -o "$GITHUB_WORKSPACE/V2rayNG/app/libs/libv2ray.aar" ./
         ls -la "$GITHUB_WORKSPACE/V2rayNG/app/libs/"
 
@@ -160,6 +161,7 @@ jobs:
         ./gradlew testPlaystoreDebugUnitTest || echo "::warning::full unit test suite has failures (the TIM3Ray tests above passed)"
         ./gradlew assemblePlaystoreRelease \
           -PMINIFY=${{ github.event.inputs.minify || 'true' }} \
+          "-PABI_FILTERS=arm64-v8a;armeabi-v7a;x86_64" \
           -Pandroid.injected.signing.store.file=$KS \
           -Pandroid.injected.signing.store.password=$KS_PASS \
           -Pandroid.injected.signing.key.alias=$KS_ALIAS \
@@ -214,6 +216,12 @@ jobs:
         name: TIM3Ray-armeabi-v7a-${{ env.SIGNING }}
         path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/release/*armeabi-v7a*.apk
 
+    - name: Upload x86_64 APK (emulator smoke test only, not for phones)
+      uses: actions/upload-artifact@v7
+      with:
+        name: TIM3Ray-emulator-x86_64-${{ env.SIGNING }}
+        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/release/*x86_64*.apk
+
     - name: Upload core test binary (linux-amd64, for sandbox tests)
       uses: actions/upload-artifact@v7
       with:
@@ -227,8 +235,10 @@ jobs:
         name: TIM3Ray-r8-mapping
         path: ${{ github.workspace }}/V2rayNG/app/build/outputs/mapping/playstoreRelease/mapping.txt
 
-  # Installs the real arm64 APK on an Android emulator, taps a one-tap link and checks that traffic
-  # really crosses the VPN to a server laid out like TIM3VPN port 80.
+  # Installs the APK on an Android emulator, opens a one-tap link and checks that traffic really crosses
+  # the VPN to a server laid out like TIM3VPN port 80.
+  #   x86_64    = same source built for the emulator's own CPU
+  #   arm64-v8a = the exact phone APK, run through the emulator's ARM translation
   smoke:
     needs: build
     runs-on: ubuntu-latest
@@ -237,6 +247,7 @@ jobs:
       fail-fast: false
       matrix:
         api-level: [34, 36]
+        abi: [x86_64, arm64-v8a]
     steps:
     - name: Checkout code
       uses: actions/checkout@v7
@@ -244,7 +255,7 @@ jobs:
     - name: Download the APK that was just built
       uses: actions/download-artifact@v7
       with:
-        pattern: TIM3Ray-arm64-v8a-*
+        pattern: ${{ matrix.abi == 'x86_64' && 'TIM3Ray-emulator-x86_64-*' || 'TIM3Ray-arm64-v8a-*' }}
         merge-multiple: true
         path: apk
 
@@ -275,6 +286,5 @@ jobs:
       if: always()
       uses: actions/upload-artifact@v7
       with:
-        name: smoke-api${{ matrix.api-level }}
+        name: smoke-api${{ matrix.api-level }}-${{ matrix.abi }}
         path: smoke-out
-

@@ -34,6 +34,7 @@ jobs:
           mkdir upload
           for d in out/*; do
             name=$(basename "$d")
+            case "$name" in *emulator*) continue;; esac   # x86_64 build exists only for the CI emulator test
             for f in "$d"/*.apk; do
               [ -e "$f" ] || continue
               case "$name" in *TEST*) suffix="-TEST";; *) suffix="";; esac

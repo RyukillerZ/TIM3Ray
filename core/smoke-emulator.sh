@@ -71,7 +71,9 @@ run_case(){ # name query-string probe-path
   adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$enc&connect=1' $PKG" >/dev/null 2>&1
   local up=no i
   for i in $(seq 1 30); do
-    if adb shell ip -o link 2>/dev/null | grep -q ": tun"; then up=yes; break; fi
+    if adb shell ip -o link 2>/dev/null | grep -qE "^[0-9]+: tun[0-9]+"; then up=yes; break; fi
+    # stop waiting once the app's VPN process has crashed
+    adb logcat -d -b crash 2>/dev/null | grep -q "$PKG" && break
     sleep 2
   done
   local got=no body=""
@@ -87,11 +89,13 @@ run_case(){ # name query-string probe-path
   adb logcat -d > "$OUT/logcat-$name.txt" 2>/dev/null
   if [ $up = yes ] && [ $got = yes ]; then
     printf 'OK   %-4s VPN up, request crossed the tunnel (reply to emulator: %s)\n' "$name" "${body:-none}"
+    echo "  screen: $(screen_text)"
   else
     fail=1
     printf 'FAIL %-4s VPN interface=%s  request reached target=%s\n' "$name" "$up" "$got"
     echo "  screen: $(screen_text)"
-    echo "  app log:"; grep -E "$PKG|GoLog|StartCore|AndroidRuntime|FATAL|libv2ray|xray" "$OUT/logcat-$name.txt" | tail -25 | sed 's/^/    /'
+    echo "  crash report:"; grep -E " F DEBUG| F libc|AndroidRuntime| E Go +:| GoLog" "$OUT/logcat-$name.txt" | cut -c1-260 | head -45 | sed 's/^/    /'
+    echo "  app log:"; grep -E "com.v2ray.ang| E $PKG|StartCore" "$OUT/logcat-$name.txt" | cut -c1-300 | tail -15 | sed 's/^/    /'
   fi
 }
 run_case ws  "path=%2Fxvlessntls&security=none&encryption=none&host=my.tim3.org&type=ws" /smoke-ws
