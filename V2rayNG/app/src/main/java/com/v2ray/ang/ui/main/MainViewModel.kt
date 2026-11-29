@@ -1,10 +1,12 @@
 package com.v2ray.ang.ui.main
 
 import android.app.Application
+import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.ConnectionTestResult
 import com.v2ray.ang.dto.GroupMapItem
@@ -136,8 +138,17 @@ class MainViewModel(
             }
 
             is MainServiceEvent.StateStartFailure -> {
-                if (!event.message.isNullOrBlank()) {
-                    toastError(event.message)
+                // TIM3Ray: a core error is too long for a toast, so it goes to a dialog with a Copy button.
+                val report = StartFailureReport.build(
+                    message = event.message,
+                    appVersion = BuildConfig.VERSION_NAME,
+                    distribution = BuildConfig.DISTRIBUTION,
+                    androidRelease = Build.VERSION.RELEASE.orEmpty(),
+                    sdkInt = Build.VERSION.SDK_INT,
+                    device = "${Build.MANUFACTURER} ${Build.MODEL}",
+                )
+                if (report != null) {
+                    _uiState.update { it.copy(startFailureReport = report) }
                 } else {
                     toastError(R.string.toast_services_failure)
                 }
@@ -300,6 +311,10 @@ class MainViewModel(
 
             MainAction.DismissQRCodeDialog -> {
                 _uiState.update { it.copy(shareQRCodeBitmap = null) }
+            }
+
+            MainAction.DismissStartFailure -> {
+                _uiState.update { it.copy(startFailureReport = null) }
             }
 
             MainAction.ToggleService,

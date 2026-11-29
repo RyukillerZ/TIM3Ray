@@ -31,13 +31,18 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.v2ray.ang.R
 import com.v2ray.ang.dto.entities.ProfileItem
+import com.v2ray.ang.ui.compose.ConfirmDialog
 import com.v2ray.ang.ui.compose.LocalDarkTheme
 import com.v2ray.ang.ui.compose.QRCodeDialog
+import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -144,6 +149,21 @@ fun MainScreen(
     }
     if (shareQRCodeBitmap != null) {
         QRCodeDialog(bitmap = shareQRCodeBitmap, onDismiss = { onAction(MainAction.DismissQRCodeDialog) })
+    }
+    val startFailureReport = uiState.startFailureReport
+    if (startFailureReport != null) {
+        val context = LocalContext.current
+        ConfirmDialog(
+            title = stringResource(R.string.tim3_start_failure_title),
+            message = startFailureReport,
+            confirmText = stringResource(R.string.logcat_copy),
+            dismissText = stringResource(R.string.action_close),
+            onConfirm = {
+                Utils.setClipboard(context, startFailureReport)
+                onAction(MainAction.DismissStartFailure)
+            },
+            onDismiss = { onAction(MainAction.DismissStartFailure) }
+        )
     }
 
     ModalNavigationDrawer(

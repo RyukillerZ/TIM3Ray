@@ -107,6 +107,13 @@ jobs:
         export PATH=$PATH:$(go env GOPATH)/bin
         cd AndroidLibXrayLite
         go mod edit -replace github.com/xtls/xray-core="$RUNNER_TEMP/xray-core"
+        # geo data that gomobile packs into the AAR and the app copies out on first start (same step as upstream)
+        mkdir -p assets data
+        bash gen_assets.sh download
+        for f in geoip.dat geosite.dat geoip-only-cn-private.dat; do
+          [ "$(stat -c %s data/$f 2>/dev/null || echo 0)" -gt 50000 ] || { echo "::error::download of $f failed"; exit 1; }
+        done
+        cp -v data/*.dat assets/
         gomobile init
         go mod tidy
         gomobile bind -v -androidapi 24 -target android/arm64,android/arm -trimpath \
@@ -149,7 +156,8 @@ jobs:
         echo "sdk.dir=${ANDROID_HOME}" > local.properties
         chmod 755 gradlew
         ./gradlew licensePlaystoreReleaseReport
-        ./gradlew testPlaystoreDebugUnitTest --tests "*HotspotShareServerTest*"
+        ./gradlew testPlaystoreDebugUnitTest --tests "*HotspotShareServerTest*" --tests "*StartFailureReportTest*"
+        ./gradlew testPlaystoreDebugUnitTest || echo "::warning::full unit test suite has failures (the TIM3Ray tests above passed)"
         ./gradlew assemblePlaystoreRelease \
           -PMINIFY=${{ github.event.inputs.minify || 'true' }} \
           -Pandroid.injected.signing.store.file=$KS \
@@ -181,6 +189,9 @@ jobs:
               echo "::error::$(basename $so) in $(basename $apk) is only 4 KB aligned"; exit 1
             fi
           done
+          # every geo file the generated config refers to must be in the APK and load in the core
+          rm -rf /tmp/geo && mkdir -p /tmp/geo && unzip -q -o -j "$apk" 'assets/*.dat' -d /tmp/geo
+          bash core/test-geo.sh "$RUNNER_TEMP/bin/xray-tim3" /tmp/geo V2rayNG/app/src/main/assets
           # the refusal text of upstream Xray must be gone from the core inside the APK
           for so in $(find /tmp/libs/lib -name libgojni.so); do
             if grep -a -q "vless without TLS or other encryption is prohibited" "$so"; then
@@ -215,3 +226,55 @@ jobs:
       with:
         name: TIM3Ray-r8-mapping
         path: ${{ github.workspace }}/V2rayNG/app/build/outputs/mapping/playstoreRelease/mapping.txt
+
+  # Installs the real arm64 APK on an Android emulator, taps a one-tap link and checks that traffic
+  # really crosses the VPN to a server laid out like TIM3VPN port 80.
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [34, 36]
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Download the APK that was just built
+      uses: actions/download-artifact@v7
+      with:
+        pattern: TIM3Ray-arm64-v8a-*
+        merge-multiple: true
+        path: apk
+
+    - name: Server binary (the Xray release the VPS runs)
+      run: |
+        set -euo pipefail
+        curl -fsSL -o xs.zip https://github.com/XTLS/Xray-core/releases/download/v25.10.15/Xray-linux-64.zip
+        mkdir -p xs && unzip -q -o xs.zip -d xs && chmod +x xs/xray
+        ls -la apk
+
+    - name: Enable KVM
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+
+    - name: Connect on an emulator
+      uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: ${{ matrix.api-level }}
+        arch: x86_64
+        target: google_apis
+        disable-animations: true
+        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+        script: SMOKE_OUT=$GITHUB_WORKSPACE/smoke-out bash core/smoke-emulator.sh apk/*.apk xs/xray
+
+    - name: Upload screenshots and logs
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: smoke-api${{ matrix.api-level }}
+        path: smoke-out
+
