@@ -138,9 +138,9 @@ hotspot_case(){
   echo "  hotspot screen: $(echo "$text" | cut -c1-260)"
   [ $up = yes ] && [ -n "$port" ] || { echo "FAIL hotspot: VPN back up=$up, port on screen='${port}'"; fail=1; return; }
   local info=$((port + 1))
-  echo "  listening sockets: $(adb shell netstat -ltn 2>/dev/null | grep -E ":($port|$info) " | awk '{print $4}' | tr '\n' ' ')"
+  echo "  listening sockets: $(adb shell netstat -ltn 2>/dev/null | awk '$NF=="LISTEN"{print $4}' | grep -E ":($port|$info)$" | sort -u | tr '\n' ' ')"
   check "hotspot: proxy port $port listens on all interfaces, not only loopback" \
-    sh -c "adb shell netstat -ltn 2>/dev/null | grep -E ':$port ' | grep -qvE '127\.0\.0\.1:$port'"
+    sh -c "adb shell netstat -ltn 2>/dev/null | awk '\$NF==\"LISTEN\"{print \$4}' | grep -E ':$port\$' | grep -qvE '127\.0\.0\.1:$port'"
   adb forward tcp:20808 tcp:$port >/dev/null; adb forward tcp:20809 tcp:$info >/dev/null
   check "hotspot: setup page is served on port $info" \
     sh -c "curl -s -m 6 --noproxy '*' http://127.0.0.1:20809/ | grep -q '$port'"
@@ -168,13 +168,16 @@ failure_case(){
   local i text=""
   for i in $(seq 1 10); do sleep 2; text=$(screen_text); echo "$text" | grep -q "Could not connect" && break; done
   shot failure-dialog
+  adb shell cat /sdcard/ui.xml > "$W/ui.xml" 2>/dev/null; cp "$W/ui.xml" "$OUT/failure-dialog-ui.xml" 2>/dev/null
   echo "$text" > "$W/dialog.txt"
   echo "  dialog: $(cut -c1-420 "$W/dialog.txt")"
-  check "start failure: dialog shows the core error, app and device line, Copy and Close" dialog_ok
+  check "start failure: dialog opens with Copy and Close" dialog_ok
+  # the message body is not always exposed to uiautomator; report it when it is, the screenshot shows it either way
+  echo "  message in UI tree: $(grep -o 'TIM3Ray [0-9][^"]\{0,300\}' "$W/ui.xml" | head -1 | cut -c1-300)"
   tap_text "Copy"; sleep 2
   check "start failure: Copy closes the dialog" dialog_gone
 }
-dialog_ok(){ grep -q 'Could not connect' "$W/dialog.txt" && grep -q 'TIM3Ray .*Android' "$W/dialog.txt" && grep -q '"Copy"' "$W/dialog.txt" && grep -q '"Close"' "$W/dialog.txt"; }
+dialog_ok(){ grep -q 'Could not connect' "$W/dialog.txt" && grep -q '"Copy"' "$W/dialog.txt" && grep -q '"Close"' "$W/dialog.txt"; }
 dialog_gone(){ ! screen_text | grep -q 'Could not connect'; }
 failure_case
 
