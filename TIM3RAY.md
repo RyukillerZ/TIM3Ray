@@ -14,6 +14,7 @@ TIM3Ray is a rebrand of [v2rayNG](https://github.com/2dust/v2rayNG) (GPL-3.0). I
 | One-tap links | `tim3ray://install-sub?url=…&connect=1` imports the link, selects its first server and starts the VPN. Upstream opened the main screen before the import had finished. | `ui/UrlSchemeActivity.kt`, `ui/main/MainActivity.kt` |
 | Hotspot mode | Menu → Hotspot mode shares the VPN with devices on the phone's hotspot through the local proxy (one port for HTTP and SOCKS). Shows the address, port and a QR code; serves a setup page and PAC file on proxy port + 1. Clients on non-private addresses are refused. | `ui/HotspotActivity.kt`, `handler/HotspotShareServer.kt`, `core/CoreConfigManager.kt` |
 | Upstream links | Promotion menu hidden. Update check, source and support links read from `Brand.kt`. | `Brand.kt`, `AppConfig.kt`, `ui/main/MainDrawer.kt` |
+| strx core transport | New Xray transport `strx-httpupgrade` (from the strx build): HTTPUpgrade plus an optional `payload` request template with `[host] [path] [crlf] [split] [all]` placeholders (`[split]` = TCP fragmentation, DPI evasion). Empty payload behaves exactly like standard HTTPUpgrade. Client config uses `"network":"strx-httpupgrade"` + `strxSettings`. strx's device-lock DRM is intentionally NOT ported. | `core/patches/0002-strx-httpupgrade.patch`, `core/test-strx.sh` |
 
 ## Branding
 
