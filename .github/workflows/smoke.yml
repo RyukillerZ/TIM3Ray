@@ -1,0 +1,91 @@
+name: Emulator smoke test
+
+# Installs the APK of a "Build TIM3Ray" run on an Android emulator, opens a one-tap link and checks that
+# traffic really crosses the VPN to a server laid out like TIM3VPN port 80; then Hotspot mode, ad blocking
+# and the start-error dialog. Runs after every build, or by hand against an earlier run.
+#
+# It runs the x86_64 build of the same source. The arm64 phone APK cannot run here: the emulator's ARM
+# translator (libndk_translation) raises SIGILL on "mrs x0, id_aa64isar0_el1", the CPU feature probe in
+# the Go core, which a real ARM kernel answers.
+
+on:
+  workflow_call:
+    inputs:
+      run_id:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Run ID of the Build TIM3Ray run to test"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [34, 36]
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Download the x86_64 APK of the build run
+      uses: actions/download-artifact@v7
+      with:
+        pattern: TIM3Ray-emulator-x86_64-*
+        merge-multiple: true
+        path: apk
+        run-id: ${{ inputs.run_id }}
+        github-token: ${{ github.token }}
+
+    - name: Server binary (the Xray release the VPS runs)
+      run: |
+        set -euo pipefail
+        curl -fsSL -o xs.zip https://github.com/XTLS/Xray-core/releases/download/v25.10.15/Xray-linux-64.zip
+        mkdir -p xs && unzip -q -o xs.zip -d xs && chmod +x xs/xray
+        ls -la apk
+
+    - name: Enable KVM
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+
+    - name: Connect on an emulator
+      uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: ${{ matrix.api-level }}
+        arch: x86_64
+        target: google_apis
+        disable-animations: true
+        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+        script: SMOKE_OUT=$GITHUB_WORKSPACE/smoke-out bash core/smoke-emulator.sh apk/*.apk xs/xray
+
+    - name: Upload screenshots and logs
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: smoke-api${{ matrix.api-level }}-x86_64
+        path: smoke-out
+
+    - name: Publish screenshots to the smoke-shots pre-release
+      if: always()
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        cd smoke-out 2>/dev/null || exit 0
+        for f in *.png; do [ -s "$f" ] && mv "$f" "api${{ matrix.api-level }}-$f"; done
+        ls api*.png >/dev/null 2>&1 || exit 0
+        gh release view smoke-shots --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+          gh release create smoke-shots --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+            --title "Emulator smoke test screenshots" \
+            --notes "Screenshots from the latest emulator smoke test (CI). Not an app release." || true
+        gh release upload smoke-shots api*.png --clobber --repo "$GITHUB_REPOSITORY"

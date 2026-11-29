@@ -136,7 +136,7 @@ object AppConfig {
     const val APP_API_URL = "https://api.github.com/repos/${Brand.REPO}/releases"
     const val APP_ISSUES_URL = "$APP_URL/issues"
     const val APP_WIKI_MODE = "${Brand.UPSTREAM_URL}/wiki/Mode"
-    const val APP_PRIVACY_POLICY = "$GITHUB_RAW_URL/${Brand.REPO}/master/CR.md"
+    const val APP_PRIVACY_POLICY = "$GITHUB_RAW_URL/${Brand.REPO}/main/CR.md"
     const val TG_CHANNEL_URL = Brand.SUPPORT_URL
     const val DELAY_TEST_URL = "https://www.gstatic.com/generate_204"
     const val DELAY_TEST_URL2 = "https://www.google.com/generate_204"

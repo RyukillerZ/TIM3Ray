@@ -10,10 +10,10 @@ package com.v2ray.ang
  */
 object Brand {
     /** GitHub "owner/repo" of this fork. Used for update checks and the source link (GPL-3.0 requires offering source). */
-    const val REPO = "CHANGE_ME/TIM3Ray"
+    const val REPO = "RyukillerZ/TIM3Ray"
 
-    /** Support channel shown in About (Telegram, WhatsApp link, etc). */
-    const val SUPPORT_URL = "https://t.me/CHANGE_ME"
+    /** Support channel shown in About (Telegram, WhatsApp link, etc). Leave empty to hide the item. */
+    const val SUPPORT_URL = ""
 
     /** Upstream project this app is based on — keep for GPL attribution. */
     const val UPSTREAM_URL = "https://github.com/2dust/v2rayNG"

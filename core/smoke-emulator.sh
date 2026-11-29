@@ -59,6 +59,24 @@ adb shell appops set $PKG ACTIVATE_VPN allow          # same as the user tapping
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
 adb shell dumpsys package $PKG | grep -m1 versionName
 
+# taps the first on-screen element whose text or description contains $1
+tap_text(){
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > "$W/ui.xml" 2>/dev/null
+  local xy; xy=$(python3 - "$W/ui.xml" "$1" <<'PY'
+import sys, re, xml.etree.ElementTree as ET
+try: root = ET.parse(sys.argv[1]).getroot()
+except Exception: sys.exit(1)
+want = sys.argv[2].lower()
+for n in root.iter("node"):
+    if want in (n.get("text") or "").lower() or want in (n.get("content-desc") or "").lower():
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
+        print((x1 + x2) // 2, (y1 + y2) // 2); sys.exit(0)
+sys.exit(1)
+PY
+) || return 1
+  adb shell input tap $xy
+}
+shot(){ adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null; }
 screen_text(){ adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml 2>/dev/null | grep -o 'text="[^"]\+"' | sed 's/^text=//' | tr '\n' ' '; }
 
 fail=0
@@ -85,7 +103,7 @@ run_case(){ # name query-string probe-path
       sleep 3
     done
   fi
-  adb exec-out screencap -p > "$OUT/screen-$name.png" 2>/dev/null
+  shot "connected-$name"
   adb logcat -d > "$OUT/logcat-$name.txt" 2>/dev/null
   if [ $up = yes ] && [ $got = yes ]; then
     printf 'OK   %-4s VPN up, request crossed the tunnel (reply to emulator: %s)\n' "$name" "${body:-none}"
@@ -100,6 +118,71 @@ run_case(){ # name query-string probe-path
 }
 run_case ws  "path=%2Fxvlessntls&security=none&encryption=none&host=my.tim3.org&type=ws" /smoke-ws
 run_case hup "path=%2Fxvless-hup&security=none&encryption=none&host=my.tim3.org&type=httpupgrade" /smoke-hup
+
+# ---- Hotspot mode + ad blocking, on the connection the httpupgrade case left running ----
+check(){ # label, then the test command
+  local label=$1; shift
+  if "$@"; then echo "OK   $label"; else echo "FAIL $label"; fail=1; fi
+}
+hotspot_case(){
+  adb root >/dev/null 2>&1; sleep 3; adb wait-for-device   # emulator only: lets the test open the screen directly
+  adb shell am start -W -n $PKG/com.v2ray.ang.ui.HotspotActivity >/dev/null 2>&1; sleep 2
+  shot hotspot-1-off
+  tap_text "Share VPN with hotspot devices" || { echo "FAIL hotspot switch not found on screen: $(screen_text)"; fail=1; return; }
+  local i up=no
+  sleep 4
+  for i in $(seq 1 20); do adb shell ip -o link 2>/dev/null | grep -qE "^[0-9]+: tun[0-9]+" && { up=yes; break; }; sleep 2; done
+  sleep 3
+  local text; text=$(screen_text); shot hotspot-2-on
+  local port; port=$(echo "$text" | grep -o 'Port: [0-9]*' | head -1 | grep -o '[0-9]*')
+  echo "  hotspot screen: $(echo "$text" | cut -c1-260)"
+  [ $up = yes ] && [ -n "$port" ] || { echo "FAIL hotspot: VPN back up=$up, port on screen='${port}'"; fail=1; return; }
+  local info=$((port + 1))
+  echo "  listening sockets: $(adb shell netstat -ltn 2>/dev/null | grep -E ":($port|$info) " | awk '{print $4}' | tr '\n' ' ')"
+  check "hotspot: proxy port $port listens on all interfaces, not only loopback" \
+    sh -c "adb shell netstat -ltn 2>/dev/null | grep -E ':$port ' | grep -qvE '127\.0\.0\.1:$port'"
+  adb forward tcp:20808 tcp:$port >/dev/null; adb forward tcp:20809 tcp:$info >/dev/null
+  check "hotspot: setup page is served on port $info" \
+    sh -c "curl -s -m 6 --noproxy '*' http://127.0.0.1:20809/ | grep -q '$port'"
+  check "hotspot: proxy.pac points at the proxy port" \
+    sh -c "curl -s -m 6 --noproxy '*' http://127.0.0.1:20809/proxy.pac | grep -q 'PROXY .*:$port'"
+  check "hotspot: HTTP proxy carries a request through the VPN" \
+    sh -c "curl -s -m 10 --noproxy '' -x http://127.0.0.1:20808 http://93.184.215.14/smoke-hotspot-http | grep -q TIM3-SMOKE-OK && grep -qx /smoke-hotspot-http web.log"
+  check "hotspot: SOCKS5 proxy carries a request through the VPN" \
+    sh -c "curl -s -m 10 --noproxy '' --socks5-hostname 127.0.0.1:20808 http://example.org/smoke-hotspot-socks | grep -q TIM3-SMOKE-OK && grep -qx /smoke-hotspot-socks web.log"
+  # ad blocking: the server would deliver ANY request to the target, so an ad domain reaching it means no blocking
+  curl -s -m 10 --noproxy '' --socks5-hostname 127.0.0.1:20808 -o /dev/null http://doubleclick.net/smoke-ads || true
+  curl -s -m 10 --noproxy '' -x http://127.0.0.1:20808 -o /dev/null http://googleadservices.com/smoke-ads2 || true
+  check "adblock: ad domains are stopped inside the app (doubleclick.net, googleadservices.com)" \
+    sh -c "! grep -q '^/smoke-ads' web.log"
+  adb forward --remove-all >/dev/null 2>&1
+}
+hotspot_case
+
+# ---- a config the core refuses must open the error dialog with the whole message and a Copy button ----
+failure_case(){
+  local link="vless://$U@$ADDR:$PA?type=tcp&security=none&encryption=none&flow=xtls-rprx-bogus#smoke-bad"
+  local enc; enc=$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=''))" "$link")
+  adb shell am force-stop $PKG; sleep 1
+  adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$enc&connect=1' $PKG" >/dev/null 2>&1
+  local i text=""
+  for i in $(seq 1 10); do sleep 2; text=$(screen_text); echo "$text" | grep -q "Could not connect" && break; done
+  shot failure-dialog
+  echo "$text" > "$W/dialog.txt"
+  echo "  dialog: $(cut -c1-420 "$W/dialog.txt")"
+  check "start failure: dialog shows the core error, app and device line, Copy and Close" dialog_ok
+  tap_text "Copy"; sleep 2
+  check "start failure: Copy closes the dialog" dialog_gone
+}
+dialog_ok(){ grep -q 'Could not connect' "$W/dialog.txt" && grep -q 'TIM3Ray .*Android' "$W/dialog.txt" && grep -q '"Copy"' "$W/dialog.txt" && grep -q '"Close"' "$W/dialog.txt"; }
+dialog_gone(){ ! screen_text | grep -q 'Could not connect'; }
+failure_case
+
+# ---- screenshots of the main screens, for a look at the UI ----
+adb shell am force-stop $PKG; adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 3; shot main
+adb shell am start -W -n $PKG/com.v2ray.ang.ui.settings.SettingsActivity >/dev/null 2>&1; sleep 2; shot settings
+adb shell am start -W -n $PKG/com.v2ray.ang.ui.AboutActivity >/dev/null 2>&1; sleep 2; shot about
+
 adb shell am force-stop $PKG
 echo "server saw: $(grep -c ' accepted ' server.log) accepted connections; target saw: $(sort web.log | uniq -c | tr '\n' ' ')"
 [ $fail = 0 ] && echo "SMOKE TEST: ALL PASS" || { echo "SMOKE TEST: FAILED"; tail -5 server.log; exit 1; }

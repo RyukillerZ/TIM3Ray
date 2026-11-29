@@ -235,57 +235,11 @@ jobs:
         name: TIM3Ray-r8-mapping
         path: ${{ github.workspace }}/V2rayNG/app/build/outputs/mapping/playstoreRelease/mapping.txt
 
-  # Installs the APK on an Android emulator, opens a one-tap link and checks that traffic really crosses
-  # the VPN to a server laid out like TIM3VPN port 80.
-  # It runs the x86_64 build of the same source. The arm64 phone APK cannot run here: the emulator's ARM
-  # translator (libndk_translation) raises SIGILL on "mrs x0, id_aa64isar0_el1", the CPU feature probe in
-  # the Go core, which a real ARM kernel answers. Re-add arm64-v8a to the matrix if a later image handles it.
   smoke:
     needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        api-level: [34, 36]
-        abi: [x86_64]
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v7
-
-    - name: Download the APK that was just built
-      uses: actions/download-artifact@v7
-      with:
-        pattern: ${{ matrix.abi == 'x86_64' && 'TIM3Ray-emulator-x86_64-*' || 'TIM3Ray-arm64-v8a-*' }}
-        merge-multiple: true
-        path: apk
-
-    - name: Server binary (the Xray release the VPS runs)
-      run: |
-        set -euo pipefail
-        curl -fsSL -o xs.zip https://github.com/XTLS/Xray-core/releases/download/v25.10.15/Xray-linux-64.zip
-        mkdir -p xs && unzip -q -o xs.zip -d xs && chmod +x xs/xray
-        ls -la apk
-
-    - name: Enable KVM
-      run: |
-        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-        sudo udevadm control --reload-rules
-        sudo udevadm trigger --name-match=kvm
-
-    - name: Connect on an emulator
-      uses: reactivecircus/android-emulator-runner@v2
-      with:
-        api-level: ${{ matrix.api-level }}
-        arch: x86_64
-        target: google_apis
-        disable-animations: true
-        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-        script: SMOKE_OUT=$GITHUB_WORKSPACE/smoke-out bash core/smoke-emulator.sh apk/*.apk xs/xray
-
-    - name: Upload screenshots and logs
-      if: always()
-      uses: actions/upload-artifact@v7
-      with:
-        name: smoke-api${{ matrix.api-level }}-${{ matrix.abi }}
-        path: smoke-out
+    permissions:
+      contents: write   # screenshots go to the "smoke-shots" pre-release
+      actions: read
+    uses: ./.github/workflows/smoke.yml
+    with:
+      run_id: ${{ github.run_id }}
