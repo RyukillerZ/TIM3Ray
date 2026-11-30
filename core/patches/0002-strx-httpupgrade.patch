@@ -223,10 +223,10 @@ index cf244b3..7006389 100644
  		Method: http.MethodGet,
 diff --git a/transport/internet/httpupgrade/dialer_strx_test.go b/transport/internet/httpupgrade/dialer_strx_test.go
 new file mode 100644
-index 0000000..7904f90
+index 0000000..3fe41c9
 --- /dev/null
 +++ b/transport/internet/httpupgrade/dialer_strx_test.go
-@@ -0,0 +1,233 @@
+@@ -0,0 +1,214 @@
 +package httpupgrade
 +
 +import (
@@ -235,7 +235,6 @@ index 0000000..7904f90
 +	"fmt"
 +	"io"
 +	"net"
-+	"net/http"
 +	"strings"
 +	"testing"
 +	"time"
@@ -360,8 +359,10 @@ index 0000000..7904f90
 +
 +// wsStrxServer mimics the config-2 server behind Cloudflare: the decoy gets a
 +// keep-alive 200, the STRX priming request (Upgrade but no Connection: Upgrade)
-+// gets a bodiless non-101, and the real upgrade (Connection: Upgrade, from the ws
-+// transport's own handshake) gets a 101 then echoes.
++// (status 404 on the user's real node), and the upgrade request (STRX, Upgrade,
++// no Connection) gets a 101 and the socket then becomes a RAW tunnel that echoes —
++// which is how the user's my.tim3.vip node actually behaves (confirmed on-device):
++// the payload's own request is the real upgrade, there is no WebSocket framing.
 +func wsStrxServer(t *testing.T) net.Listener {
 +	ln, err := net.Listen("tcp", "127.0.0.1:0")
 +	if err != nil {
@@ -376,7 +377,7 @@ index 0000000..7904f90
 +		br := bufio.NewReader(c)
 +		for {
 +			var reqLine string
-+			hasUpgrade, hasConnUpgrade := false, false
++			hasUpgrade := false
 +			for {
 +				line, err := br.ReadString('\n')
 +				if err != nil {
@@ -389,26 +390,18 @@ index 0000000..7904f90
 +				if line == "" {
 +					break
 +				}
-+				low := strings.ToLower(line)
-+				if strings.HasPrefix(low, "upgrade:") {
++				if strings.HasPrefix(strings.ToLower(line), "upgrade:") {
 +					hasUpgrade = true
 +				}
-+				if strings.HasPrefix(low, "connection:") && strings.Contains(low, "upgrade") {
-+					hasConnUpgrade = true
-+				}
 +			}
-+			t.Logf("ws server req: %q (upgrade=%v connUpgrade=%v)", reqLine, hasUpgrade, hasConnUpgrade)
-+			switch {
-+			case strings.HasPrefix(reqLine, "POST "):
-+				body := "fl=abc\n"
-+				fmt.Fprintf(c, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: keep-alive\r\n\r\n%s", len(body), body)
-+			case hasUpgrade && hasConnUpgrade:
-+				io.WriteString(c, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: x\r\n\r\n")
-+				io.Copy(c, br)
++			t.Logf("ws server req: %q (upgrade=%v)", reqLine, hasUpgrade)
++			if hasUpgrade {
++				io.WriteString(c, "HTTP/1.1 101 Switching Protocols\r\n\r\n")
++				io.Copy(c, br) // raw tunnel echo
 +				return
-+			default:
-+				io.WriteString(c, "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n")
 +			}
++			// decoy -> 404 keep-alive (as the real node answers)
++			io.WriteString(c, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n")
 +		}
 +	}()
 +	return ln
@@ -417,10 +410,11 @@ index 0000000..7904f90
 +const cfg2Payload = "POST /cdn-cgi/trace HTTP/1.1[crlf]Host: mcmc-my.metricelltestcloud.com[crlf][crlf]" +
 +	"[split]STRX / HTTP/1.1[crlf]Host: [host][crlf]Upgrade: websocket[crlf][crlf]"
 +
-+// TestStrxWsPriming covers the type=ws path: PayloadNetDial writes the decoy and
-+// STRX priming requests and leaves the stream clean, then a real WebSocket upgrade
-+// (as gorilla performs it) succeeds on the returned conn and data round-trips.
-+func TestStrxWsPriming(t *testing.T) {
++// TestStrxWsRaw covers the type=ws strx-payload path as it behaves on the real
++// node: the decoy is drained, the STRX request gets a 101, and the connection is a
++// raw VLESS tunnel afterwards (no gorilla handshake, no framing). PayloadNetDial is
++// exactly what the ws dialer calls for a strx-payload:// host.
++func TestStrxWsRaw(t *testing.T) {
 +	ln := wsStrxServer(t)
 +	defer ln.Close()
 +	conn, err := net.DialTimeout("tcp", ln.Addr().String(), 3*time.Second)
@@ -433,27 +427,14 @@ index 0000000..7904f90
 +	// strx host recovered from strx-payload://my.tim3.vip/, path "/"
 +	pc, err := PayloadNetDial(context.Background(), conn, cfg2Payload, "my.tim3.vip", "/")
 +	if err != nil {
-+		t.Fatalf("PayloadNetDial priming failed: %v", err)
++		t.Fatalf("PayloadNetDial failed: %v", err)
 +	}
-+	req := "GET / HTTP/1.1\r\nHost: my.tim3.vip\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
-+		"Sec-WebSocket-Key: " + generateChallengeKey() + "\r\nSec-WebSocket-Version: 13\r\n\r\n"
-+	if _, err := pc.Write([]byte(req)); err != nil {
-+		t.Fatalf("upgrade write: %v", err)
-+	}
-+	br := bufio.NewReader(pc)
-+	resp, err := http.ReadResponse(br, nil)
-+	if err != nil {
-+		t.Fatalf("read upgrade response: %v", err)
-+	}
-+	if resp.StatusCode != 101 {
-+		t.Fatalf("upgrade got %d, want 101", resp.StatusCode)
-+	}
-+	want := "VLESS-WS-TUNNEL-7"
++	want := "VLESS-WS-RAW-TUNNEL-7"
 +	if _, err := pc.Write([]byte(want)); err != nil {
 +		t.Fatalf("tunnel write: %v", err)
 +	}
 +	got := make([]byte, len(want))
-+	if _, err := io.ReadFull(br, got); err != nil {
++	if _, err := io.ReadFull(pc, got); err != nil {
 +		t.Fatalf("tunnel read: %v", err)
 +	}
 +	if string(got) != want {

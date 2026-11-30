@@ -1,5 +1,5 @@
 diff --git a/transport/internet/websocket/dialer.go b/transport/internet/websocket/dialer.go
-index 0e04505..7313b28 100644
+index 0e04505..6ad99d7 100644
 --- a/transport/internet/websocket/dialer.go
 +++ b/transport/internet/websocket/dialer.go
 @@ -5,6 +5,8 @@ import (
@@ -19,93 +19,42 @@ index 0e04505..7313b28 100644
  	"github.com/xtls/xray-core/transport/internet/stat"
  	"github.com/xtls/xray-core/transport/internet/tls"
  )
-@@ -46,6 +49,27 @@ func init() {
+@@ -46,6 +49,38 @@ func init() {
  func dialWebSocket(ctx context.Context, dest net.Destination, streamSettings *internet.MemoryStreamConfig, ed []byte) (net.Conn, error) {
  	wsSettings := streamSettings.ProtocolSettings.(*Config)
  
 +	// strx payload (ws): a node whose Host is "strx-payload://<realhost>[/<path>]"
-+	// carries a raw-request payload template in wsSettings.Path. Recover the real
-+	// host and path; the payload primes the connection (decoy + [split] fragments)
-+	// inside NetDial before gorilla performs the real WebSocket upgrade on top.
-+	strxPayload, strxHost, strxURIPath := "", "", ""
-+	strxMode := false
++	// carries a raw-request payload template in wsSettings.Path. On the wire these
++	// nodes are NOT framed WebSocket: the payload's upgrade request gets a 101 and
++	// the socket then becomes a raw VLESS tunnel, exactly like the httpupgrade
++	// transport. So run the payload handshake and return the raw connection,
++	// bypassing gorilla's WebSocket handshake and framing entirely.
 +	if strings.HasPrefix(wsSettings.Host, "strx-payload://") {
 +		if u, perr := url.Parse(wsSettings.Host); perr == nil && u.Host != "" {
-+			strxMode = true
-+			strxPayload = wsSettings.Path
-+			strxHost = u.Host
-+			strxURIPath = u.Path
-+			if strxURIPath == "" {
-+				strxURIPath = "/"
++			strxPath := u.Path
++			if strxPath == "" {
++				strxPath = "/"
 +			}
-+			errors.LogError(ctx, "strx-ws: payload mode on, realhost=", strxHost, " path=", strxURIPath)
-+		} else {
-+			errors.LogError(ctx, "strx-ws: strx-payload:// prefix but parse failed, host=", wsSettings.Host)
++			errors.LogInfo(ctx, "strx-ws: raw payload mode, realhost=", u.Host, " path=", strxPath)
++			var conn net.Conn
++			var err error
++			if streamSettings.FinalMask != nil {
++				conn, err = streamSettings.FinalMask.DialTCP(ctx, dest)
++			} else {
++				conn, err = internet.DialSystem(ctx, dest, streamSettings.SocketSettings)
++			}
++			if err != nil {
++				return nil, errors.New("strx-ws: failed to dial to ", dest).Base(err)
++			}
++			pc, perr := httpupgrade.PayloadNetDial(ctx, conn, wsSettings.Path, u.Host, strxPath)
++			if perr != nil {
++				conn.Close()
++				return nil, errors.New("strx-ws: payload handshake failed").Base(perr)
++			}
++			return pc, nil
 +		}
 +	}
 +
  	dialer := &websocket.Dialer{
  		NetDial: func(network, addr string) (net.Conn, error) {
  			var conn net.Conn
-@@ -58,6 +82,14 @@ func dialWebSocket(ctx context.Context, dest net.Destination, streamSettings *in
- 			if err != nil {
- 				return nil, errors.New("failed to dial to dest").Base(err)
- 			}
-+			if strxMode {
-+				pc, perr := httpupgrade.PayloadNetDial(ctx, conn, strxPayload, strxHost, strxURIPath)
-+				if perr != nil {
-+					conn.Close()
-+					return nil, errors.New("strx payload pre-step failed").Base(perr)
-+				}
-+				return pc, nil
-+			}
- 			return conn, err
- 		},
- 		ReadBufferSize:   4 * 1024,
-@@ -129,11 +161,20 @@ func dialWebSocket(ctx context.Context, dest net.Destination, streamSettings *in
- 	if !(protocol == "ws" && dest.Port == 80) && !(protocol == "wss" && dest.Port == 443) {
- 		host += ":" + dest.Port.String()
- 	}
--	uri := protocol + "://" + host + wsSettings.GetNormalizedPath()
-+
-+	// In strx mode the real upgrade uses the host/path recovered from the
-+	// "strx-payload://" URL, not the payload template carried in wsSettings.Path.
-+	wsPath := wsSettings.GetNormalizedPath()
-+	hostHeader := wsSettings.Host
-+	if strxMode {
-+		wsPath = strxURIPath
-+		hostHeader = strxHost
-+	}
-+	uri := protocol + "://" + host + wsPath
- 
- 	header := wsSettings.GetRequestHeader()
- 	// See dialer.DialContext()
--	header.Set("Host", wsSettings.Host)
-+	header.Set("Host", hostHeader)
- 	if header.Get("Host") == "" && tConfig != nil {
- 		header.Set("Host", tConfig.ServerName)
- 	}
-@@ -145,14 +186,23 @@ func dialWebSocket(ctx context.Context, dest net.Destination, streamSettings *in
- 		header.Set("Sec-WebSocket-Protocol", base64.RawURLEncoding.EncodeToString(ed))
- 	}
- 
-+	if strxMode {
-+		errors.LogError(ctx, "strx-ws: starting gorilla upgrade uri=", uri, " Host=", header.Get("Host"))
-+	}
- 	conn, resp, err := dialer.DialContext(ctx, uri, header)
- 	if err != nil {
- 		var reason string
- 		if resp != nil {
- 			reason = resp.Status
- 		}
-+		if strxMode {
-+			errors.LogError(ctx, "strx-ws: gorilla upgrade failed uri=", uri, " reason=", reason, " err=", err.Error())
-+		}
- 		return nil, errors.New("failed to dial to (", uri, "): ", reason).Base(err)
- 	}
-+	if strxMode {
-+		errors.LogError(ctx, "strx-ws: gorilla upgrade OK, tunnel up")
-+	}
- 
- 	return NewConnection(conn, conn.RemoteAddr(), nil, wsSettings.HeartbeatPeriod), nil
- }
