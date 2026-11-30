@@ -115,9 +115,12 @@ jobs:
         GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -buildid=" -o "$RUNNER_TEMP/router/xray" ./main
         file "$RUNNER_TEMP/router/xray" | tee /dev/stderr | grep -q 'ARM aarch64'
         sudo apt-get update -qq
-        sudo apt-get install -y -qq qemu-user-static >/dev/null
+        # Newer Ubuntu images ship the emulator in qemu-user (qemu-aarch64); older ones in qemu-user-static.
+        sudo apt-get install -y -qq qemu-user-static >/dev/null 2>&1 || sudo apt-get install -y -qq qemu-user >/dev/null
+        QEMU=$(command -v qemu-aarch64-static || command -v qemu-aarch64)
+        echo "emulator: $QEMU"
         # Run the arm64 binary through qemu explicitly, so the test does not depend on binfmt setup.
-        printf '#!/bin/sh\nexec qemu-aarch64-static %s "$@"\n' "$RUNNER_TEMP/router/xray" > "$RUNNER_TEMP/router/xray-qemu"
+        printf '#!/bin/sh\nexec %s %s "$@"\n' "$QEMU" "$RUNNER_TEMP/router/xray" > "$RUNNER_TEMP/router/xray-qemu"
         chmod +x "$RUNNER_TEMP/router/xray-qemu"
         "$RUNNER_TEMP/router/xray-qemu" version | head -1
         cd "$GITHUB_WORKSPACE"
