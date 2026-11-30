@@ -41,11 +41,13 @@ cat > "c_$1.json" <<J
 J
 }
 client empty 18911 ''
-client payload 18912 ',"payload":"[split][all]"'
-client handbuilt 18913 ',"payload":"GET [path] HTTP/1.1[crlf]Host: [host][crlf][split]Upgrade: websocket[crlf]Connection: Upgrade[crlf][split]Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==[crlf]Sec-WebSocket-Version: 13[crlf][crlf]"'
+# strx-style payload: headers (with Upgrade) in fragment 1, blank line after [split].
+# The core expands [path]/[host]/[crlf], auto-injects Sec-WebSocket-* into the
+# Upgrade fragment, and writes each [split] fragment as its own TCP segment.
+client payload 18912 ',"payload":"GET [path] HTTP/1.1[crlf]Host: [host][crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf][split][crlf]"'
 
 fail=0
-for n in empty payload handbuilt; do
+for n in empty payload; do
   sp=$(grep -o '"port":189[0-9]*,"protocol":"socks"' "c_$n.json" | grep -o '189[0-9]*')
   "$CLIENT" run -c "c_$n.json" > "c_$n.log" 2>&1 & cp=$!
   sleep 2

@@ -392,15 +392,14 @@ index 0000000..4a9ea38
 +}
 diff --git a/transport/internet/strx_httpupgrade/dialer.go b/transport/internet/strx_httpupgrade/dialer.go
 new file mode 100644
-index 0000000..17692a0
+index 0000000..8a94d8f
 --- /dev/null
 +++ b/transport/internet/strx_httpupgrade/dialer.go
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,249 @@
 +package strx_httpupgrade
 +
 +import (
 +	"bufio"
-+	"bytes"
 +	"context"
 +	"crypto/rand"
 +	"encoding/base64"
@@ -444,44 +443,80 @@ index 0000000..17692a0
 +	return c.Conn.Read(b)
 +}
 +
-+// replacePlaceholders expands the payload template into the raw handshake bytes.
-+// Supported tokens (HTTP-Custom style):
-+//
-+//	[all]   -> the full standard HTTPUpgrade request that would otherwise be sent
-+//	[host]  -> the Host value
-+//	[path]  -> the request path
-+//	[crlf]  -> "\r\n"
-+//
-+// [split] is handled separately by EstablishWSTunnel (it marks TCP fragmentation points).
-+func replacePlaceholders(payload, host, path, defaultRequest string) string {
-+	r := payload
-+	r = strings.ReplaceAll(r, "[all]", defaultRequest)
-+	r = strings.ReplaceAll(r, "[host]", host)
-+	r = strings.ReplaceAll(r, "[path]", path)
-+	r = strings.ReplaceAll(r, "[crlf]", "\r\n")
-+	return r
++// splitHostPort mirrors net/url's internal splitHostPort: it never returns an
++// error, keeps an empty port when none is present, and unwraps IPv6 brackets.
++func splitHostPort(hostPort string) (host, port string) {
++	host = hostPort
++	colon := strings.LastIndexByte(host, ':')
++	if colon != -1 && validOptionalPort(host[colon:]) {
++		host, port = host[:colon], host[colon+1:]
++	}
++	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
++		host = host[1 : len(host)-1]
++	}
++	return
 +}
 +
-+// EstablishWSTunnel writes the handshake request to conn. When payload is empty it writes
-+// the standard request unchanged (identical to upstream HTTPUpgrade). When payload is set it
-+// writes the expanded template, splitting each [split] boundary into its own TCP write so the
-+// request is fragmented on the wire (transparent to a standard HTTPUpgrade server).
-+func EstablishWSTunnel(conn net.Conn, req *http.Request, payload, host, path string) error {
-+	if payload == "" {
-+		return req.Write(conn)
++func validOptionalPort(port string) bool {
++	if port == "" {
++		return true
 +	}
-+
-+	var buf bytes.Buffer
-+	if err := req.Write(&buf); err != nil {
-+		return err
++	if port[0] != ':' {
++		return false
 +	}
-+	expanded := replacePlaceholders(payload, host, path, buf.String())
++	for _, b := range port[1:] {
++		if b < '0' || b > '9' {
++			return false
++		}
++	}
++	return true
++}
 +
-+	for _, part := range strings.Split(expanded, "[split]") {
-+		if len(part) == 0 {
++// replacePlaceholders expands one payload fragment. Matches the strx build exactly:
++//
++//	[host] -> "host:port" (or "[host]:port" when host is an IPv6 literal)
++//	[path] -> path
++//	[crlf] -> "\r\n"
++//
++// It returns the expanded bytes and whether the fragment carried an upgrade
++// header (tested as "pgrade:", matching both "Upgrade:" and "upgrade:").
++func replacePlaceholders(payload, host, port, path string) ([]byte, bool) {
++	var authority string
++	if strings.Contains(host, ":") {
++		authority = "[" + host + "]:" + port
++	} else {
++		authority = host + ":" + port
++	}
++	r := strings.Replace(payload, "[host]", authority, -1)
++	r = strings.Replace(r, "[path]", path, -1)
++	r = strings.Replace(r, "[crlf]", "\r\n", -1)
++	return []byte(r), strings.Contains(payload, "pgrade:")
++}
++
++func generateChallengeKey() string {
++	var buf [16]byte
++	rand.Read(buf[:])
++	return base64.StdEncoding.EncodeToString(buf[:])
++}
++
++// EstablishWSTunnel writes the handshake request to conn, matching the strx build:
++// the payload is split on "[split]" and each non-empty fragment is written as its
++// own TCP segment (fragmentation, transparent to a standard HTTPUpgrade server).
++// Into the fragment that carries the upgrade header, a fresh Sec-WebSocket-Version
++// and Sec-WebSocket-Key are appended so the template need not include them.
++func EstablishWSTunnel(conn net.Conn, payload, host, port, path string) error {
++	for _, part := range strings.Split(payload, "[split]") {
++		b, hasUpgrade := replacePlaceholders(part, host, port, path)
++		if len(b) == 0 {
 +			continue
 +		}
-+		if _, err := conn.Write([]byte(part)); err != nil {
++		if hasUpgrade {
++			b = append(b, "Sec-WebSocket-Version: 13\r\n"...)
++			b = append(b, "Sec-WebSocket-Key: "...)
++			b = append(b, generateChallengeKey()...)
++			b = append(b, "\r\n"...)
++		}
++		if _, err := conn.Write(b); err != nil {
 +			return err
 +		}
 +	}
@@ -530,6 +565,25 @@ index 0000000..17692a0
 +		requestURL.Host = dest.Address.String()
 +	}
 +	requestURL.Path = transportConfiguration.GetNormalizedPath()
++
++	// strx payload path: build the handshake from the payload template with
++	// per-fragment TCP splitting. Empty payload falls through to the standard
++	// HTTPUpgrade request so existing (non-payload) nodes keep working.
++	if transportConfiguration.Payload != "" {
++		host, port := splitHostPort(requestURL.Host)
++		errors.LogInfo(ctx, "Using Payload: dialing TCP to ", dest)
++		if err := EstablishWSTunnel(conn, transportConfiguration.Payload, host, port, requestURL.Path); err != nil {
++			return nil, err
++		}
++		connRF := &ConnRF{Conn: conn, Req: &http.Request{Method: http.MethodGet, URL: &requestURL, Header: make(http.Header)}, First: true}
++		if transportConfiguration.Ed == 0 {
++			if _, err = connRF.Read([]byte{}); err != nil {
++				return nil, err
++			}
++		}
++		return connRF, nil
++	}
++
 +	req := &http.Request{
 +		Method: http.MethodGet,
 +		URL:    &requestURL,
@@ -544,18 +598,13 @@ index 0000000..17692a0
 +
 +	// make a valid Sec-WebSocket-Key if not present
 +	if len(req.Header.Values("Sec-WebSocket-Key")) == 0 {
-+		var buf [16]byte
-+		rand.Read(buf[:])
-+		req.Header.Set("Sec-WebSocket-Key", base64.StdEncoding.EncodeToString(buf[:]))
++		req.Header.Set("Sec-WebSocket-Key", generateChallengeKey())
 +	}
 +	if len(req.Header.Values("Sec-WebSocket-Version")) == 0 {
 +		req.Header.Set("Sec-WebSocket-Version", "13")
 +	}
 +
-+	if transportConfiguration.Payload != "" {
-+		errors.LogInfo(ctx, "Using Payload: dialing TCP to ", dest)
-+	}
-+	err = EstablishWSTunnel(conn, req, transportConfiguration.Payload, requestURL.Host, requestURL.Path)
++	err = req.Write(conn)
 +	if err != nil {
 +		return nil, err
 +	}
