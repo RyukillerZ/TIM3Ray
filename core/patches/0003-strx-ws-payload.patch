@@ -1,0 +1,84 @@
+diff --git a/transport/internet/websocket/dialer.go b/transport/internet/websocket/dialer.go
+index 0e04505..4dcbdb8 100644
+--- a/transport/internet/websocket/dialer.go
++++ b/transport/internet/websocket/dialer.go
+@@ -5,6 +5,8 @@ import (
+ 	_ "embed"
+ 	"encoding/base64"
+ 	"io"
++	"net/url"
++	"strings"
+ 	"time"
+ 
+ 	"github.com/gorilla/websocket"
+@@ -13,6 +15,7 @@ import (
+ 	"github.com/xtls/xray-core/common/net"
+ 	"github.com/xtls/xray-core/transport/internet"
+ 	"github.com/xtls/xray-core/transport/internet/browser_dialer"
++	"github.com/xtls/xray-core/transport/internet/httpupgrade"
+ 	"github.com/xtls/xray-core/transport/internet/stat"
+ 	"github.com/xtls/xray-core/transport/internet/tls"
+ )
+@@ -46,6 +49,24 @@ func init() {
+ func dialWebSocket(ctx context.Context, dest net.Destination, streamSettings *internet.MemoryStreamConfig, ed []byte) (net.Conn, error) {
+ 	wsSettings := streamSettings.ProtocolSettings.(*Config)
+ 
++	// strx payload (ws): a node whose Host is "strx-payload://<realhost>[/<path>]"
++	// carries a raw-request payload template in wsSettings.Path. Recover the real
++	// host and path; the payload primes the connection (decoy + [split] fragments)
++	// inside NetDial before gorilla performs the real WebSocket upgrade on top.
++	strxPayload, strxHost, strxURIPath := "", "", ""
++	strxMode := false
++	if strings.HasPrefix(wsSettings.Host, "strx-payload://") {
++		if u, perr := url.Parse(wsSettings.Host); perr == nil && u.Host != "" {
++			strxMode = true
++			strxPayload = wsSettings.Path
++			strxHost = u.Host
++			strxURIPath = u.Path
++			if strxURIPath == "" {
++				strxURIPath = "/"
++			}
++		}
++	}
++
+ 	dialer := &websocket.Dialer{
+ 		NetDial: func(network, addr string) (net.Conn, error) {
+ 			var conn net.Conn
+@@ -58,6 +79,14 @@ func dialWebSocket(ctx context.Context, dest net.Destination, streamSettings *in
+ 			if err != nil {
+ 				return nil, errors.New("failed to dial to dest").Base(err)
+ 			}
++			if strxMode {
++				pc, perr := httpupgrade.PayloadNetDial(ctx, conn, strxPayload, strxHost, strxURIPath)
++				if perr != nil {
++					conn.Close()
++					return nil, errors.New("strx payload pre-step failed").Base(perr)
++				}
++				return pc, nil
++			}
+ 			return conn, err
+ 		},
+ 		ReadBufferSize:   4 * 1024,
+@@ -129,11 +158,20 @@ func dialWebSocket(ctx context.Context, dest net.Destination, streamSettings *in
+ 	if !(protocol == "ws" && dest.Port == 80) && !(protocol == "wss" && dest.Port == 443) {
+ 		host += ":" + dest.Port.String()
+ 	}
+-	uri := protocol + "://" + host + wsSettings.GetNormalizedPath()
++
++	// In strx mode the real upgrade uses the host/path recovered from the
++	// "strx-payload://" URL, not the payload template carried in wsSettings.Path.
++	wsPath := wsSettings.GetNormalizedPath()
++	hostHeader := wsSettings.Host
++	if strxMode {
++		wsPath = strxURIPath
++		hostHeader = strxHost
++	}
++	uri := protocol + "://" + host + wsPath
+ 
+ 	header := wsSettings.GetRequestHeader()
+ 	// See dialer.DialContext()
+-	header.Set("Host", wsSettings.Host)
++	header.Set("Host", hostHeader)
+ 	if header.Get("Host") == "" && tConfig != nil {
+ 		header.Set("Host", tConfig.ServerName)
+ 	}
