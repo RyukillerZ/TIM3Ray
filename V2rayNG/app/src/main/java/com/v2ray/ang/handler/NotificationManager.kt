@@ -22,6 +22,7 @@ import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.min
@@ -39,17 +40,30 @@ object NotificationManager {
     private var speedNotificationJob: Job? = null
     private var mNotificationManager: NotificationManager? = null
 
+    /** Owns the speed-notification loop; its job is cancelled by [stopSpeedNotification] and [cancelNotification]. */
+    private val speedScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * TIM3Ray: channel for the foreground notification. The hidden channel is a separate channel
+     * because an app cannot block or lower a channel itself; the user switches that one off once,
+     * and switching the option back posts on the normal channel again.
+     */
+    internal fun channelIdFor(hidden: Boolean): String =
+        if (hidden) AppConfig.TIM3_HIDDEN_CHANNEL_ID else AppConfig.RAY_NG_CHANNEL_ID
+
     /**
      * Starts the speed notification.
      * @param currentConfig The current profile configuration.
      */
     fun startSpeedNotification() {
         if (MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) != true) return
+        // TIM3Ray: a hidden notification is never seen, so do not poll traffic stats for it.
+        if (SettingsManager.isNotificationHidden()) return
         if (speedNotificationJob != null || CoreServiceManager.isRunning() == false) return
 
         var lastZeroSpeed = false
 
-        speedNotificationJob = CoroutineScope(Dispatchers.IO).launch {
+        speedNotificationJob = speedScope.launch {
             while (isActive) {
                 lastZeroSpeed = updateSpeedNotificationOnce(lastZeroSpeed)
                 delay(QUERY_INTERVAL_MS)
@@ -82,9 +96,16 @@ object NotificationManager {
         restartV2RayIntent.putExtra("key", AppConfig.MSG_STATE_RESTART)
         val restartV2RayPendingIntent = PendingIntent.getBroadcast(service, NOTIFICATION_PENDING_INTENT_RESTART_V2RAY, restartV2RayIntent, flags)
 
+        val hidden = SettingsManager.isNotificationHidden()
+        if (hidden) {
+            // Nobody sees the speed line of a hidden notification; stop polling for it.
+            speedNotificationJob?.cancel()
+            speedNotificationJob = null
+        }
+
         val channelId =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                createNotificationChannel()
+                createNotificationChannel(hidden)
             } else {
                 // If earlier version channel ID is not used
                 // https://developer.android.com/reference/android/support/v4/app/NotificationCompat.Builder.html#NotificationCompat.Builder(android.content.Context)
@@ -94,7 +115,9 @@ object NotificationManager {
         mBuilder = NotificationCompat.Builder(service, channelId)
             .setSmallIcon(R.drawable.ic_stat_name)
             .setContentTitle(currentConfig?.remarks ?: service.getString(R.string.app_name))
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            // Below Android 8 there are no channels; PRIORITY_MIN is what keeps the icon out of the status bar.
+            .setPriority(if (hidden) NotificationCompat.PRIORITY_MIN else NotificationCompat.PRIORITY_LOW)
+            .setVisibility(if (hidden) NotificationCompat.VISIBILITY_SECRET else NotificationCompat.VISIBILITY_PRIVATE)
             .setOngoing(true)
             .setShowWhen(false)
             .setOnlyAlertOnce(true)
@@ -155,20 +178,33 @@ object NotificationManager {
      * @return The channel ID.
      */
     @RequiresApi(Build.VERSION_CODES.O)
-    private fun createNotificationChannel(): String {
-        val channelId = AppConfig.RAY_NG_CHANNEL_ID
+    private fun createNotificationChannel(hidden: Boolean): String {
+        val channelId = channelIdFor(hidden)
         val service = getService() ?: return channelId
+        ensureChannel(service, hidden)
+        return channelId
+    }
+
+    /**
+     * Creates the normal or the TIM3Ray hidden channel if missing. Both use IMPORTANCE_LOW: the
+     * Android docs say IMPORTANCE_MIN on a foreground-service notification makes the system post a
+     * louder "running in the background" notice instead, so hiding is done by the user switching
+     * the hidden channel off. Android 13+ then lists the service only in the Task Manager.
+     * Called from the UI process too, so the channel exists before its settings page is opened.
+     */
+    @RequiresApi(Build.VERSION_CODES.O)
+    fun ensureChannel(context: Context, hidden: Boolean) {
         NotificationHelper.ensureNotificationChannel(
-            context = service,
-            channelId = channelId,
-            channelNameRes = R.string.notification_channel_service,
+            context = context,
+            channelId = channelIdFor(hidden),
+            channelNameRes = if (hidden) R.string.tim3_notification_channel_hidden else R.string.notification_channel_service,
             // Foreground-service notifications must remain visible; LOW is silent but valid.
             importance = NotificationManager.IMPORTANCE_LOW,
         ) {
             lightColor = Color.DKGRAY
-            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            lockscreenVisibility = if (hidden) Notification.VISIBILITY_SECRET else Notification.VISIBILITY_PRIVATE
+            if (hidden) setShowBadge(false)
         }
-        return channelId
     }
 
     /**

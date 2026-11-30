@@ -229,6 +229,18 @@
     <string name="tim3_hotspot_password_on">Proxy password: on. The other device will ask for the username and password set in Settings.</string>
     <string name="tim3_hotspot_password_off">Proxy password: off. Anyone who knows your hotspot password can use the VPN. To require a login, set a SOCKS username and password in Settings.</string>
     <string name="tim3_hotspot_notes">How it works: Android does not send hotspot traffic through a VPN app, so each device sets a proxy on its Wi-Fi connection. Browsers and most apps follow it; some games and calling apps do not. Sharing uses more battery, and it stays on until you switch it off here. Switch it off when you join public Wi-Fi.</string>
+
+    <!-- TIM3Ray: auto-reconnect and hidden notification -->
+    <string name="tim3_title_auto_reconnect">Auto-reconnect</string>
+    <string name="tim3_summary_auto_reconnect">Checks the tunnel when you turn the screen on, when the network comes back and every 3 minutes while the screen is on. If no traffic gets through twice in a row, the core restarts quietly. No checks while the screen is off unless the connection is failing.</string>
+    <string name="tim3_title_hide_notification">Hide VPN notification</string>
+    <string name="tim3_summary_hide_notification">Moves the VPN notification to its own channel. Switch that channel off once below and only the system key icon stays in the status bar. The VPN keeps running.</string>
+    <string name="tim3_notification_channel_hidden">TIM3Ray (hidden)</string>
+    <string name="tim3_title_hidden_channel">Switch off the hidden channel</string>
+    <string name="tim3_summary_hidden_channel_todo">Not done yet. Tap, then turn the switch off on the Android page.</string>
+    <string name="tim3_summary_hidden_channel_done">Done. The notification is hidden; only the key icon shows.</string>
+    <string name="tim3_toast_channel_settings_unavailable">Cannot open the notification settings</string>
+    <string name="tim3_toast_setting_not_saved">The setting could not be saved</string>
     <string name="title_pref_tim3_adblock">Block ads</string>
     <string name="summary_pref_tim3_adblock">Blocks known ad and tracker domains (geosite:category-ads-all). In-app YouTube ads use the same servers as videos, so they can\'t be blocked this way.</string>
     <string name="title_pref_sniffing_enabled">Enable Sniffing</string>

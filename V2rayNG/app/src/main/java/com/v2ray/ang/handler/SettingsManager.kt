@@ -301,6 +301,22 @@ object SettingsManager {
     /** TIM3Ray: true when the local proxy is shared with other devices (Hotspot mode / LAN sharing). */
     fun isProxySharing(): Boolean = MmkvManager.decodeSettingsBool(AppConfig.PREF_PROXY_SHARING, false)
 
+    /** TIM3Ray: whether the running core is probed and reloaded when traffic stops flowing. */
+    fun isAutoReconnectEnabled(): Boolean =
+        MmkvManager.decodeSettingsBool(AppConfig.PREF_TIM3_AUTO_RECONNECT, AppConfig.DEFAULT_TIM3_AUTO_RECONNECT)
+
+    fun setAutoReconnectEnabled(enabled: Boolean) {
+        MmkvManager.encodeSettings(AppConfig.PREF_TIM3_AUTO_RECONNECT, enabled)
+    }
+
+    /** TIM3Ray: whether the VPN notification is posted on the channel the user switched off. */
+    fun isNotificationHidden(): Boolean =
+        MmkvManager.decodeSettingsBool(AppConfig.PREF_TIM3_HIDE_NOTIFICATION, AppConfig.DEFAULT_TIM3_HIDE_NOTIFICATION)
+
+    fun setNotificationHidden(hidden: Boolean) {
+        MmkvManager.encodeSettings(AppConfig.PREF_TIM3_HIDE_NOTIFICATION, hidden)
+    }
+
     /** TIM3Ray: port of the hotspot setup page and PAC file (proxy port + 1). */
     fun getHotspotInfoPort(): Int = getSocksPort() + 1
 

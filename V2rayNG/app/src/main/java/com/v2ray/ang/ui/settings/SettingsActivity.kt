@@ -21,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -64,6 +65,8 @@ class SettingsActivity : BaseComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 viewModel.refreshSystemVpnSettingsAvailability()
+                // Also picks up the hidden channel being switched off in Android settings.
+                viewModel.refreshTim3Connection()
             }
         }
     }
@@ -83,13 +86,37 @@ class SettingsActivity : BaseComponentActivity() {
         toastError(R.string.toast_system_vpn_settings_unavailable)
     }
 
+    /** TIM3Ray: opens Android's page for the hidden channel so the user can switch it off once. */
+    private fun openHiddenChannelSettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        try {
+            // The channel must exist before Android can show its page.
+            com.v2ray.ang.handler.NotificationManager.ensureChannel(this, hidden = true)
+            startActivity(
+                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, AppConfig.TIM3_HIDDEN_CHANNEL_ID)
+            )
+        } catch (error: ActivityNotFoundException) {
+            reportHiddenChannelSettingsFailure(error)
+        } catch (error: SecurityException) {
+            reportHiddenChannelSettingsFailure(error)
+        }
+    }
+
+    private fun reportHiddenChannelSettingsFailure(error: RuntimeException) {
+        LogUtil.e(AppConfig.TAG, "Cannot open notification channel settings (channel=${AppConfig.TIM3_HIDDEN_CHANNEL_ID})", error)
+        toastError(R.string.tim3_toast_channel_settings_unavailable)
+    }
+
     @Composable
     override fun ScreenContent() {
         SettingsScreen(
             viewModel = viewModel,
             onBackClick = { finish() },
             onModeHelpClicked = { Utils.openUri(this, AppConfig.APP_WIKI_MODE) },
-            onSystemVpnSettingsClicked = ::openSystemVpnSettings
+            onSystemVpnSettingsClicked = ::openSystemVpnSettings,
+            onHiddenChannelSettingsClicked = ::openHiddenChannelSettings
         )
     }
 }
@@ -100,11 +127,14 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     onBackClick: () -> Unit,
     onModeHelpClicked: () -> Unit,
-    onSystemVpnSettingsClicked: () -> Unit
+    onSystemVpnSettingsClicked: () -> Unit,
+    onHiddenChannelSettingsClicked: () -> Unit
 ) {
     val scrollState = rememberScrollState()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val systemVpnSettingsAvailable by viewModel.systemVpnSettingsAvailable.collectAsStateWithLifecycle()
+    val tim3Connection by viewModel.tim3Connection.collectAsStateWithLifecycle()
+    val tim3Scope = rememberCoroutineScope()
     var uiSettingsExpanded by rememberSaveable { mutableStateOf(true) }
     var vpnSettingsExpanded by rememberSaveable { mutableStateOf(true) }
     var coreSettingsExpanded by rememberSaveable { mutableStateOf(true) }
@@ -310,6 +340,37 @@ fun SettingsScreen(
                 onExpandedChange = { vpnSettingsExpanded = it }
             )
             if (vpnSettingsExpanded) {
+                // TIM3Ray: auto-reconnect and hidden notification.
+                SettingsSwitchItem(
+                    title = stringResource(R.string.tim3_title_auto_reconnect),
+                    summary = stringResource(R.string.tim3_summary_auto_reconnect),
+                    checked = tim3Connection.autoReconnect,
+                    onCheckedChange = {
+                        tim3Scope.launch {
+                            if (!viewModel.setAutoReconnect(it)) viewModel.toastError(R.string.tim3_toast_setting_not_saved)
+                        }
+                    }
+                )
+                SettingsSwitchItem(
+                    title = stringResource(R.string.tim3_title_hide_notification),
+                    summary = stringResource(R.string.tim3_summary_hide_notification),
+                    checked = tim3Connection.hideNotification,
+                    onCheckedChange = {
+                        tim3Scope.launch {
+                            if (!viewModel.setHideNotification(it)) viewModel.toastError(R.string.tim3_toast_setting_not_saved)
+                        }
+                    }
+                )
+                if (tim3Connection.hideNotification && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    SettingsMenuItem(
+                        title = stringResource(R.string.tim3_title_hidden_channel),
+                        subtitle = stringResource(
+                            if (tim3Connection.hiddenChannelOff) R.string.tim3_summary_hidden_channel_done
+                            else R.string.tim3_summary_hidden_channel_todo
+                        ),
+                        onClick = onHiddenChannelSettingsClicked
+                    )
+                }
                 SettingsSwitchItem(
                     title = stringResource(R.string.title_pref_ipv6_enabled),
                     summary = stringResource(R.string.summary_pref_ipv6_enabled),

@@ -5,12 +5,15 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.core.ReconnectPolicy
 import com.v2ray.ang.extension.delay
 import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
@@ -22,11 +25,14 @@ import kotlinx.coroutines.launch
  *
  * Only used from Android P and above, see CoreServiceManager.startNetworkMonitor().
  * [onHandover] is invoked on a background thread after the debounce window and may block.
+ * [onRegained] (TIM3Ray) is invoked on the callback thread when the same network comes back after
+ * it was lost; it must only schedule work, not block.
  */
 class NetworkMonitor(
     private val connectivity: ConnectivityManager,
     private val onUnderlyingNetworksChanged: (Array<Network>?) -> Unit,
     private val onHandover: () -> Unit,
+    private val onRegained: () -> Unit = {},
 ) {
     private companion object {
         const val HANDOVER_DEBOUNCE_MS = 1000L
@@ -35,6 +41,18 @@ class NetworkMonitor(
     private var upstream: Network? = null
     private var handoverJob: Job? = null
     private var registered = false
+
+    /** Owns the handover debounce job; cancelled by [unregister]. Instances are not reused. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** TIM3Ray: set when onLost reports the upstream, cleared when a network is available again. */
+    @Volatile
+    private var lostSinceAvailable = false
+
+    /** TIM3Ray: whether Android currently reports an upstream network for the tunnel. */
+    @Volatile
+    var hasUpstream: Boolean = false
+        private set
 
     /**
      * Unfortunately registerDefaultNetworkCallback is going to return our VPN interface:
@@ -56,10 +74,19 @@ class NetworkMonitor(
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             val previous = upstream
+            val event = ReconnectPolicy.classifyAvailable(previous, network, lostSinceAvailable)
             upstream = network
+            lostSinceAvailable = false
+            hasUpstream = true
             onUnderlyingNetworksChanged(arrayOf(network))
-            if (previous != null && previous != network) {
-                scheduleHandover(network)
+            when (event) {
+                ReconnectPolicy.NetworkEvent.HANDOVER -> scheduleHandover(network)
+                ReconnectPolicy.NetworkEvent.REGAINED -> {
+                    LogUtil.i(AppConfig.TAG, "NetworkMonitor: Upstream $network is back")
+                    onRegained()
+                }
+
+                ReconnectPolicy.NetworkEvent.INITIAL, ReconnectPolicy.NetworkEvent.UNCHANGED -> {}
             }
         }
 
@@ -69,6 +96,10 @@ class NetworkMonitor(
         }
 
         override fun onLost(network: Network) {
+            if (network == upstream) {
+                lostSinceAvailable = true
+                hasUpstream = false
+            }
             onUnderlyingNetworksChanged(null)
         }
     }
@@ -92,7 +123,9 @@ class NetworkMonitor(
     fun unregister() {
         handoverJob?.cancel()
         handoverJob = null
+        scope.cancel()
         upstream = null
+        hasUpstream = false
         if (!registered) return
         registered = false
         try {
@@ -105,7 +138,7 @@ class NetworkMonitor(
     private fun scheduleHandover(network: Network) {
         LogUtil.i(AppConfig.TAG, "NetworkMonitor: Upstream is now $network")
         handoverJob?.cancel()
-        handoverJob = CoroutineScope(Dispatchers.IO).launch {
+        handoverJob = scope.launch {
             try {
                 delay(HANDOVER_DEBOUNCE_MS)
                 onHandover()

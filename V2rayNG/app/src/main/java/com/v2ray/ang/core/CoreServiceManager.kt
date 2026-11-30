@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.system.OsConstants
 import androidx.core.content.ContextCompat
 import com.v2ray.ang.AppConfig
@@ -34,8 +35,10 @@ import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,6 +47,7 @@ import libv2ray.CoreController
 import libv2ray.ProcessFinder
 import java.lang.ref.SoftReference
 import java.net.InetSocketAddress
+import java.util.concurrent.atomic.AtomicBoolean
 
 object CoreServiceManager {
 
@@ -55,8 +59,27 @@ object CoreServiceManager {
     private var networkMonitor: NetworkMonitor? = null
     private val connectionTestScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** Set while a reload stops and relaunches the core; a second reload is refused meanwhile. */
+    private val reloading = AtomicBoolean(false)
+
+    /**
+     * TIM3Ray: true from a successful [startCoreLoop] until [stopCoreLoop], i.e. while the user wants
+     * the tunnel up. The watchdog only probes or reloads inside that window, and a reload that races
+     * a stop undoes its own launch.
+     */
     @Volatile
-    private var isReloading = false
+    private var serviceActive = false
+
+    /** TIM3Ray auto-reconnect: owns the probe job; children are cancelled by [stopCoreLoop]. */
+    private val watchdogScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val watchdogLock = Any()
+    private var watchdogJob: Job? = null
+
+    @Volatile
+    private var watchdogFailures = 0
+
+    @Volatile
+    private var screenOn = true
 
     /** Tun descriptor the core was started with, null in the proxy only and root run modes. */
     private var currentVpnInterface: ParcelFileDescriptor? = null
@@ -123,7 +146,10 @@ object CoreServiceManager {
 
         currentVpnInterface = vpnInterface
         launchCore(service, vpnInterface)
+        // Before the monitor registers, so an early handover is not refused by reloadCore().
+        serviceActive = true
         startNetworkMonitor(service)
+        startWatchdog(service)
     }
 
     @Throws(Exception::class)
@@ -202,6 +228,9 @@ object CoreServiceManager {
     }
 
     fun stopCoreLoop(): Boolean {
+        // First, so a probe or reload already in flight sees the session is over and undoes itself.
+        serviceActive = false
+        cancelWatchdog()
         HotspotShareServer.stop()
         connectionTestScope.coroutineContext.cancelChildren()
         val service = getService() ?: return false
@@ -249,11 +278,23 @@ object CoreServiceManager {
         if (networkMonitor != null) return
 
         val connectivity = service.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
-        networkMonitor = NetworkMonitor(
+        lateinit var monitor: NetworkMonitor
+        monitor = NetworkMonitor(
             connectivity = connectivity,
             onUnderlyingNetworksChanged = { networks -> serviceControl?.get()?.setUnderlyingNetworks(networks) },
-            onHandover = { reloadCore() },
-        ).also { it.register() }
+            onHandover = {
+                // Only the monitor this manager still owns may act; a late callback from a stopped
+                // session must not reload anything.
+                if (networkMonitor === monitor && isRunning()) {
+                    reloadCore()
+                    scheduleProbe(ReconnectPolicy.VERIFY_DELAY_MS)
+                }
+            },
+            onRegained = {
+                if (networkMonitor === monitor) scheduleProbe(ReconnectPolicy.VERIFY_DELAY_MS)
+            },
+        )
+        networkMonitor = monitor.also { it.register() }
     }
 
     /**
@@ -263,32 +304,164 @@ object CoreServiceManager {
      * The config is rebuilt on purpose, outbound server domains are resolved while building it and
      * an address resolved on a network that is gone can be unusable on the new one.
      *
+     * @param allowStopped TIM3Ray watchdog: also relaunch a core that stopped while the service is
+     *   still up (an earlier reload failed), which otherwise black-holes all traffic.
      * @return True if the core is running again.
      */
-    private fun reloadCore(): Boolean {
-        if (isReloading) return false
+    private fun reloadCore(allowStopped: Boolean = false): Boolean {
         val service = getService() ?: return false
-        if (!isRunning()) return false
+        if (!serviceActive) return false
+        val wasRunning = isRunning()
+        if (!wasRunning && !allowStopped) return false
+        if (!reloading.compareAndSet(false, true)) return false
 
         return try {
             val tunFd = currentVpnInterface
 
-            isReloading = true
             connectionTestScope.coroutineContext.cancelChildren()
-            LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload start...")
+            LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload start, wasRunning=$wasRunning")
 
-            coreController.stopLoop()
+            if (wasRunning) coreController.stopLoop()
             launchCore(service, tunFd, isReload = true)
+
+            if (!serviceActive) {
+                // stopCoreLoop() ran while this reload was relaunching; it saw no running core,
+                // so stop the one started here instead of letting it outlive the session.
+                LogUtil.w(AppConfig.TAG, "StartCore-Manager: Stop raced a core reload, stopping the relaunched core")
+                undoRacedLaunch()
+                return false
+            }
+            if (!wasRunning) {
+                // The UI showed the earlier failure; tell it the tunnel is back without a toast.
+                MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_RUNNING, "")
+            }
 
             LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload finished")
             true
         } catch (e: Exception) {
             val message = e.message?.takeUnless { it.isBlank() } ?: e.javaClass.simpleName
-            LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to reload core: $message", e)
+            LogUtil.e(
+                AppConfig.TAG,
+                "StartCore-Manager: Failed to reload core (phase=reload, guid=${MmkvManager.getSelectServer()}): $message",
+                e
+            )
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)
             false
         } finally {
-            isReloading = false
+            reloading.set(false)
+        }
+    }
+
+    /** Releases what [launchCore] acquired when a stop raced the reload that called it. */
+    private fun undoRacedLaunch() {
+        HotspotShareServer.stop()
+        try {
+            coreController.stopLoop()
+        } catch (e: Exception) {
+            LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to stop core after a raced reload (phase=stop)", e)
+        }
+        CoreNativeManager.reconcileBrowserDialer("")
+        browserDialer?.stop()
+        browserDialer = null
+        NotificationManager.cancelNotification()
+    }
+
+    /** TIM3Ray auto-reconnect: arms the watchdog for a freshly started session. */
+    private fun startWatchdog(service: Service) {
+        watchdogFailures = 0
+        screenOn = (service.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive ?: true
+        ReconnectPolicy.nextProbeDelayMs(0, screenOn)?.let { scheduleProbe(it) }
+    }
+
+    /** Replaces any pending probe with one after [delayMs]. No-op outside a session or when disabled. */
+    private fun scheduleProbe(delayMs: Long) {
+        synchronized(watchdogLock) {
+            if (!serviceActive || !SettingsManager.isAutoReconnectEnabled()) return
+            val previous = watchdogJob
+            watchdogJob = watchdogScope.launch {
+                delay(delayMs)
+                runProbe()
+            }
+            previous?.cancel()
+        }
+    }
+
+    private fun cancelWatchdog() {
+        synchronized(watchdogLock) {
+            watchdogJob?.cancel()
+            watchdogJob = null
+        }
+    }
+
+    /**
+     * One watchdog round: probe the tunnel, reload the core if [ReconnectPolicy] says so, and
+     * schedule the next round. Must stay the last thing the probe job does (see [scheduleProbe]).
+     */
+    private suspend fun runProbe() {
+        if (!serviceActive) return
+        if (reloading.get()) {
+            scheduleProbe(ReconnectPolicy.VERIFY_DELAY_MS)
+            return
+        }
+        val coreRunning = isRunning()
+        val probeOk = coreRunning && probeTunnel()
+        // measureDelay is native and ignores cancellation; drop a result a newer trigger replaced.
+        currentCoroutineContext().ensureActive()
+
+        val outcome = ReconnectPolicy.onProbeResult(
+            coreRunning = coreRunning,
+            probeSucceeded = probeOk,
+            networkAvailable = networkMonitor?.hasUpstream ?: true,
+            failuresBefore = watchdogFailures,
+        )
+        watchdogFailures = outcome.failures
+        if (outcome.reload) {
+            LogUtil.w(
+                AppConfig.TAG,
+                "StartCore-Manager: Watchdog: no traffic through the tunnel (failures=${outcome.failures}, " +
+                        "coreRunning=$coreRunning, guid=${MmkvManager.getSelectServer()}), reloading core"
+            )
+            reloadCore(allowStopped = true)
+            currentCoroutineContext().ensureActive()
+        }
+        ReconnectPolicy.nextProbeDelayMs(watchdogFailures, screenOn)?.let { scheduleProbe(it) }
+    }
+
+    /** A request through the tunnel, with the same primary and fallback test URLs as the UI test. */
+    private fun probeTunnel(): Boolean {
+        for (second in booleanArrayOf(false, true)) {
+            try {
+                if (coreController.measureDelay(SettingsManager.getDelayTestUrl(second)) >= 0) return true
+            } catch (e: Exception) {
+                LogUtil.w(
+                    AppConfig.TAG,
+                    "StartCore-Manager: Watchdog probe failed (phase=probe, fallbackUrl=$second, guid=${MmkvManager.getSelectServer()})",
+                    e
+                )
+            }
+        }
+        return false
+    }
+
+    /** Screen events: probe soon after the screen turns on; stop healthy probing while it is off. */
+    private fun onScreenStateChanged(on: Boolean) {
+        screenOn = on
+        if (on) {
+            scheduleProbe(ReconnectPolicy.VERIFY_DELAY_MS)
+        } else if (watchdogFailures == 0) {
+            cancelWatchdog()
+        }
+    }
+
+    /** TIM3Ray: re-reads the auto-reconnect and notification options after the UI changed them. */
+    private fun applyTim3Settings() {
+        if (!serviceActive) return
+        NotificationManager.showNotification(currentConfig)
+        NotificationManager.startSpeedNotification()
+        if (SettingsManager.isAutoReconnectEnabled()) {
+            ReconnectPolicy.nextProbeDelayMs(watchdogFailures, screenOn)?.let { scheduleProbe(it) }
+        } else {
+            cancelWatchdog()
         }
     }
 
@@ -331,7 +504,7 @@ object CoreServiceManager {
      */
     private fun measureV2rayDelay(requestId: String) {
         val service = getService() ?: return
-        if (!isRunning() || isReloading) {
+        if (!isRunning() || reloading.get()) {
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_CANCEL, "", requestId)
             return
         }
@@ -534,17 +707,21 @@ object CoreServiceManager {
                     if (isOrderedBroadcast) resultCode = Activity.RESULT_OK
                     measureV2rayDelay(intent.getStringExtra("content").orEmpty())
                 }
+
+                AppConfig.MSG_TIM3_SETTINGS_CHANGED -> applyTim3Settings()
             }
 
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
                     LogUtil.i(AppConfig.TAG, "StartCore-Manager: Screen off")
                     NotificationManager.stopSpeedNotification()
+                    onScreenStateChanged(false)
                 }
 
                 Intent.ACTION_SCREEN_ON -> {
                     LogUtil.i(AppConfig.TAG, "StartCore-Manager: Screen on")
                     NotificationManager.startSpeedNotification()
+                    onScreenStateChanged(true)
                 }
             }
         }

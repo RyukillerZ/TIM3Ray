@@ -9,6 +9,7 @@
 set -u
 CLIENT=$(realpath "$1"); SERVER=$(realpath "$2")
 ADDR=${ADDR:-my.tim3.org}
+CLIENT_WAIT=${CLIENT_WAIT:-2}   # seconds for the client to start listening (raise it under qemu)
 W=$(mktemp -d); cd "$W"
 U=11111111-2222-4333-8444-555555555555
 PS=18901; WEB=18909
@@ -53,7 +54,7 @@ fail=0
 for n in normal payload; do
   sp=$(grep -o '"port":189[0-9]*,"protocol":"socks"' "c_$n.json" | grep -o '189[0-9]*')
   "$CLIENT" run -c "c_$n.json" > "c_$n.log" 2>&1 & cp=$!
-  sleep 2
+  sleep "$CLIENT_WAIT"
   body=$(curl -s -m 8 --noproxy '' --socks5-hostname 127.0.0.1:$sp http://127.0.0.1:$WEB/ || true)
   kill $cp 2>/dev/null; wait $cp 2>/dev/null
   if [ "$body" = "TIM3-STRX-OK" ]; then res=PASS; else res=FAIL; fail=1; grep -iE "strx request|fail" "c_$n.log" | tail -4; fi

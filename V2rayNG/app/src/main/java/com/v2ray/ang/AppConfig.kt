@@ -64,6 +64,12 @@ object AppConfig {
     const val PREF_TIM3_ADBLOCK = "pref_tim3_adblock"
     const val DEFAULT_TIM3_ADBLOCK = true
     const val GEOSITE_ADS = "geosite:category-ads-all"
+
+    // TIM3Ray: auto-reconnect watchdog and hidden VPN notification
+    const val PREF_TIM3_AUTO_RECONNECT = "pref_tim3_auto_reconnect"
+    const val DEFAULT_TIM3_AUTO_RECONNECT = true
+    const val PREF_TIM3_HIDE_NOTIFICATION = "pref_tim3_hide_notification"
+    const val DEFAULT_TIM3_HIDE_NOTIFICATION = false
     const val PREF_IPV6_ENABLED = "pref_ipv6_enabled"
     const val PREF_PREFER_IPV6 = "pref_prefer_ipv6"
     const val PREF_PROXY_SHARING = "pref_proxy_sharing_enabled"
@@ -207,9 +213,16 @@ object AppConfig {
     const val MSG_SUB_UPDATE_START = 8
     const val MSG_SUB_UPDATE_CANCEL = 81
 
+    /** TIM3Ray: the UI changed auto-reconnect or notification settings; the daemon re-reads them. */
+    const val MSG_TIM3_SETTINGS_CHANGED = 91
+
     /** Notification channel IDs and names. */
     // Use a new ID because Android does not let an app raise an existing channel's importance.
     const val RAY_NG_CHANNEL_ID = "CORE_M_CH_ID_V2"
+
+    // TIM3Ray: second channel for the "hide notification" option. The user switches this channel off
+    // once in Android settings; the VPN keeps running and only the system key icon shows.
+    const val TIM3_HIDDEN_CHANNEL_ID = "TIM3_HIDDEN_CH_ID_V1"
 
     /** Protocols Scheme **/
     const val VMESS = "vmess://"

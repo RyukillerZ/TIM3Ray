@@ -43,6 +43,8 @@ jobs:
           done
           # patched Xray core for Linux, used for sandbox tests of the same core the APK carries
           [ -f out/xray-tim3-linux-amd64/xray-tim3 ] && cp out/xray-tim3-linux-amd64/xray-tim3 upload/xray-tim3-linux-amd64
+          # same patched core for routers (OpenWrt aarch64, e.g. Xiaomi AX9000)
+          [ -f out/xray-tim3-linux-arm64/xray ] && cp out/xray-tim3-linux-arm64/xray upload/xray-tim3-linux-arm64
           ls -la upload
           sha256sum upload/*
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
