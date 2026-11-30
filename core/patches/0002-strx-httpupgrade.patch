@@ -1,8 +1,8 @@
 diff --git a/transport/internet/httpupgrade/dialer.go b/transport/internet/httpupgrade/dialer.go
-index cf244b3..2b88beb 100644
+index cf244b3..8311c6c 100644
 --- a/transport/internet/httpupgrade/dialer.go
 +++ b/transport/internet/httpupgrade/dialer.go
-@@ -45,6 +45,108 @@ func (c *ConnRF) Read(b []byte) (int, error) {
+@@ -45,6 +45,109 @@ func (c *ConnRF) Read(b []byte) (int, error) {
  	return c.Conn.Read(b)
  }
  
@@ -58,11 +58,12 @@ index cf244b3..2b88beb 100644
 +// It returns the expanded bytes and whether the fragment carried an upgrade
 +// header (tested as "pgrade:", matching both "Upgrade:" and "upgrade:").
 +func replacePlaceholders(payload, host, port, path string) ([]byte, bool) {
-+	var authority string
++	authority := host
 +	if strings.Contains(host, ":") {
-+		authority = "[" + host + "]:" + port
-+	} else {
-+		authority = host + ":" + port
++		authority = "[" + host + "]"
++	}
++	if port != "" {
++		authority = authority + ":" + port
 +	}
 +	r := strings.Replace(payload, "[host]", authority, -1)
 +	r = strings.Replace(r, "[path]", path, -1)
@@ -111,7 +112,7 @@ index cf244b3..2b88beb 100644
  func dialhttpUpgrade(ctx context.Context, dest net.Destination, streamSettings *internet.MemoryStreamConfig) (net.Conn, error) {
  	transportConfiguration := streamSettings.ProtocolSettings.(*Config)
  
-@@ -86,6 +188,25 @@ func dialhttpUpgrade(ctx context.Context, dest net.Destination, streamSettings *
+@@ -86,6 +189,25 @@ func dialhttpUpgrade(ctx context.Context, dest net.Destination, streamSettings *
  	if requestURL.Host == "" {
  		requestURL.Host = dest.Address.String()
  	}

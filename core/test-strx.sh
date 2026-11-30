@@ -41,13 +41,14 @@ J
 }
 # normal path (no markers) -> standard httpupgrade, must keep working
 client normal 18911 '"/xvless-hup"'
-# strx payload in path: decoy fragment + [split] + real upgrade request to /xvless-hup
-client payload 18912 '"GET /xvless-hup HTTP/1.1[crlf]Host: [host][crlf]Upgrade: websocket[crlf][crlf]"'
-# payload with a [split] decoy first, like a real strx node
-client decoysplit 18913 '"POST /cdn-cgi/trace HTTP/1.1[crlf]Host: decoy.example.com[crlf][crlf][split]GET /xvless-hup HTTP/1.1[crlf]Host: [host][crlf]Upgrade: websocket[crlf][crlf]"'
+# payload template: placeholders + auto-injected Sec-WebSocket-*. A standard server
+# needs Connection+Upgrade, so a payload meant for a standard server includes them.
+client payload 18912 '"GET /xvless-hup HTTP/1.1[crlf]Host: [host][crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf][crlf]"'
+# [split] fragmentation inside one request (TCP reassembled by the server)
+client splitfrag 18913 '"GET /xvless-hup HTTP/1.1[crlf]Host: [host][crlf][split]Upgrade: websocket[crlf]Connection: Upgrade[crlf][crlf]"'
 
 fail=0
-for n in normal payload decoysplit; do
+for n in normal payload splitfrag; do
   sp=$(grep -o '"port":189[0-9]*,"protocol":"socks"' "c_$n.json" | grep -o '189[0-9]*')
   "$CLIENT" run -c "c_$n.json" > "c_$n.log" 2>&1 & cp=$!
   sleep 2
