@@ -1,18 +1,27 @@
 diff --git a/transport/internet/httpupgrade/dialer.go b/transport/internet/httpupgrade/dialer.go
-index cf244b3..8311c6c 100644
+index cf244b3..35e8f4e 100644
 --- a/transport/internet/httpupgrade/dialer.go
 +++ b/transport/internet/httpupgrade/dialer.go
-@@ -45,6 +45,109 @@ func (c *ConnRF) Read(b []byte) (int, error) {
+@@ -5,6 +5,7 @@ import (
+ 	"context"
+ 	"crypto/rand"
+ 	"encoding/base64"
++	"io"
+ 	"net/http"
+ 	"net/url"
+ 	"strings"
+@@ -45,6 +46,153 @@ func (c *ConnRF) Read(b []byte) (int, error) {
  	return c.Conn.Read(b)
  }
  
-+// --- strx-style payload handshake (HTTP-Custom) ---
++// --- strx-style payload handshake (HTTP-Custom / Injector) ---
 +//
 +// strx (v2rayNG 2.0.13-strx) overloads the HTTPUpgrade `path` field: when it
 +// contains the "[crlf]" marker it is treated as a raw HTTP-request template with
-+// placeholders, instead of a URL path. This lets a payload be carried inside a
-+// plain `type=httpupgrade` node (host=..., path=<payload>), which is how strx
-+// nodes are distributed. The following reproduces strx's dialer behaviour.
++// placeholders instead of a URL path. This lets a payload ride inside a plain
++// `type=httpupgrade` node (host=..., path=<payload>), which is how strx nodes are
++// distributed. The logic below reproduces strx's dialer byte-for-byte, as recovered
++// from its (packed) arm64 binary: strx_httpupgrade.EstablishWSTunnel.
 +
 +// payloadMode reports whether a path is a strx payload template rather than a URL
 +// path. A real URL path never contains the "[crlf]" marker.
@@ -77,13 +86,42 @@ index cf244b3..8311c6c 100644
 +	return base64.StdEncoding.EncodeToString(buf[:])
 +}
 +
-+// EstablishWSTunnel writes the handshake request to conn, matching strx: the
-+// payload is split on "[split]" and each non-empty fragment is written as its own
-+// TCP segment (fragmentation, transparent to a standard HTTPUpgrade server). Into
-+// the fragment that carries an upgrade header, a fresh Sec-WebSocket-Version and
-+// Sec-WebSocket-Key are inserted at the end of the header block, so the template
-+// need not include them and the request body is never corrupted.
-+func EstablishWSTunnel(ctx context.Context, conn net.Conn, payload, host, port, path string) error {
++// payloadConn serves reads from the handshake's buffered reader first (it may
++// already hold bytes the server sent right after the 101 line), then falls through
++// to the raw connection.
++type payloadConn struct {
++	net.Conn
++	reader *bufio.Reader
++}
++
++func (c *payloadConn) Read(b []byte) (int, error) {
++	if c.reader != nil {
++		if n := c.reader.Buffered(); n > 0 {
++			if n > len(b) {
++				n = len(b)
++			}
++			return c.reader.Read(b[:n])
++		}
++		c.reader = nil
++	}
++	return c.Conn.Read(b)
++}
++
++// EstablishWSTunnel performs the strx payload handshake on conn and returns the
++// buffered reader that must be used for every subsequent read. strx processes the
++// fragments interleaved: the payload is split on "[split]" and, for each non-empty
++// fragment, strx writes the request and then reads one HTTP response back BEFORE
++// sending the next fragment, reusing a single 4096-byte bufio.Reader.
++//
++//   - A fragment carrying an upgrade header ("pgrade:") gets a fresh
++//     Sec-WebSocket-Version/Key injected at the end of its header block; its
++//     response must have status code 101 (strx checks only the status code — no
++//     Upgrade/Connection header check). Its body is the tunnel and is left untouched.
++//   - Any other fragment is a decoy (e.g. a request to a whitelisted host to fool
++//     DPI); strx reads its response and drains the body to io.Discard so the
++//     keep-alive connection is ready for the next request.
++func EstablishWSTunnel(ctx context.Context, conn net.Conn, payload, host, port, path string) (*bufio.Reader, error) {
++	reader := bufio.NewReaderSize(conn, 4096)
 +	for _, part := range strings.Split(payload, "[split]") {
 +		b, hasUpgrade := replacePlaceholders(part, host, port, path)
 +		if len(b) == 0 {
@@ -101,40 +139,185 @@ index cf244b3..8311c6c 100644
 +				b = append(b, inject...)
 +			}
 +		}
-+		errors.LogInfo(ctx, "strx request bytes >>>", string(b), "<<<")
 +		if _, err := conn.Write(b); err != nil {
-+			return err
++			return nil, err
 +		}
++		resp, err := http.ReadResponse(reader, nil) // nolint:bodyclose
++		if err != nil {
++			return nil, err
++		}
++		if hasUpgrade {
++			if resp.StatusCode != 101 {
++				return nil, errors.New("strx: handshake got status ", resp.StatusCode, ", want 101")
++			}
++			// Upgrade fragment: the response body IS the tunnel stream; leave it and
++			// keep reading through `reader`.
++			continue
++		}
++		// Decoy fragment: consume its response fully so the next request is clean.
++		io.Copy(io.Discard, resp.Body)
++		resp.Body.Close()
 +	}
-+	return nil
++	return reader, nil
 +}
 +
  func dialhttpUpgrade(ctx context.Context, dest net.Destination, streamSettings *internet.MemoryStreamConfig) (net.Conn, error) {
  	transportConfiguration := streamSettings.ProtocolSettings.(*Config)
  
-@@ -86,6 +189,25 @@ func dialhttpUpgrade(ctx context.Context, dest net.Destination, streamSettings *
+@@ -86,6 +234,21 @@ func dialhttpUpgrade(ctx context.Context, dest net.Destination, streamSettings *
  	if requestURL.Host == "" {
  		requestURL.Host = dest.Address.String()
  	}
 +
 +	// strx payload path: when the configured path is a raw-request template, build
-+	// the handshake from it (placeholders + [split] fragmentation) instead of using
-+	// it as a URL path. Existing nodes (normal paths) are unaffected.
++	// the handshake from it (placeholders + [split] fragments, each with its own
++	// response read back) instead of using it as a URL path. Nodes with a normal
++	// path are unaffected.
 +	if payloadMode(transportConfiguration.Path) {
 +		host, port := splitHostPort(requestURL.Host)
-+		errors.LogInfo(ctx, "Using Payload: dialing TCP to ", dest, " host=", host, " port=", port)
-+		if err := EstablishWSTunnel(ctx, conn, transportConfiguration.Path, host, port, requestURL.Path); err != nil {
++		errors.LogInfo(ctx, "strx payload handshake to ", dest, " host=", host)
++		reader, err := EstablishWSTunnel(ctx, conn, transportConfiguration.Path, host, port, requestURL.Path)
++		if err != nil {
 +			return nil, err
 +		}
-+		connRF := &ConnRF{Conn: conn, Req: &http.Request{Method: http.MethodGet, URL: &requestURL, Header: make(http.Header)}, First: true}
-+		if transportConfiguration.Ed == 0 {
-+			if _, err = connRF.Read([]byte{}); err != nil {
-+				return nil, err
-+			}
-+		}
-+		return connRF, nil
++		return &payloadConn{Conn: conn, reader: reader}, nil
 +	}
 +
  	requestURL.Path = transportConfiguration.GetNormalizedPath()
  	req := &http.Request{
  		Method: http.MethodGet,
+diff --git a/transport/internet/httpupgrade/dialer_strx_test.go b/transport/internet/httpupgrade/dialer_strx_test.go
+new file mode 100644
+index 0000000..ee980bc
+--- /dev/null
++++ b/transport/internet/httpupgrade/dialer_strx_test.go
+@@ -0,0 +1,129 @@
++package httpupgrade
++
++import (
++	"bufio"
++	"context"
++	"fmt"
++	"io"
++	"net"
++	"strings"
++	"testing"
++	"time"
++)
++
++// strxMockServer stands in for a Cloudflare-fronted strx node: it answers the
++// decoy request with a keep-alive 200, then answers the real upgrade request with
++// a BARE "101 Switching Protocols" (no Upgrade/Connection headers, as strx servers
++// often do), then echoes tunnel bytes. include101Headers toggles the bare vs full
++// 101 to prove the status-only check.
++func strxMockServer(t *testing.T, include101Headers bool) net.Listener {
++	ln, err := net.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	go func() {
++		c, err := ln.Accept()
++		if err != nil {
++			return
++		}
++		defer c.Close()
++		br := bufio.NewReader(c)
++		for {
++			var reqLine string
++			hasUpgrade := false
++			for {
++				line, err := br.ReadString('\n')
++				if err != nil {
++					return
++				}
++				line = strings.TrimRight(line, "\r\n")
++				if reqLine == "" {
++					reqLine = line
++				}
++				if line == "" {
++					break
++				}
++				if strings.HasPrefix(strings.ToLower(line), "upgrade:") {
++					hasUpgrade = true
++				}
++			}
++			t.Logf("server saw request: %q (upgrade=%v)", reqLine, hasUpgrade)
++			if !hasUpgrade {
++				body := "fl=abc\nip=1.2.3.4\nts=0\n"
++				fmt.Fprintf(c, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: keep-alive\r\n\r\n%s", len(body), body)
++				continue
++			}
++			if include101Headers {
++				io.WriteString(c, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: x\r\n\r\n")
++			} else {
++				io.WriteString(c, "HTTP/1.1 101 Switching Protocols\r\n\r\n")
++			}
++			io.Copy(c, br) // echo tunnel (blocking so defer Close does not race)
++			return
++		}
++	}()
++	return ln
++}
++
++// the exact payload a strx node distributes: a decoy request to a whitelisted host,
++// then [split], then the real upgrade request (method and headers verbatim).
++const strxUserPayload = "POST /cdn-cgi/trace HTTP/1.1[crlf]Host: mcmc-my.metricelltestcloud.com[crlf][crlf]" +
++	"[split]CF-RAY /xvless-hup HTTP/1.1[crlf]Host: [host][crlf]Upgrade: websocket[crlf][crlf]"
++
++func runStrxCase(t *testing.T, include101Headers bool) {
++	ln := strxMockServer(t, include101Headers)
++	defer ln.Close()
++	conn, err := net.DialTimeout("tcp", ln.Addr().String(), 3*time.Second)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer conn.Close()
++	conn.SetDeadline(time.Now().Add(5 * time.Second))
++
++	host, port := splitHostPort("my.tim3.org")
++	reader, err := EstablishWSTunnel(context.Background(), conn, strxUserPayload, host, port, "")
++	if err != nil {
++		t.Fatalf("handshake failed: %v", err)
++	}
++	pc := &payloadConn{Conn: conn, reader: reader}
++
++	want := "VLESS-TUNNEL-PAYLOAD-0123456789"
++	if _, err := pc.Write([]byte(want)); err != nil {
++		t.Fatalf("tunnel write: %v", err)
++	}
++	got := make([]byte, len(want))
++	if _, err := io.ReadFull(pc, got); err != nil {
++		t.Fatalf("tunnel read: %v", err)
++	}
++	if string(got) != want {
++		t.Fatalf("tunnel corrupted: got %q want %q", got, want)
++	}
++}
++
++// TestStrxDecoySplitFull101: decoy 200 then a full 101 (headers present).
++func TestStrxDecoySplitFull101(t *testing.T) { runStrxCase(t, true) }
++
++// TestStrxDecoySplitBare101: decoy 200 then a bare 101 (no Upgrade/Connection
++// headers) must still be accepted, matching strx's status-code-only check.
++func TestStrxDecoySplitBare101(t *testing.T) { runStrxCase(t, false) }
++
++// TestStrxPlaceholderBytes pins the exact wire bytes of each fragment.
++func TestStrxPlaceholderBytes(t *testing.T) {
++	host, port := splitHostPort("my.tim3.org")
++	parts := strings.Split(strxUserPayload, "[split]")
++	b0, up0 := replacePlaceholders(parts[0], host, port, "")
++	if up0 {
++		t.Fatal("decoy fragment must not be flagged as upgrade")
++	}
++	if string(b0) != "POST /cdn-cgi/trace HTTP/1.1\r\nHost: mcmc-my.metricelltestcloud.com\r\n\r\n" {
++		t.Fatalf("decoy bytes wrong: %q", b0)
++	}
++	b1, up1 := replacePlaceholders(parts[1], host, port, "")
++	if !up1 {
++		t.Fatal("real fragment must be flagged as upgrade")
++	}
++	// [host] must expand to the bare host (no port, since none was configured)
++	if !strings.Contains(string(b1), "Host: my.tim3.org\r\n") {
++		t.Fatalf("host placeholder wrong: %q", b1)
++	}
++}

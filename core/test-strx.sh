@@ -43,12 +43,14 @@ J
 client normal 18911 '"/xvless-hup"'
 # payload template: placeholders + auto-injected Sec-WebSocket-*. A standard server
 # needs Connection+Upgrade, so a payload meant for a standard server includes them.
+# (The decoy + [split] multi-request behaviour that strx nodes use needs a keep-alive
+# server that answers the decoy; it is covered deterministically by the Go unit test
+# transport/internet/httpupgrade/dialer_strx_test.go, run in the "test strx core" CI
+# step, since a standard Xray httpupgrade server cannot answer a decoy request.)
 client payload 18912 '"GET /xvless-hup HTTP/1.1[crlf]Host: [host][crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf][crlf]"'
-# [split] fragmentation inside one request (TCP reassembled by the server)
-client splitfrag 18913 '"GET /xvless-hup HTTP/1.1[crlf]Host: [host][crlf][split]Upgrade: websocket[crlf]Connection: Upgrade[crlf][crlf]"'
 
 fail=0
-for n in normal payload splitfrag; do
+for n in normal payload; do
   sp=$(grep -o '"port":189[0-9]*,"protocol":"socks"' "c_$n.json" | grep -o '189[0-9]*')
   "$CLIENT" run -c "c_$n.json" > "c_$n.log" 2>&1 & cp=$!
   sleep 2
