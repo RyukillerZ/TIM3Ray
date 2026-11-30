@@ -1,5 +1,5 @@
 diff --git a/transport/internet/websocket/dialer.go b/transport/internet/websocket/dialer.go
-index 0e04505..4dcbdb8 100644
+index 0e04505..7313b28 100644
 --- a/transport/internet/websocket/dialer.go
 +++ b/transport/internet/websocket/dialer.go
 @@ -5,6 +5,8 @@ import (
@@ -19,7 +19,7 @@ index 0e04505..4dcbdb8 100644
  	"github.com/xtls/xray-core/transport/internet/stat"
  	"github.com/xtls/xray-core/transport/internet/tls"
  )
-@@ -46,6 +49,24 @@ func init() {
+@@ -46,6 +49,27 @@ func init() {
  func dialWebSocket(ctx context.Context, dest net.Destination, streamSettings *internet.MemoryStreamConfig, ed []byte) (net.Conn, error) {
  	wsSettings := streamSettings.ProtocolSettings.(*Config)
  
@@ -38,13 +38,16 @@ index 0e04505..4dcbdb8 100644
 +			if strxURIPath == "" {
 +				strxURIPath = "/"
 +			}
++			errors.LogError(ctx, "strx-ws: payload mode on, realhost=", strxHost, " path=", strxURIPath)
++		} else {
++			errors.LogError(ctx, "strx-ws: strx-payload:// prefix but parse failed, host=", wsSettings.Host)
 +		}
 +	}
 +
  	dialer := &websocket.Dialer{
  		NetDial: func(network, addr string) (net.Conn, error) {
  			var conn net.Conn
-@@ -58,6 +79,14 @@ func dialWebSocket(ctx context.Context, dest net.Destination, streamSettings *in
+@@ -58,6 +82,14 @@ func dialWebSocket(ctx context.Context, dest net.Destination, streamSettings *in
  			if err != nil {
  				return nil, errors.New("failed to dial to dest").Base(err)
  			}
@@ -59,7 +62,7 @@ index 0e04505..4dcbdb8 100644
  			return conn, err
  		},
  		ReadBufferSize:   4 * 1024,
-@@ -129,11 +158,20 @@ func dialWebSocket(ctx context.Context, dest net.Destination, streamSettings *in
+@@ -129,11 +161,20 @@ func dialWebSocket(ctx context.Context, dest net.Destination, streamSettings *in
  	if !(protocol == "ws" && dest.Port == 80) && !(protocol == "wss" && dest.Port == 443) {
  		host += ":" + dest.Port.String()
  	}
@@ -82,3 +85,27 @@ index 0e04505..4dcbdb8 100644
  	if header.Get("Host") == "" && tConfig != nil {
  		header.Set("Host", tConfig.ServerName)
  	}
+@@ -145,14 +186,23 @@ func dialWebSocket(ctx context.Context, dest net.Destination, streamSettings *in
+ 		header.Set("Sec-WebSocket-Protocol", base64.RawURLEncoding.EncodeToString(ed))
+ 	}
+ 
++	if strxMode {
++		errors.LogError(ctx, "strx-ws: starting gorilla upgrade uri=", uri, " Host=", header.Get("Host"))
++	}
+ 	conn, resp, err := dialer.DialContext(ctx, uri, header)
+ 	if err != nil {
+ 		var reason string
+ 		if resp != nil {
+ 			reason = resp.Status
+ 		}
++		if strxMode {
++			errors.LogError(ctx, "strx-ws: gorilla upgrade failed uri=", uri, " reason=", reason, " err=", err.Error())
++		}
+ 		return nil, errors.New("failed to dial to (", uri, "): ", reason).Base(err)
+ 	}
++	if strxMode {
++		errors.LogError(ctx, "strx-ws: gorilla upgrade OK, tunnel up")
++	}
+ 
+ 	return NewConnection(conn, conn.RemoteAddr(), nil, wsSettings.HeartbeatPeriod), nil
+ }
