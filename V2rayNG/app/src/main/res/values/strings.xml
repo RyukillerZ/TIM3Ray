@@ -236,6 +236,8 @@
     <string name="tim3_hotspot_notes">How it works: Android does not send hotspot traffic through a VPN app, so each device reaches this VPN itself. A Wi-Fi proxy covers browsers and most apps; a VPN app on the device (All apps) covers every app, including calls, QUIC video and games. If the hotspot address changes after a restart, open this screen again and scan the new code. Sharing uses more battery, and it stays on until you switch it off here. Switch it off when you join public Wi-Fi.</string>
 
     <!-- TIM3Ray: auto-reconnect and hidden notification -->
+    <string name="tim3_title_shopee_direct">Shopee without VPN</string>
+    <string name="tim3_summary_shopee_direct">Shopee (app, website and images) goes out on this phone\'s own internet, because it does not load through the VPN. Every other app stays on the VPN. Uses your normal data or Wi-Fi; hotspot devices follow this phone.</string>
     <string name="tim3_title_auto_reconnect">Auto-reconnect</string>
     <string name="tim3_summary_auto_reconnect">Checks the tunnel when you turn the screen on, when the network comes back and every 3 minutes while the screen is on. If no traffic gets through twice in a row, the core restarts quietly. No checks while the screen is off unless the connection is failing.</string>
     <string name="tim3_title_hide_notification">Hide VPN notification</string>

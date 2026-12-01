@@ -65,12 +65,18 @@ class SettingsViewModelTest {
         whenever(prefs.isAutoReconnectEnabled()).thenReturn(false)
         whenever(prefs.isNotificationHidden()).thenReturn(true)
         whenever(prefs.isHiddenChannelOff()).thenReturn(true)
+        whenever(prefs.isShopeeDirect()).thenReturn(false)
         val viewModel = tim3ViewModel(prefs)
 
         viewModel.refreshTim3Connection()
 
         assertEquals(
-            SettingsViewModel.Tim3ConnectionState(autoReconnect = false, hideNotification = true, hiddenChannelOff = true),
+            SettingsViewModel.Tim3ConnectionState(
+                autoReconnect = false,
+                hideNotification = true,
+                hiddenChannelOff = true,
+                shopeeDirect = false,
+            ),
             viewModel.tim3Connection.value
         )
     }
@@ -120,5 +126,51 @@ class SettingsViewModelTest {
 
         assertTrue(viewModel.tim3Connection.value.hideNotification)
         verify(prefs).logFailure(eq("notify daemon after save hide-notification"), any())
+    }
+
+    @Test
+    fun tim3ShopeeDirectIsOnByDefault() {
+        assertTrue(tim3ViewModel(mock()).tim3Connection.value.shopeeDirect)
+    }
+
+    @Test
+    fun tim3ShopeeDirectSavesThenRestartsVpnNotDaemonNotify() = runBlocking(Dispatchers.IO) {
+        val prefs = mock<Tim3ConnectionPrefs>()
+        val viewModel = tim3ViewModel(prefs)
+
+        assertTrue(viewModel.setShopeeDirect(false))
+
+        assertFalse(viewModel.tim3Connection.value.shopeeDirect)
+        inOrder(prefs) {
+            verify(prefs).setShopeeDirect(false)
+            verify(prefs).restartVpn()
+        }
+        verify(prefs, never()).notifyDaemon()
+    }
+
+    @Test
+    fun tim3ShopeeDirectFailedSaveKeepsStateAndDoesNotRestart() = runBlocking(Dispatchers.IO) {
+        val prefs = mock<Tim3ConnectionPrefs>()
+        val failure = IllegalStateException("disk full")
+        doThrow(failure).whenever(prefs).setShopeeDirect(false)
+        val viewModel = tim3ViewModel(prefs)
+
+        assertFalse(viewModel.setShopeeDirect(false))
+
+        assertTrue(viewModel.tim3Connection.value.shopeeDirect)
+        verify(prefs, never()).restartVpn()
+        verify(prefs).logFailure(eq("save shopee-direct"), eq(failure))
+    }
+
+    @Test
+    fun tim3ShopeeDirectRestartFailureStillKeepsSavedValue() = runBlocking(Dispatchers.IO) {
+        val prefs = mock<Tim3ConnectionPrefs>()
+        doThrow(IllegalStateException("no service")).whenever(prefs).restartVpn()
+        val viewModel = tim3ViewModel(prefs)
+
+        assertTrue(viewModel.setShopeeDirect(false))
+
+        assertFalse(viewModel.tim3Connection.value.shopeeDirect)
+        verify(prefs).logFailure(eq("restart VPN after save shopee-direct"), any())
     }
 }
