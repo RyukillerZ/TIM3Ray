@@ -225,7 +225,8 @@
     <string name="tim3_hotspot_open_settings_summary">Turn on the phone\'s Wi-Fi hotspot first, then come back here</string>
     <string name="tim3_hotspot_no_address">No hotspot or Wi-Fi address found yet. Turn on the hotspot, then tap Refresh.</string>
     <string name="tim3_hotspot_address_block">Network: %1$s\nProxy server: %2$s\nPort: %3$d\n\nWi-Fi proxy (browsers and most apps): on the other device, join the hotspot, then scan this code or open:\n%4$s</string>
-    <string name="tim3_hotspot_all_apps_block">All apps (full VPN), for apps that ignore the proxy such as WhatsApp, Telegram, YouTube and games. Leave the Wi-Fi proxy off on that device.\n\nAndroid: in TIM3Ray or v2rayNG, tap + then Import from QR code, scan the code below and connect.\n\niPhone or iPad: in a VPN app that supports SOCKS5 (for example V2Box or Shadowrocket), try scanning the code below; if the app does not accept it, add a SOCKS5 server by hand: server %1$s, port %2$d, UDP on. Then connect that app.</string>
+    <string name="tim3_hotspot_all_apps_block">All apps (full VPN), for apps that ignore the proxy such as WhatsApp, Telegram, YouTube and games. Leave the Wi-Fi proxy off on that device.\n\nAndroid: in TIM3Ray or v2rayNG, tap + then Import from QR code, scan the code below and connect.\n\nAny other SOCKS5 app: server %1$s, port %2$d, UDP on.</string>
+    <string name="tim3_hotspot_ios_block">iPhone or iPad (Shadowrocket): tap the scan (QR) icon, scan the code below, then turn the connection on. If it is not accepted, add a SOCKS5 server by hand: server %1$s, port %2$d, the same username and password, UDP on.</string>
     <string name="tim3_hotspot_login">Username: %1$s\nPassword: %2$s</string>
     <string name="tim3_hotspot_no_login">No username or password: leave them empty.</string>
     <string name="tim3_hotspot_load_failed">Could not read the hotspot settings. Go back and open this screen again.</string>

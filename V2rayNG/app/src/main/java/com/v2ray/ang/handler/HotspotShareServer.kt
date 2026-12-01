@@ -179,7 +179,7 @@ object HotspotShareServer {
             |<div class="box"><p>Pelayan SOCKS5:<br>Server <span class="v">$host</span> &nbsp; Port <span class="v">$proxyPort</span> &nbsp; UDP: hidup</p>
             |<p>Username / password: jika ada, lihat skrin Hotspot dalam TIM3Ray di telefon utama. Jika tiada, biarkan kosong.</p></div>
             |<ol><li>Android: buka TIM3Ray atau v2rayNG &rarr; + &rarr; Import from QR code &rarr; imbas kod kedua di skrin Hotspot telefon utama &rarr; sambung.</li>
-            |<li>iPhone / iPad: buka app VPN yang sokong SOCKS5 (contoh V2Box atau Shadowrocket) &rarr; tambah pelayan SOCKS5 dengan Server dan Port di atas, UDP hidup &rarr; sambung.</li></ol>
+            |<li>iPhone / iPad (Shadowrocket): tekan ikon imbas (QR) &rarr; imbas kod <b>iPhone</b> di skrin Hotspot telefon utama &rarr; hidupkan sambungan. Jika kod tak diterima: tambah pelayan SOCKS5 dengan Server dan Port di atas, username/password yang sama, UDP hidup.</li></ol>
             |<h2>Proxy Wi-Fi (browser dan kebanyakan app)</h2>
             |<div class="box"><p>Cara mudah (Auto / PAC):<br><span class="v">$pac</span></p>
             |<p>Cara manual (HTTP proxy):<br>Server <span class="v">$host</span> &nbsp; Port <span class="v">$proxyPort</span></p></div>

@@ -162,6 +162,10 @@ fun HotspotScreen(
                             }
                         )
                         HotspotQr(entry.socksQr)
+                        HotspotText(
+                            stringResource(R.string.tim3_hotspot_ios_block, entry.ip, state.proxyPort)
+                        )
+                        HotspotQr(entry.iosQr)
                         AppDivider()
                     }
                 }

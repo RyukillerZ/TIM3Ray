@@ -7,6 +7,7 @@ import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.fmt.SocksFmt
 import com.v2ray.ang.handler.HotspotShareServer
 import com.v2ray.ang.ui.base.BaseViewModel
+import com.v2ray.ang.util.Utils
 import com.v2ray.ang.util.QRCodeDecoder
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +23,8 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * Each address the phone has on the hotspot gets two ways in for the other device:
  *  - the setup page (Wi-Fi proxy / PAC): only apps that honour the proxy setting use it;
- *  - a SOCKS5 server link for a VPN app on the other device ("all apps"): that app captures
+ *  - a SOCKS5 server link for a VPN app on the other device ("all apps"), once in the v2rayNG
+ *    format (TIM3Ray, v2rayNG) and once in Shadowrocket's format (iPhone): that app captures
  *    every app's TCP and UDP and sends it to this phone's SOCKS5 port, so apps that ignore
  *    the proxy setting (WhatsApp, Telegram, YouTube's QUIC, games) go through the VPN too.
  */
@@ -42,8 +44,11 @@ class HotspotViewModel @JvmOverloads constructor(
         val ip: String,
         val pageUrl: String,
         val socksLink: String,
+        /** The same SOCKS5 server in Shadowrocket's own link format, for iPhone and iPad. */
+        val iosLink: String,
         val pageQr: Bitmap? = null,
         val socksQr: Bitmap? = null,
+        val iosQr: Bitmap? = null,
     )
 
     data class UiState(
@@ -105,13 +110,18 @@ class HotspotViewModel @JvmOverloads constructor(
             snapshot.addresses.distinctBy { it.ip }.map { address ->
                 val pageUrl = "http://${address.ip}:${snapshot.infoPort}/"
                 val link = socksLink(address.ip, snapshot.proxyPort, snapshot.username, snapshot.password, snapshot.linkName)
+                val iosLink = shadowrocketSocksLink(
+                    address.ip, snapshot.proxyPort, snapshot.username, snapshot.password, snapshot.linkName
+                )
                 Entry(
                     interfaceName = address.interfaceName,
                     ip = address.ip,
                     pageUrl = pageUrl,
                     socksLink = link,
+                    iosLink = iosLink,
                     pageQr = qrEncoder(pageUrl),
                     socksQr = qrEncoder(link),
+                    iosQr = qrEncoder(iosLink),
                 )
             }
         }
@@ -173,6 +183,18 @@ class HotspotViewModel @JvmOverloads constructor(
                 }
             }
             return EConfigType.SOCKS.protocolScheme + SocksFmt.toUri(profile)
+        }
+
+        /**
+         * SOCKS5 server link in Shadowrocket's format: `socks://base64(user:pass@host:port)?method=auto#name`
+         * (the whole user-and-address part is Base64, unlike the v2rayNG link). Format as built by
+         * Xboard's Shadowrocket exporter (app/Protocols/Shadowrocket.php, buildSocks). With no login
+         * the Base64 part is just `host:port`.
+         */
+        fun shadowrocketSocksLink(ip: String, port: Int, username: String?, password: String?, name: String): String {
+            val login = if (username != null && password != null) "$username:$password@" else ""
+            return EConfigType.SOCKS.protocolScheme + Utils.encode("$login$ip:$port") +
+                "?method=auto#" + Utils.encodeURIComponent(name)
         }
     }
 }

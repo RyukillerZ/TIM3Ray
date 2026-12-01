@@ -40,6 +40,7 @@ class HotspotShareServerTest {
         // The page is served to anyone on the LAN, so it never carries the SOCKS login.
         assertFalse(page.contains("socks://"))
         assertTrue(page.contains("http://192.168.43.1:10809/proxy.pac"))
+        assertTrue(page.contains("Shadowrocket"))
     }
 
     @Test

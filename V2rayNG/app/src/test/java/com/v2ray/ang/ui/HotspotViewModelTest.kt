@@ -114,8 +114,8 @@ class HotspotViewModelTest {
         val first = state.entries.first()
         assertEquals("ap0", first.interfaceName)
         assertEquals("http://192.168.43.1:10809/", first.pageUrl)
-        assertEquals(listOf(first.pageUrl, first.socksLink), encoded.take(2))
-        assertEquals(4, encoded.size)
+        assertEquals(listOf(first.pageUrl, first.socksLink, first.iosLink), encoded.take(3))
+        assertEquals(6, encoded.size)
     }
 
     @Test
@@ -233,5 +233,29 @@ class HotspotViewModelTest {
         verify(prefs).logFailure(eq("restart VPN after hotspot sharing change"), eq(error))
         verify(prefs, never()).logFailure(eq("save hotspot sharing"), any())
         assertTrue(viewModel.state.value.sharing)
+    }
+
+    @Test
+    fun shadowrocketLinkPutsLoginAndAddressInsideTheBase64() {
+        val link = HotspotViewModel.shadowrocketSocksLink("192.168.43.1", 10808, "tim3", "rahsia+/123", "TIM3 Hotspot")
+        assertTrue(link.startsWith("socks://"))
+        val base64 = link.removePrefix("socks://").substringBefore('?')
+        assertEquals("tim3:rahsia+/123@192.168.43.1:10808", String(JavaBase64.getDecoder().decode(base64)))
+        assertEquals("method=auto", link.substringAfter('?').substringBefore('#'))
+        assertEquals("TIM3%20Hotspot", link.substringAfter('#'))
+    }
+
+    @Test
+    fun shadowrocketLinkWithoutLoginHoldsOnlyTheAddress() {
+        val link = HotspotViewModel.shadowrocketSocksLink("192.168.43.1", 10808, null, null, "x")
+        val base64 = link.removePrefix("socks://").substringBefore('?')
+        assertEquals("192.168.43.1:10808", String(JavaBase64.getDecoder().decode(base64)))
+    }
+
+    @Test
+    fun shadowrocketLinkLeavesOutAHalfLogin() {
+        val link = HotspotViewModel.shadowrocketSocksLink("10.0.0.5", 1080, "tim3", null, "x")
+        val base64 = link.removePrefix("socks://").substringBefore('?')
+        assertEquals("10.0.0.5:1080", String(JavaBase64.getDecoder().decode(base64)))
     }
 }
