@@ -1,0 +1,173 @@
+package com.v2ray.ang.ui
+
+import android.app.Application
+import android.graphics.Bitmap
+import com.v2ray.ang.dto.entities.ProfileItem
+import com.v2ray.ang.enums.EConfigType
+import com.v2ray.ang.fmt.SocksFmt
+import com.v2ray.ang.handler.HotspotShareServer
+import com.v2ray.ang.ui.base.BaseViewModel
+import com.v2ray.ang.util.QRCodeDecoder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * State and actions of the Hotspot screen.
+ *
+ * Each address the phone has on the hotspot gets two ways in for the other device:
+ *  - the setup page (Wi-Fi proxy / PAC): only apps that honour the proxy setting use it;
+ *  - a SOCKS5 server link for a VPN app on the other device ("all apps"): that app captures
+ *    every app's TCP and UDP and sends it to this phone's SOCKS5 port, so apps that ignore
+ *    the proxy setting (WhatsApp, Telegram, YouTube's QUIC, games) go through the VPN too.
+ */
+class HotspotViewModel @JvmOverloads constructor(
+    application: Application,
+    private val prefs: HotspotPrefs = DefaultHotspotPrefs(application),
+    private val qrEncoder: (String) -> Bitmap? = { QRCodeDecoder.createQRCode(it, QR_SIZE) },
+) : BaseViewModel(application) {
+
+    /** One address of this phone that other devices can reach. [ip] is the stable key. */
+    data class Entry(
+        val interfaceName: String,
+        val ip: String,
+        val pageUrl: String,
+        val socksLink: String,
+        val pageQr: Bitmap? = null,
+        val socksQr: Bitmap? = null,
+    )
+
+    data class UiState(
+        val loading: Boolean = true,
+        val loadFailed: Boolean = false,
+        val sharing: Boolean = false,
+        val proxyPort: Int = 0,
+        val username: String? = null,
+        val password: String? = null,
+        val entries: List<Entry> = emptyList(),
+    ) {
+        val passwordSet: Boolean get() = username != null && password != null
+    }
+
+    private val _state = MutableStateFlow(UiState())
+    val state: StateFlow<UiState> = _state.asStateFlow()
+
+    /** A newer refresh supersedes an older one that is still running. */
+    private val refreshGeneration = AtomicInteger(0)
+
+    private data class Snapshot(
+        val sharing: Boolean,
+        val proxyPort: Int,
+        val infoPort: Int,
+        val username: String?,
+        val password: String?,
+        val linkName: String,
+        val addresses: List<HotspotShareServer.LanAddress>,
+    )
+
+    /** Reads the settings and the phone's addresses again, then redraws the codes. */
+    suspend fun refresh() {
+        val generation = refreshGeneration.incrementAndGet()
+        val snapshot = withContext(Dispatchers.IO) {
+            try {
+                val sharing = prefs.isSharing()
+                Snapshot(
+                    sharing = sharing,
+                    proxyPort = prefs.proxyPort(),
+                    infoPort = prefs.infoPort(),
+                    username = prefs.username(),
+                    password = prefs.password(),
+                    linkName = prefs.linkName(),
+                    // Addresses are only shown while sharing, so skip the interface walk otherwise.
+                    addresses = if (sharing) prefs.localAddresses() else emptyList(),
+                )
+            } catch (e: Exception) {
+                prefs.logFailure("read hotspot settings", e)
+                null
+            }
+        }
+        if (snapshot == null) {
+            if (generation == refreshGeneration.get()) {
+                _state.update { it.copy(loading = false, loadFailed = true) }
+            }
+            return
+        }
+        val entries = withContext(Dispatchers.Default) {
+            snapshot.addresses.distinctBy { it.ip }.map { address ->
+                val pageUrl = "http://${address.ip}:${snapshot.infoPort}/"
+                val link = socksLink(address.ip, snapshot.proxyPort, snapshot.username, snapshot.password, snapshot.linkName)
+                Entry(
+                    interfaceName = address.interfaceName,
+                    ip = address.ip,
+                    pageUrl = pageUrl,
+                    socksLink = link,
+                    pageQr = qrEncoder(pageUrl),
+                    socksQr = qrEncoder(link),
+                )
+            }
+        }
+        if (generation != refreshGeneration.get()) return
+        _state.value = UiState(
+            loading = false,
+            loadFailed = false,
+            sharing = snapshot.sharing,
+            proxyPort = snapshot.proxyPort,
+            username = snapshot.username,
+            password = snapshot.password,
+            entries = entries,
+        )
+    }
+
+    /**
+     * Saves the sharing switch and restarts a running VPN so it listens on the hotspot.
+     * @return false if the choice was not saved; the shown state then keeps the stored value.
+     */
+    suspend fun setSharing(enabled: Boolean): Boolean {
+        val saved = withContext(Dispatchers.IO) {
+            try {
+                prefs.setSharing(enabled)
+                true
+            } catch (e: Exception) {
+                prefs.logFailure("save hotspot sharing", e)
+                false
+            }
+        }
+        if (!saved) return false
+        _state.update { it.copy(sharing = enabled) }
+        withContext(Dispatchers.IO) {
+            try {
+                prefs.restartService()
+            } catch (e: Exception) {
+                // Saved anyway; the VPN applies it on its next start.
+                prefs.logFailure("restart VPN after hotspot sharing change", e)
+            }
+        }
+        refresh()
+        return true
+    }
+
+    companion object {
+        const val QR_SIZE = 512
+
+        /**
+         * SOCKS5 server link in the format TIM3Ray and v2rayNG import (scan or paste):
+         * `socks://base64(user:pass)@host:port#name`. With no login the user info is empty.
+         */
+        fun socksLink(ip: String, port: Int, username: String?, password: String?, name: String): String {
+            val profile = ProfileItem.create(EConfigType.SOCKS).apply {
+                server = ip
+                serverPort = port.toString()
+                remarks = name
+                if (username != null && password != null) {
+                    this.username = username
+                    this.password = password
+                }
+            }
+            return SocksFmt.toUri(profile)
+        }
+    }
+}

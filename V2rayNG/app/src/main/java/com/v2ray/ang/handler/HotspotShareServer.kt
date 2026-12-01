@@ -173,7 +173,14 @@ object HotspotShareServer {
             |.box{border:1px solid #2c2c2c;border-radius:12px;padding:12px 16px;margin:12px 0}
             |</style></head><body><main>
             |<h1>TIM3Ray Hotspot</h1>
-            |<p>Peranti ini sedang guna hotspot telefon. Untuk lalu VPN, tetapkan proxy pada Wi-Fi ini.</p>
+            |<p>Peranti ini sedang guna hotspot telefon. Ada dua cara untuk lalu VPN.</p>
+            |<h2>Semua app (VPN penuh) &mdash; disyorkan</h2>
+            |<p>Untuk WhatsApp, Telegram, YouTube, panggilan dan game. App VPN pada peranti ini hantar semua trafik (TCP dan UDP) ke telefon. Jangan tetapkan proxy Wi-Fi bila guna cara ini.</p>
+            |<div class="box"><p>Pelayan SOCKS5:<br>Server <span class="v">$host</span> &nbsp; Port <span class="v">$proxyPort</span> &nbsp; UDP: hidup</p>
+            |<p>Username / password: jika ada, lihat skrin Hotspot dalam TIM3Ray di telefon utama. Jika tiada, biarkan kosong.</p></div>
+            |<ol><li>Android: buka TIM3Ray atau v2rayNG &rarr; + &rarr; Import from QR code &rarr; imbas kod kedua di skrin Hotspot telefon utama &rarr; sambung.</li>
+            |<li>iPhone / iPad: buka app VPN yang sokong SOCKS5 (contoh V2Box atau Shadowrocket) &rarr; tambah pelayan SOCKS5 dengan Server dan Port di atas, UDP hidup &rarr; sambung.</li></ol>
+            |<h2>Proxy Wi-Fi (browser dan kebanyakan app)</h2>
             |<div class="box"><p>Cara mudah (Auto / PAC):<br><span class="v">$pac</span></p>
             |<p>Cara manual (HTTP proxy):<br>Server <span class="v">$host</span> &nbsp; Port <span class="v">$proxyPort</span></p></div>
             |<h2>iPhone / iPad</h2>
@@ -189,7 +196,7 @@ object HotspotShareServer {
             |<ol><li>System Settings &rarr; Wi-Fi &rarr; Details &rarr; Proxies</li>
             |<li>Automatic proxy configuration &rarr; On</li><li>URL: <code>$pac</code> &rarr; OK</li></ol>
             |<h2>Perlu tahu</h2>
-            |<ul><li>Hanya app yang ikut tetapan proxy (browser dan kebanyakan app) lalu VPN. Sesetengah game dan app panggilan tidak.</li>
+            |<ul><li>Proxy Wi-Fi: hanya app yang ikut tetapan proxy lalu VPN. App yang abaikan proxy perlukan cara Semua app.</li>
             |<li>Bila VPN di telefon dimatikan, internet pada peranti ini berhenti sehingga proxy ditutup semula (Off / None).</li></ul>
             |</main></body></html>
             |""".trimMargin()

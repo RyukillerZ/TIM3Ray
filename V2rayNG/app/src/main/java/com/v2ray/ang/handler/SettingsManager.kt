@@ -301,6 +301,10 @@ object SettingsManager {
     /** TIM3Ray: true when the local proxy is shared with other devices (Hotspot mode / LAN sharing). */
     fun isProxySharing(): Boolean = MmkvManager.decodeSettingsBool(AppConfig.PREF_PROXY_SHARING, false)
 
+    fun setProxySharing(enabled: Boolean) {
+        MmkvManager.encodeSettings(AppConfig.PREF_PROXY_SHARING, enabled)
+    }
+
     /** TIM3Ray: whether the running core is probed and reloaded when traffic stops flowing. */
     fun isAutoReconnectEnabled(): Boolean =
         MmkvManager.decodeSettingsBool(AppConfig.PREF_TIM3_AUTO_RECONNECT, AppConfig.DEFAULT_TIM3_AUTO_RECONNECT)

@@ -33,6 +33,16 @@ class HotspotShareServerTest {
     }
 
     @Test
+    fun helpPageOffersAllAppsSocksServerWithoutTheLogin() {
+        val page = HotspotShareServer.buildHelpPage("192.168.43.1", 10808, 10809)
+        assertTrue(page.contains("Semua app (VPN penuh)"))
+        assertTrue(page.contains("Server <span class=\"v\">192.168.43.1</span> &nbsp; Port <span class=\"v\">10808</span> &nbsp; UDP: hidup"))
+        // The page is served to anyone on the LAN, so it never carries the SOCKS login.
+        assertFalse(page.contains("socks://"))
+        assertTrue(page.contains("http://192.168.43.1:10809/proxy.pac"))
+    }
+
+    @Test
     fun lanClientCheck() {
         assertTrue(HotspotShareServer.isLanClient(InetAddress.getByName("192.168.43.77")))
         assertTrue(HotspotShareServer.isLanClient(InetAddress.getByName("10.1.2.3")))

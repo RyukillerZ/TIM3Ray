@@ -12,7 +12,7 @@ TIM3Ray is a rebrand of [v2rayNG](https://github.com/2dust/v2rayNG) (GPL-3.0). I
 | Ad blocking | Setting "Block ads" (on by default) adds a `geosite:category-ads-all → block` rule before the user's rules. | `core/CoreConfigManager.kt`, `ui/settings/SettingsActivity.kt` |
 | Defaults | Core log level `error` on fresh installs. Dark theme by default with true-black (#000000) surfaces. Material You dynamic colour off, so the brand colour shows. | `handler/SettingsManager.kt`, `ui/compose/Theme.kt` |
 | One-tap links | `tim3ray://install-sub?url=…&connect=1` imports the link, selects its first server and starts the VPN. Upstream opened the main screen before the import had finished. | `ui/UrlSchemeActivity.kt`, `ui/main/MainActivity.kt` |
-| Hotspot mode | Menu → Hotspot mode shares the VPN with devices on the phone's hotspot through the local proxy (one port for HTTP and SOCKS). Shows the address, port and a QR code; serves a setup page and PAC file on proxy port + 1. Clients on non-private addresses are refused. | `ui/HotspotActivity.kt`, `handler/HotspotShareServer.kt`, `core/CoreConfigManager.kt` |
+| Hotspot mode | Menu → Hotspot mode shares the VPN with devices on the phone's hotspot through the local proxy (one port for HTTP and SOCKS5 with UDP). Per address it shows a setup-page QR (Wi-Fi proxy / PAC) and an "All apps" QR holding a `socks://` server link for a VPN app on the other device; serves the setup page and PAC file on proxy port + 1. Clients on non-private addresses are refused. | `ui/HotspotActivity.kt`, `handler/HotspotShareServer.kt`, `core/CoreConfigManager.kt` |
 | Auto-reconnect | Setting "Auto-reconnect" (on by default). While the VPN is on, a watchdog sends one test request through the tunnel 5 s after the screen turns on, after the network comes back or switches, and every 3 min while the screen is on. Two misses in a row (with a network present) reload the core in place; a core that stopped after a failed reload is relaunched. Back-off 10 s → 5 min; with the screen off it only retries a failing tunnel, a bounded number of times. Decisions live in `ReconnectPolicy` (JVM-tested). | `core/ReconnectPolicy.kt`, `core/CoreServiceManager.kt`, `service/NetworkMonitor.kt` |
 | Hidden notification | Setting "Hide VPN notification" posts the foreground notification on a second channel, "TIM3Ray (hidden)". The user switches that channel off once (a row links to Android's page and shows whether it is done); then only the system VPN key shows, and the speed poller stays off. Switching the option off posts on the normal channel again. IMPORTANCE_MIN is not used: Android docs say it makes the system post a louder background notice for a foreground service. | `handler/NotificationManager.kt`, `ui/settings/` |
 | Router core | CI also builds the same patched core for linux-arm64 (`xray-tim3-linux-arm64` in the test release), runs it under qemu and passes `core/test-strx.sh` with it as the client. For OpenWrt routers such as the Xiaomi AX9000. | `.github/workflows/tim3ray.yml` |
@@ -57,7 +57,14 @@ Android does not route hotspot traffic through a VPN app, and a normal app canno
 2. On the other device, join the hotspot and scan the QR code (or open `http://<phone-ip>:10809/`).
 3. Follow the page: iPhone, Windows and Mac use the PAC address (`http://<phone-ip>:10809/proxy.pac`); Android uses manual proxy `<phone-ip>` port `10808`.
 
-Limits: only apps that follow the system proxy use the VPN (browsers and most apps; many games and calling apps don't). If the VPN is off, devices that still have the proxy set lose internet until they turn the proxy off. To require a login, set a SOCKS username and password in Settings.
+The Wi-Fi proxy only covers apps that follow the system proxy (browsers and most apps). WhatsApp, Telegram, YouTube's QUIC path, calls and games use their own sockets or UDP and go straight out over the phone's mobile data, outside the VPN. For those, use **All apps** instead of the Wi-Fi proxy:
+
+- Android: in TIM3Ray or v2rayNG, + → Import from QR code, scan the second code on the Hotspot screen, connect. The app's VPN captures every app and sends TCP and UDP to the phone's SOCKS5 port.
+- iPhone/iPad: a VPN app with SOCKS5 support (V2Box is free and uses Xray-core; Shadowrocket is paid and lists UDP relay for SOCKS5): add a SOCKS5 server with the phone's hotspot IP and port, UDP on.
+
+The phone's SOCKS5 inbound already does UDP ASSOCIATE for LAN clients: with no `ip` set, Xray answers with the address the client connected to and opens the UDP relay there. Checked against the TIM3Ray core: TCP and UDP through a non-loopback address, directly and chained through a second core's SOCKS outbound, and a wrong password is refused.
+
+If the VPN is off, devices that still have the proxy set lose internet until they turn the proxy off. To require a login, set a SOCKS username and password in Settings; the login is in the All-apps QR on the phone's screen, never on the setup page.
 
 ## Building (GitHub Actions)
 
@@ -86,6 +93,8 @@ If a minified build crashes, run the workflow with `minify = false`. If the cras
 - [ ] VMess, VLESS (Reality/Vision), Trojan, Shadowsocks, Hysteria2 and WireGuard profiles all connect.
 - [ ] Hotspot mode: with VPN connected and hotspot on, the screen shows the hotspot address and a QR code.
 - [ ] From an iPhone, a Windows laptop and an Android phone on the hotspot: follow the setup page, then check the public IP in a browser is the VPN's.
+- [ ] All apps: an Android phone on the hotspot imports the second QR in TIM3Ray and connects; WhatsApp call, Telegram and YouTube work, and the public IP is the VPN's.
+- [ ] All apps on iPhone (V2Box or Shadowrocket, SOCKS5, UDP on): WhatsApp, Telegram and YouTube work.
 - [ ] Turn sharing off: the other devices can no longer reach port 10808.
 - [ ] Battery: `adb shell dumpsys batterystats --reset`, use for a few hours, then `adb shell dumpsys batterystats my.tim3.ray`.
 

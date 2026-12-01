@@ -189,7 +189,8 @@ jobs:
         chmod 755 gradlew
         ./gradlew licensePlaystoreReleaseReport
         ./gradlew testPlaystoreDebugUnitTest --tests "*HotspotShareServerTest*" --tests "*StartFailureReportTest*" \
-          --tests "*ReconnectPolicyTest*" --tests "*SettingsViewModelTest*" --tests "*NotificationChannelChoiceTest*"
+          --tests "*ReconnectPolicyTest*" --tests "*SettingsViewModelTest*" --tests "*NotificationChannelChoiceTest*" \
+          --tests "*HotspotViewModelTest*"
         ./gradlew testPlaystoreDebugUnitTest || echo "::warning::full unit test suite has failures (the TIM3Ray tests above passed)"
         ./gradlew assemblePlaystoreRelease \
           -PMINIFY=${{ github.event.inputs.minify || 'true' }} \

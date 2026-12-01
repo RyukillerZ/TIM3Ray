@@ -1,7 +1,10 @@
 package com.v2ray.ang.ui
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Bundle
 import android.provider.Settings
+import androidx.activity.viewModels
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -18,40 +21,52 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.v2ray.ang.AppConfig
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.v2ray.ang.R
-import com.v2ray.ang.core.LauncherManager
-import com.v2ray.ang.handler.HotspotShareServer
-import com.v2ray.ang.handler.MmkvManager
-import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.ui.base.BaseComponentActivity
 import com.v2ray.ang.ui.compose.AppDivider
 import com.v2ray.ang.ui.compose.AppTopBar
 import com.v2ray.ang.ui.compose.NavigationBarsSpacer
 import com.v2ray.ang.ui.compose.SettingsMenuItem
 import com.v2ray.ang.ui.compose.SettingsSwitchItem
-import com.v2ray.ang.util.QRCodeDecoder
+import kotlinx.coroutines.launch
 
 /**
  * TIM3Ray Hotspot mode: share the VPN with devices on the phone's hotspot through the local proxy.
- * Android does not send hotspot traffic through a VPN app, so each device sets a Wi-Fi proxy
- * (scan the QR code and follow the page that opens).
+ * Android does not send hotspot traffic through a VPN app, so each device either sets a Wi-Fi
+ * proxy (first QR code: the setup page) or, for every app including those that ignore the proxy,
+ * runs a VPN app pointed at this phone's SOCKS5 port (second QR code: the server link).
  */
 class HotspotActivity : BaseComponentActivity() {
+
+    private val viewModel: HotspotViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        lifecycleScope.launch {
+            // Picks up the hotspot being switched on in Android settings while we were away.
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                viewModel.refresh()
+            }
+        }
+    }
 
     @Composable
     override fun ScreenContent() {
         HotspotScreen(
+            viewModel = viewModel,
             onBackClick = { finish() },
             onOpenHotspotSettings = { openHotspotSettings() }
         )
@@ -76,15 +91,12 @@ class HotspotActivity : BaseComponentActivity() {
 
 @Composable
 fun HotspotScreen(
+    viewModel: HotspotViewModel,
     onBackClick: () -> Unit,
     onOpenHotspotSettings: () -> Unit
 ) {
-    val context = LocalContext.current
-    var sharing by remember { mutableStateOf(SettingsManager.isProxySharing()) }
-    var addresses by remember { mutableStateOf(HotspotShareServer.localAddresses()) }
-    val proxyPort = SettingsManager.getSocksPort()
-    val infoPort = SettingsManager.getHotspotInfoPort()
-    val passwordSet = SettingsManager.getSocksUsername() != null && SettingsManager.getSocksPassword() != null
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
@@ -104,13 +116,12 @@ fun HotspotScreen(
             SettingsSwitchItem(
                 title = stringResource(R.string.tim3_hotspot_switch_title),
                 summary = stringResource(R.string.tim3_hotspot_switch_summary),
-                checked = sharing,
+                checked = state.sharing,
                 onCheckedChange = { enabled ->
-                    sharing = enabled
-                    MmkvManager.encodeSettings(AppConfig.PREF_PROXY_SHARING, enabled)
                     // Applies at once if the VPN is running; otherwise it applies on the next connect.
-                    LauncherManager.restartService(context)
-                    addresses = HotspotShareServer.localAddresses()
+                    scope.launch {
+                        if (!viewModel.setSharing(enabled)) viewModel.toastError(R.string.tim3_toast_setting_not_saved)
+                    }
                 }
             )
             SettingsMenuItem(
@@ -121,37 +132,47 @@ fun HotspotScreen(
             )
             AppDivider()
 
-            if (sharing) {
-                if (addresses.isEmpty()) {
+            if (state.loadFailed) {
+                HotspotText(stringResource(R.string.tim3_hotspot_load_failed))
+            }
+            if (state.sharing) {
+                if (state.entries.isEmpty() && !state.loading) {
                     HotspotText(stringResource(R.string.tim3_hotspot_no_address))
                 }
-                addresses.forEach { address ->
-                    val pageUrl = "http://${address.ip}:$infoPort/"
-                    HotspotText(
-                        stringResource(R.string.tim3_hotspot_address_block, address.interfaceName, address.ip, proxyPort, pageUrl)
-                    )
-                    val qr = remember(pageUrl) { QRCodeDecoder.createQRCode(pageUrl, 512) }
-                    if (qr != null) {
-                        Image(
-                            bitmap = qr.asImageBitmap(),
-                            contentDescription = pageUrl,
-                            modifier = Modifier
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
-                                .size(200.dp)
-                                .background(Color.White)
-                                .padding(8.dp)
+                state.entries.forEach { entry ->
+                    key(entry.ip) {
+                        HotspotText(
+                            stringResource(
+                                R.string.tim3_hotspot_address_block,
+                                entry.interfaceName,
+                                entry.ip,
+                                state.proxyPort,
+                                entry.pageUrl
+                            )
                         )
+                        HotspotQr(entry.pageQr)
+                        HotspotText(
+                            stringResource(R.string.tim3_hotspot_all_apps_block, entry.ip, state.proxyPort)
+                        )
+                        HotspotText(
+                            if (state.passwordSet) {
+                                stringResource(R.string.tim3_hotspot_login, state.username.orEmpty(), state.password.orEmpty())
+                            } else {
+                                stringResource(R.string.tim3_hotspot_no_login)
+                            }
+                        )
+                        HotspotQr(entry.socksQr)
+                        AppDivider()
                     }
-                    AppDivider()
                 }
                 SettingsMenuItem(
                     icon = painterResource(R.drawable.ic_restore_24dp),
                     title = stringResource(R.string.tim3_hotspot_refresh),
-                    onClick = { addresses = HotspotShareServer.localAddresses() }
+                    onClick = { scope.launch { viewModel.refresh() } }
                 )
                 HotspotText(
                     stringResource(
-                        if (passwordSet) R.string.tim3_hotspot_password_on else R.string.tim3_hotspot_password_off
+                        if (state.passwordSet) R.string.tim3_hotspot_password_on else R.string.tim3_hotspot_password_off
                     )
                 )
             }
@@ -159,6 +180,22 @@ fun HotspotScreen(
             NavigationBarsSpacer()
         }
     }
+}
+
+/** The code only repeats the text printed above it, so it has no accessible name of its own. */
+@Composable
+private fun HotspotQr(qr: Bitmap?) {
+    if (qr == null) return
+    val image = remember(qr) { qr.asImageBitmap() }
+    Image(
+        bitmap = image,
+        contentDescription = null,
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .size(200.dp)
+            .background(Color.White)
+            .padding(8.dp)
+    )
 }
 
 @Composable

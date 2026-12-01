@@ -220,15 +220,20 @@
     <string name="tim3_start_failure_title">Could not connect</string>
     <string name="title_tim3_hotspot">Hotspot mode</string>
     <string name="tim3_hotspot_switch_title">Share VPN with hotspot devices</string>
-    <string name="tim3_hotspot_switch_summary">Lets phones, laptops and tablets on your hotspot use this VPN through a Wi-Fi proxy setting. The VPN must be connected.</string>
+    <string name="tim3_hotspot_switch_summary">Lets phones, laptops and tablets on your hotspot use this VPN, through a Wi-Fi proxy setting or through a VPN app on that device. The VPN must be connected.</string>
     <string name="tim3_hotspot_open_settings">Open hotspot settings</string>
     <string name="tim3_hotspot_open_settings_summary">Turn on the phone\'s Wi-Fi hotspot first, then come back here</string>
     <string name="tim3_hotspot_no_address">No hotspot or Wi-Fi address found yet. Turn on the hotspot, then tap Refresh.</string>
-    <string name="tim3_hotspot_address_block">Network: %1$s\nProxy server: %2$s\nPort: %3$d\n\nOn the other device, join the hotspot, then scan this code or open:\n%4$s</string>
+    <string name="tim3_hotspot_address_block">Network: %1$s\nProxy server: %2$s\nPort: %3$d\n\nWi-Fi proxy (browsers and most apps): on the other device, join the hotspot, then scan this code or open:\n%4$s</string>
+    <string name="tim3_hotspot_all_apps_block">All apps (full VPN), for apps that ignore the proxy such as WhatsApp, Telegram, YouTube and games. Leave the Wi-Fi proxy off on that device.\n\nAndroid: in TIM3Ray or v2rayNG, tap + then Import from QR code, scan the code below and connect.\n\niPhone or iPad: in a VPN app that supports SOCKS5 (for example V2Box or Shadowrocket), try scanning the code below; if the app does not accept it, add a SOCKS5 server by hand: server %1$s, port %2$d, UDP on. Then connect that app.</string>
+    <string name="tim3_hotspot_login">Username: %1$s\nPassword: %2$s</string>
+    <string name="tim3_hotspot_no_login">No username or password: leave them empty.</string>
+    <string name="tim3_hotspot_load_failed">Could not read the hotspot settings. Go back and open this screen again.</string>
+    <string name="tim3_hotspot_link_name">TIM3 Hotspot</string>
     <string name="tim3_hotspot_refresh">Refresh addresses</string>
     <string name="tim3_hotspot_password_on">Proxy password: on. The other device will ask for the username and password set in Settings.</string>
     <string name="tim3_hotspot_password_off">Proxy password: off. Anyone who knows your hotspot password can use the VPN. To require a login, set a SOCKS username and password in Settings.</string>
-    <string name="tim3_hotspot_notes">How it works: Android does not send hotspot traffic through a VPN app, so each device sets a proxy on its Wi-Fi connection. Browsers and most apps follow it; some games and calling apps do not. Sharing uses more battery, and it stays on until you switch it off here. Switch it off when you join public Wi-Fi.</string>
+    <string name="tim3_hotspot_notes">How it works: Android does not send hotspot traffic through a VPN app, so each device reaches this VPN itself. A Wi-Fi proxy covers browsers and most apps; a VPN app on the device (All apps) covers every app, including calls, QUIC video and games. If the hotspot address changes after a restart, open this screen again and scan the new code. Sharing uses more battery, and it stays on until you switch it off here. Switch it off when you join public Wi-Fi.</string>
 
     <!-- TIM3Ray: auto-reconnect and hidden notification -->
     <string name="tim3_title_auto_reconnect">Auto-reconnect</string>
