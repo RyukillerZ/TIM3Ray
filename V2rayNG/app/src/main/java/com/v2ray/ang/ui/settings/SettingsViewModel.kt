@@ -63,19 +63,19 @@ class SettingsViewModel @JvmOverloads constructor(
      */
     suspend fun setShopeeDirect(enabled: Boolean): Boolean =
         saveTim3Option(
-            operation = "save shopee-direct",
-            write = { tim3Prefs.setShopeeDirect(enabled) },
+            "save shopee-direct",
+            { tim3Prefs.setShopeeDirect(enabled) },
+            { it.copy(shopeeDirect = enabled) },
             afterSave = { tim3Prefs.restartVpn() },
             afterSaveName = "restart VPN",
-            apply = { it.copy(shopeeDirect = enabled) },
         )
 
     private suspend fun saveTim3Option(
         operation: String,
         write: () -> Unit,
+        apply: (Tim3ConnectionState) -> Tim3ConnectionState,
         afterSave: () -> Unit = { tim3Prefs.notifyDaemon() },
         afterSaveName: String = "notify daemon",
-        apply: (Tim3ConnectionState) -> Tim3ConnectionState,
     ): Boolean {
         val saved = withContext(Dispatchers.IO) {
             try {
