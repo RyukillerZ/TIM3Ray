@@ -13,8 +13,8 @@ android {
         applicationId = "my.tim3.ray"
         minSdk = 24
         targetSdk = 37
-        versionCode = 14
-        versionName = "1.0.13"
+        versionCode = 16
+        versionName = "1.0.15"
 
         val abiFilterList = (properties["ABI_FILTERS"] as? String)?.split(';')
         splits {
