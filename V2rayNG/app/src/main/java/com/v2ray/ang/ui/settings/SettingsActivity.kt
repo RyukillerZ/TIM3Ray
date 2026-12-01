@@ -475,16 +475,6 @@ fun SettingsScreen(
                     onCheckedChange = { adblockEnabled = it }
                 )
                 SettingsSwitchItem(
-                    title = stringResource(R.string.tim3_title_shopee_direct),
-                    summary = stringResource(R.string.tim3_summary_shopee_direct),
-                    checked = tim3Connection.shopeeDirect,
-                    onCheckedChange = {
-                        tim3Scope.launch {
-                            if (!viewModel.setShopeeDirect(it)) viewModel.toastError(R.string.tim3_toast_setting_not_saved)
-                        }
-                    }
-                )
-                SettingsSwitchItem(
                     title = stringResource(R.string.title_pref_sniffing_enabled),
                     summary = stringResource(R.string.summary_pref_sniffing_enabled),
                     checked = sniffingEnabled,

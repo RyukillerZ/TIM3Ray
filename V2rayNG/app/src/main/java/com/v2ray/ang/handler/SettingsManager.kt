@@ -321,14 +321,6 @@ object SettingsManager {
         MmkvManager.encodeSettings(AppConfig.PREF_TIM3_HIDE_NOTIFICATION, hidden)
     }
 
-    /** TIM3Ray: whether Shopee goes out on the device's own internet instead of the VPN. */
-    fun isShopeeDirect(): Boolean =
-        MmkvManager.decodeSettingsBool(AppConfig.PREF_TIM3_SHOPEE_DIRECT, AppConfig.DEFAULT_TIM3_SHOPEE_DIRECT)
-
-    fun setShopeeDirect(enabled: Boolean) {
-        MmkvManager.encodeSettings(AppConfig.PREF_TIM3_SHOPEE_DIRECT, enabled)
-    }
-
     /** TIM3Ray: port of the hotspot setup page and PAC file (proxy port + 1). */
     fun getHotspotInfoPort(): Int = getSocksPort() + 1
 

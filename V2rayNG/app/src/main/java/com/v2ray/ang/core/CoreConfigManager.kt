@@ -1226,12 +1226,6 @@ object CoreConfigManager {
             )
         }
 
-        // TIM3Ray: Shopee straight out on the device's own internet (see Tim3DirectSites). After the
-        // ad rule, so Shopee trackers on the ad list stay blocked; before the user's rules.
-        if (SettingsManager.isShopeeDirect()) {
-            v2rayConfig.routing.rules.add(Tim3DirectSites.shopeeDirectRule())
-        }
-
         val rulesetItems = MmkvManager.decodeRoutingRulesets()
         rulesetItems?.forEach { key ->
             appendRoutingUserRule(configContext, key, v2rayConfig, policyGroupBalancerTags)

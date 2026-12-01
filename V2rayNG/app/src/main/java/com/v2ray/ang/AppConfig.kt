@@ -65,10 +65,6 @@ object AppConfig {
     const val DEFAULT_TIM3_ADBLOCK = true
     const val GEOSITE_ADS = "geosite:category-ads-all"
 
-    // TIM3Ray: Shopee goes out on the phone's own internet instead of through the VPN server
-    const val PREF_TIM3_SHOPEE_DIRECT = "pref_tim3_shopee_direct"
-    const val DEFAULT_TIM3_SHOPEE_DIRECT = true
-
     // TIM3Ray: auto-reconnect watchdog and hidden VPN notification
     const val PREF_TIM3_AUTO_RECONNECT = "pref_tim3_auto_reconnect"
     const val DEFAULT_TIM3_AUTO_RECONNECT = true

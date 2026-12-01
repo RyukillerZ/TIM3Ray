@@ -5,14 +5,12 @@ import android.app.NotificationManager
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
 import com.v2ray.ang.AppConfig
-import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.util.LogUtil
 
 /**
- * TIM3Ray connection options on the Settings screen (auto-reconnect, hidden notification,
- * Shopee without VPN).
+ * TIM3Ray connection options on the Settings screen (auto-reconnect, hidden notification).
  * An interface so [SettingsViewModel] can be tested on the JVM without MMKV or Android services.
  * Implementations may block; the ViewModel calls them on Dispatchers.IO.
  */
@@ -21,17 +19,12 @@ interface Tim3ConnectionPrefs {
     fun setAutoReconnectEnabled(enabled: Boolean)
     fun isNotificationHidden(): Boolean
     fun setNotificationHidden(hidden: Boolean)
-    fun isShopeeDirect(): Boolean
-    fun setShopeeDirect(enabled: Boolean)
 
     /** Whether Android shows nothing on the hidden channel: that channel or all app notifications are off. */
     fun isHiddenChannelOff(): Boolean
 
     /** Tells a running VPN daemon to re-read these options; nothing happens when the VPN is off. */
     fun notifyDaemon()
-
-    /** Restarts a running VPN so a routing change takes effect; nothing happens when the VPN is off. */
-    fun restartVpn()
 
     /** Logs a recoverable failure; [operation] names what failed and holds no secret. */
     fun logFailure(operation: String, error: Exception)
@@ -43,8 +36,6 @@ class DefaultTim3ConnectionPrefs(private val application: Application) : Tim3Con
     override fun setAutoReconnectEnabled(enabled: Boolean) = SettingsManager.setAutoReconnectEnabled(enabled)
     override fun isNotificationHidden() = SettingsManager.isNotificationHidden()
     override fun setNotificationHidden(hidden: Boolean) = SettingsManager.setNotificationHidden(hidden)
-    override fun isShopeeDirect() = SettingsManager.isShopeeDirect()
-    override fun setShopeeDirect(enabled: Boolean) = SettingsManager.setShopeeDirect(enabled)
 
     override fun isHiddenChannelOff(): Boolean {
         val compat = NotificationManagerCompat.from(application)
@@ -56,10 +47,6 @@ class DefaultTim3ConnectionPrefs(private val application: Application) : Tim3Con
 
     override fun notifyDaemon() {
         MessageHelper.sendMsg2Service(application, AppConfig.MSG_TIM3_SETTINGS_CHANGED, "")
-    }
-
-    override fun restartVpn() {
-        LauncherManager.restartService(application)
     }
 
     override fun logFailure(operation: String, error: Exception) {

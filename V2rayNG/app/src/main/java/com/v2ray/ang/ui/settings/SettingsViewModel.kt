@@ -24,7 +24,6 @@ class SettingsViewModel @JvmOverloads constructor(
         val hideNotification: Boolean = AppConfig.DEFAULT_TIM3_HIDE_NOTIFICATION,
         /** Whether Android already shows nothing on the hidden channel. */
         val hiddenChannelOff: Boolean = false,
-        val shopeeDirect: Boolean = AppConfig.DEFAULT_TIM3_SHOPEE_DIRECT,
     )
 
     private val _tim3Connection = MutableStateFlow(Tim3ConnectionState())
@@ -37,7 +36,6 @@ class SettingsViewModel @JvmOverloads constructor(
                 autoReconnect = tim3Prefs.isAutoReconnectEnabled(),
                 hideNotification = tim3Prefs.isNotificationHidden(),
                 hiddenChannelOff = tim3Prefs.isHiddenChannelOff(),
-                shopeeDirect = tim3Prefs.isShopeeDirect(),
             )
         }
     }
@@ -57,25 +55,10 @@ class SettingsViewModel @JvmOverloads constructor(
             it.copy(hideNotification = hidden)
         }
 
-    /**
-     * A routing change: a running VPN restarts so Shopee moves on or off the VPN right away.
-     * @return false if the option was not saved; the shown state then keeps the stored value.
-     */
-    suspend fun setShopeeDirect(enabled: Boolean): Boolean =
-        saveTim3Option(
-            "save shopee-direct",
-            { tim3Prefs.setShopeeDirect(enabled) },
-            { it.copy(shopeeDirect = enabled) },
-            afterSave = { tim3Prefs.restartVpn() },
-            afterSaveName = "restart VPN",
-        )
-
     private suspend fun saveTim3Option(
         operation: String,
         write: () -> Unit,
         apply: (Tim3ConnectionState) -> Tim3ConnectionState,
-        afterSave: () -> Unit = { tim3Prefs.notifyDaemon() },
-        afterSaveName: String = "notify daemon",
     ): Boolean {
         val saved = withContext(Dispatchers.IO) {
             try {
@@ -90,10 +73,10 @@ class SettingsViewModel @JvmOverloads constructor(
         _tim3Connection.update(apply)
         withContext(Dispatchers.IO) {
             try {
-                afterSave()
+                tim3Prefs.notifyDaemon()
             } catch (e: Exception) {
                 // Saved anyway; a running VPN picks the value up on its next start.
-                tim3Prefs.logFailure("$afterSaveName after $operation", e)
+                tim3Prefs.logFailure("notify daemon after $operation", e)
             }
         }
         return true
