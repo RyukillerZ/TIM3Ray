@@ -8,6 +8,7 @@ import com.v2ray.ang.fmt.SocksFmt
 import com.v2ray.ang.handler.HotspotShareServer
 import com.v2ray.ang.ui.base.BaseViewModel
 import com.v2ray.ang.util.QRCodeDecoder
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +30,10 @@ class HotspotViewModel @JvmOverloads constructor(
     application: Application,
     private val prefs: HotspotPrefs = DefaultHotspotPrefs(application),
     private val qrEncoder: (String) -> Bitmap? = { QRCodeDecoder.createQRCode(it, QR_SIZE) },
+    /** Blocking reads and writes of settings and network interfaces. */
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** Building the links and encoding the QR codes. */
+    private val cpuDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : BaseViewModel(application) {
 
     /** One address of this phone that other devices can reach. [ip] is the stable key. */
@@ -72,7 +77,7 @@ class HotspotViewModel @JvmOverloads constructor(
     /** Reads the settings and the phone's addresses again, then redraws the codes. */
     suspend fun refresh() {
         val generation = refreshGeneration.incrementAndGet()
-        val snapshot = withContext(Dispatchers.IO) {
+        val snapshot = withContext(ioDispatcher) {
             try {
                 val sharing = prefs.isSharing()
                 Snapshot(
@@ -96,7 +101,7 @@ class HotspotViewModel @JvmOverloads constructor(
             }
             return
         }
-        val entries = withContext(Dispatchers.Default) {
+        val entries = withContext(cpuDispatcher) {
             snapshot.addresses.distinctBy { it.ip }.map { address ->
                 val pageUrl = "http://${address.ip}:${snapshot.infoPort}/"
                 val link = socksLink(address.ip, snapshot.proxyPort, snapshot.username, snapshot.password, snapshot.linkName)
@@ -127,7 +132,7 @@ class HotspotViewModel @JvmOverloads constructor(
      * @return false if the choice was not saved; the shown state then keeps the stored value.
      */
     suspend fun setSharing(enabled: Boolean): Boolean {
-        val saved = withContext(Dispatchers.IO) {
+        val saved = withContext(ioDispatcher) {
             try {
                 prefs.setSharing(enabled)
                 true
@@ -138,7 +143,7 @@ class HotspotViewModel @JvmOverloads constructor(
         }
         if (!saved) return false
         _state.update { it.copy(sharing = enabled) }
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             try {
                 prefs.restartService()
             } catch (e: Exception) {
@@ -167,7 +172,7 @@ class HotspotViewModel @JvmOverloads constructor(
                     this.password = password
                 }
             }
-            return SocksFmt.toUri(profile)
+            return EConfigType.SOCKS.protocolScheme + SocksFmt.toUri(profile)
         }
     }
 }

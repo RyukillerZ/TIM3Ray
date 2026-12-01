@@ -72,7 +72,14 @@ class HotspotViewModelTest {
     private val encoded = mutableListOf<String>()
 
     private fun viewModel(prefs: HotspotPrefs) =
-        HotspotViewModel(mock<Application>(), prefs) { text -> encoded.add(text); null }
+        // Unconfined keeps the work on the test thread, where the static Base64 mock applies.
+        HotspotViewModel(
+            mock<Application>(),
+            prefs,
+            { text -> encoded.add(text); null },
+            Dispatchers.Unconfined,
+            Dispatchers.Unconfined,
+        )
 
     @Test
     fun initialStateIsLoadingAndEmpty() {
@@ -85,7 +92,7 @@ class HotspotViewModelTest {
     }
 
     @Test
-    fun refreshBuildsOneEntryPerAddressWithBothCodes() = runBlocking(Dispatchers.IO) {
+    fun refreshBuildsOneEntryPerAddressWithBothCodes() = runBlocking {
         val prefs = prefs(
             addresses = listOf(
                 LanAddress("ap0", "192.168.43.1"),
@@ -144,7 +151,7 @@ class HotspotViewModelTest {
     }
 
     @Test
-    fun refreshWhileNotSharingSkipsTheAddressWalk() = runBlocking(Dispatchers.IO) {
+    fun refreshWhileNotSharingSkipsTheAddressWalk() = runBlocking {
         val prefs = prefs(sharing = false)
         val viewModel = viewModel(prefs)
         viewModel.refresh()
@@ -158,7 +165,7 @@ class HotspotViewModelTest {
     }
 
     @Test
-    fun refreshWithNoAddressShowsEmptyNotLoading() = runBlocking(Dispatchers.IO) {
+    fun refreshWithNoAddressShowsEmptyNotLoading() = runBlocking {
         val viewModel = viewModel(prefs(addresses = emptyList(), username = null, password = null))
         viewModel.refresh()
 
@@ -170,7 +177,7 @@ class HotspotViewModelTest {
     }
 
     @Test
-    fun refreshFailureIsLoggedAndShown() = runBlocking(Dispatchers.IO) {
+    fun refreshFailureIsLoggedAndShown() = runBlocking {
         val prefs = prefs()
         val error = IllegalStateException("mmkv")
         whenever(prefs.proxyPort()).thenThrow(error)
@@ -184,7 +191,7 @@ class HotspotViewModelTest {
     }
 
     @Test
-    fun setSharingSavesRestartsThenRefreshes() = runBlocking(Dispatchers.IO) {
+    fun setSharingSavesRestartsThenRefreshes() = runBlocking {
         val prefs = prefs()
         val viewModel = viewModel(prefs)
 
@@ -200,7 +207,7 @@ class HotspotViewModelTest {
     }
 
     @Test
-    fun setSharingThatIsNotSavedKeepsStateAndDoesNotRestart() = runBlocking(Dispatchers.IO) {
+    fun setSharingThatIsNotSavedKeepsStateAndDoesNotRestart() = runBlocking {
         val prefs = prefs(sharing = false)
         val error = IllegalStateException("disk")
         doThrow(error).whenever(prefs).setSharing(true)
@@ -215,7 +222,7 @@ class HotspotViewModelTest {
     }
 
     @Test
-    fun restartFailureStillCountsAsSaved() = runBlocking(Dispatchers.IO) {
+    fun restartFailureStillCountsAsSaved() = runBlocking {
         val prefs = prefs()
         val error = IllegalStateException("no service")
         doThrow(error).whenever(prefs).restartService()
