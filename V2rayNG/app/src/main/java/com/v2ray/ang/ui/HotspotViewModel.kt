@@ -155,6 +155,12 @@ class HotspotViewModel @JvmOverloads constructor(
         _state.update { it.copy(sharing = enabled) }
         withContext(ioDispatcher) {
             try {
+                prefs.refreshWidgets()
+            } catch (e: Exception) {
+                // The widget redraws itself on the next VPN start or stop.
+                prefs.logFailure("refresh hotspot widget", e)
+            }
+            try {
                 prefs.restartService()
             } catch (e: Exception) {
                 // Saved anyway; the VPN applies it on its next start.

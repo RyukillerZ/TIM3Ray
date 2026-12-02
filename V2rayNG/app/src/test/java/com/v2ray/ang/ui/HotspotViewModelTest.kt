@@ -199,6 +199,7 @@ class HotspotViewModelTest {
 
         inOrder(prefs) {
             verify(prefs).setSharing(true)
+            verify(prefs).refreshWidgets()
             verify(prefs).restartService()
             verify(prefs).localAddresses()
         }
@@ -218,6 +219,7 @@ class HotspotViewModelTest {
 
         assertFalse(viewModel.state.value.sharing)
         verify(prefs, never()).restartService()
+        verify(prefs, never()).refreshWidgets()
         verify(prefs).logFailure("save hotspot sharing", error)
     }
 
@@ -257,5 +259,19 @@ class HotspotViewModelTest {
         val link = HotspotViewModel.shadowrocketSocksLink("10.0.0.5", 1080, "tim3", null, "x")
         val base64 = link.removePrefix("socks://").substringBefore('?')
         assertEquals("10.0.0.5:1080", String(JavaBase64.getDecoder().decode(base64)))
+    }
+
+    @Test
+    fun widgetRefreshFailureStillRestartsAndCountsAsSaved() = runBlocking {
+        val prefs = prefs()
+        val error = IllegalStateException("no widget host")
+        doThrow(error).whenever(prefs).refreshWidgets()
+        val viewModel = viewModel(prefs)
+
+        assertTrue(viewModel.setSharing(true))
+
+        verify(prefs).logFailure("refresh hotspot widget", error)
+        verify(prefs).restartService()
+        assertTrue(viewModel.state.value.sharing)
     }
 }

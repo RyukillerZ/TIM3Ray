@@ -231,6 +231,11 @@
     <string name="tim3_hotspot_no_login">No username or password: leave them empty.</string>
     <string name="tim3_hotspot_load_failed">Could not read the hotspot settings. Go back and open this screen again.</string>
     <string name="tim3_hotspot_link_name">TIM3 Hotspot</string>
+    <string name="tim3_widget_hotspot_label">Hotspot</string>
+    <string name="tim3_widget_hotspot_name">TIM3Ray Hotspot</string>
+    <string name="tim3_widget_hotspot_description">One tap shares the VPN with devices on your hotspot, and connects the VPN if it is off. Turn on Android\'s hotspot from Quick Settings.</string>
+    <string name="tim3_widget_hotspot_on">Hotspot sharing on. Tap to turn off.</string>
+    <string name="tim3_widget_hotspot_off">Hotspot sharing off. Tap to turn on.</string>
     <string name="tim3_hotspot_refresh">Refresh addresses</string>
     <string name="tim3_hotspot_password_on">Proxy password: on. The other device will ask for the username and password set in Settings.</string>
     <string name="tim3_hotspot_password_off">Proxy password: off. Anyone who knows your hotspot password can use the VPN. To require a login, set a SOCKS username and password in Settings.</string>

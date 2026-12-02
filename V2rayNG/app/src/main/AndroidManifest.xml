@@ -298,6 +298,20 @@
             </intent-filter>
         </receiver>
         <receiver
+            android:name=".receiver.HotspotWidgetProvider"
+            android:exported="true"
+            android:label="@string/tim3_widget_hotspot_name"
+            android:process=":daemon">
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/app_widget_hotspot" />
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="${applicationId}.action.widget.hotspot" />
+                <action android:name="${applicationId}.action.activity" />
+            </intent-filter>
+        </receiver>
+        <receiver
             android:name=".receiver.BootReceiver"
             android:exported="true"
             android:label="BootReceiver">

@@ -111,6 +111,8 @@ object AppConfig {
     const val BROADCAST_ACTION_SERVICE = "$ANG_PACKAGE.action.service"
     const val BROADCAST_ACTION_ACTIVITY = "$ANG_PACKAGE.action.activity"
     const val BROADCAST_ACTION_WIDGET_CLICK = "$ANG_PACKAGE.action.widget.click"
+    /** TIM3Ray: tap on the Hotspot widget (turns hotspot sharing on or off). */
+    const val BROADCAST_ACTION_HOTSPOT_WIDGET_CLICK = "$ANG_PACKAGE.action.widget.hotspot"
 
     /** Tasker extras. */
     const val TASKER_EXTRA_BUNDLE = "com.twofortyfouram.locale.intent.extra.BUNDLE"

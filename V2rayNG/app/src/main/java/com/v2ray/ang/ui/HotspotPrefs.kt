@@ -6,6 +6,7 @@ import com.v2ray.ang.R
 import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.handler.HotspotShareServer
 import com.v2ray.ang.handler.SettingsManager
+import com.v2ray.ang.receiver.HotspotWidgetProvider
 import com.v2ray.ang.util.LogUtil
 
 /**
@@ -32,6 +33,9 @@ interface HotspotPrefs {
     /** Restarts a running VPN so the proxy listens on the new address; nothing happens when it is off. */
     fun restartService()
 
+    /** Redraws the home-screen Hotspot widgets from the stored sharing choice. */
+    fun refreshWidgets()
+
     /** Logs a recoverable failure; [operation] names what failed and holds no secret. */
     fun logFailure(operation: String, error: Exception)
 }
@@ -47,6 +51,7 @@ class DefaultHotspotPrefs(private val application: Application) : HotspotPrefs {
     override fun localAddresses() = HotspotShareServer.localAddresses()
     override fun linkName(): String = application.getString(R.string.tim3_hotspot_link_name)
     override fun restartService() = LauncherManager.restartService(application)
+    override fun refreshWidgets() = HotspotWidgetProvider.refresh(application)
 
     override fun logFailure(operation: String, error: Exception) {
         LogUtil.e(AppConfig.TAG, "Hotspot: failed to $operation (component=tim3-hotspot)", error)
