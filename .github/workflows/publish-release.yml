@@ -58,6 +58,8 @@ jobs:
           fi
           ls -la upload
           sha256sum upload/* | tee upload/SHA256SUMS.txt
+          # Replace any earlier release/tag with this tag (e.g. a pre-release of the same version)
+          gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "$TITLE $TAG" \
             --notes "TIM3Ray $TAG. arm64-v8a for most phones (including Pixel); armeabi-v7a for older 32-bit phones. Signed with the TIM3Ray release key, so it installs as an update over an earlier release." \
