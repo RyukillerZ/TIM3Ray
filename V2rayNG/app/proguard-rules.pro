@@ -80,3 +80,10 @@
 -repackageclasses ''
 -allowaccessmodification
 -optimizationpasses 5
+
+# TIM3Ray: keep WorkManager worker class names stable across builds, so a periodic job
+# enqueued by an older version still resolves its worker after an update (R8 repackaging
+# would otherwise rename it). Narrow to ListenableWorker subclasses.
+-keep class * extends androidx.work.ListenableWorker {
+    <init>(android.content.Context, androidx.work.WorkerParameters);
+}

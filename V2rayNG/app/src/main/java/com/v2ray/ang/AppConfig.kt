@@ -226,6 +226,12 @@ object AppConfig {
     // once in Android settings; the VPN keeps running and only the system key icon shows.
     const val TIM3_HIDDEN_CHANNEL_ID = "TIM3_HIDDEN_CH_ID_V1"
 
+    // TIM3Ray: anonymous install counter. The app sends a random per-install id (no personal
+    // data) to this endpoint once a day so the owner can count how many installs exist.
+    const val TIM3_STATS_URL = "https://api.tim3.org/hit"
+    const val PREF_TIM3_INSTALL_ID = "pref_tim3_install_id"
+    const val PREF_TIM3_LAST_PING_DAY = "pref_tim3_last_ping_day"
+
     /** Protocols Scheme **/
     const val VMESS = "vmess://"
     const val CUSTOM = ""
