@@ -72,3 +72,11 @@
     public static int v(...);
     public static int d(...);
 }
+
+# TIM3Ray hardening: make the decompiled release harder to read and edit.
+# Flatten every obfuscated class into the root package and let R8 rewrite
+# access modifiers for more aggressive renaming. The -keep rules above protect
+# the reflection/JNI/Gson surfaces, so only internal app code is repackaged.
+-repackageclasses ''
+-allowaccessmodification
+-optimizationpasses 5

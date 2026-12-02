@@ -1,0 +1,64 @@
+name: Publish release
+
+# Publishes the customer release: the two release-signed APKs (arm64-v8a, armeabi-v7a) from a
+# finished "Build TIM3Ray" run, as a normal (non-pre-release) GitHub Release. Only run this on a
+# run whose APKs are release-signed (the build logs "signing: release"); TEST-signed APKs do not
+# belong in a customer release. The R8 mapping.txt and the Linux cores are deliberately left out.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Run ID of the Build TIM3Ray run to publish"
+        required: true
+        type: string
+      tag:
+        description: "Release tag, e.g. v1.0.0"
+        required: true
+        type: string
+      title:
+        description: "Release title"
+        required: false
+        type: string
+        default: "TIM3Ray"
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the release APKs and create a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          TAG: ${{ inputs.tag }}
+          TITLE: ${{ inputs.title }}
+        run: |
+          set -e
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --dir out
+          mkdir upload
+          # Only release-signed phone APKs. A release-signed artifact folder has no "-TEST" suffix.
+          for d in out/*; do
+            name=$(basename "$d")
+            case "$name" in
+              *emulator*) continue;;   # CI-only x86_64 build
+              *TEST*) echo "Refusing TEST-signed artifact: $name" >&2; exit 1;;
+            esac
+            for f in "$d"/*.apk; do
+              [ -e "$f" ] || continue
+              cp "$f" "upload/$(basename "$f")"
+            done
+          done
+          if [ -z "$(ls -A upload 2>/dev/null)" ]; then
+            echo "No release-signed APKs found in run $RUN_ID" >&2
+            exit 1
+          fi
+          ls -la upload
+          sha256sum upload/* | tee upload/SHA256SUMS.txt
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$TITLE $TAG" \
+            --notes "TIM3Ray $TAG. arm64-v8a for most phones (including Pixel); armeabi-v7a for older 32-bit phones. Signed with the TIM3Ray release key, so it installs as an update over an earlier release." \
+            upload/*
