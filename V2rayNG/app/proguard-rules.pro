@@ -79,7 +79,6 @@
 # the reflection/JNI/Gson surfaces, so only internal app code is repackaged.
 -repackageclasses ''
 -allowaccessmodification
--optimizationpasses 5
 
 # TIM3Ray: keep WorkManager worker class names stable across builds, so a periodic job
 # enqueued by an older version still resolves its worker after an update (R8 repackaging
