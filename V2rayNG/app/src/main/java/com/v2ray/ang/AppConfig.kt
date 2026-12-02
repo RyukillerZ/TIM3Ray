@@ -232,6 +232,12 @@ object AppConfig {
     const val PREF_TIM3_INSTALL_ID = "pref_tim3_install_id"
     const val PREF_TIM3_LAST_PING_DAY = "pref_tim3_last_ping_day"
 
+    // TIM3Ray: in-app promo. promo.json describes the current promo (or none); events report how
+    // many installs saw it and pressed close. Same Cloudflare Worker as the install counter.
+    const val TIM3_PROMO_URL = "https://api.tim3.org/promo.json"
+    const val TIM3_EVENT_URL = "https://api.tim3.org/ev"
+    const val PREF_TIM3_PROMO_DISMISSED = "pref_tim3_promo_dismissed"
+
     /** Protocols Scheme **/
     const val VMESS = "vmess://"
     const val CUSTOM = ""

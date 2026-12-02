@@ -28,7 +28,9 @@ data class MainUiState(
     val doubleColumnDisplay: Boolean = false,
     val shareQRCodeBitmap: android.graphics.Bitmap? = null,
     /** TIM3Ray: full text of the last failed start, shown in a dialog until dismissed. */
-    val startFailureReport: String? = null
+    val startFailureReport: String? = null,
+    /** TIM3Ray: the in-app promo to show now, or null when there is none. */
+    val promo: com.v2ray.ang.dto.PromoConfig? = null
 )
 
 /**
@@ -55,6 +57,8 @@ sealed interface MainAction {
     data object ImportConfigLocal : MainAction
     data class ImportManually(val type: Int) : MainAction
     data object RestartService : MainAction
+    data object PromoShown : MainAction
+    data object PromoClosed : MainAction
     data object LocateSelectedServer : MainAction
 
     data class SelectGroup(val groupId: String) : MainAction

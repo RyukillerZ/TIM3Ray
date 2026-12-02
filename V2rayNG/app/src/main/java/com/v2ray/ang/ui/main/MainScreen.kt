@@ -166,6 +166,11 @@ fun MainScreen(
         )
     }
 
+    val promo = uiState.promo
+    if (promo != null) {
+        PromoDialog(promo = promo, onAction = onAction)
+    }
+
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {

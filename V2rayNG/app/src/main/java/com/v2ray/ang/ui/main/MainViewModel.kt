@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.handler.PromoDecision
+import com.v2ray.ang.handler.PromoManager
 import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.ConnectionTestResult
@@ -317,6 +319,9 @@ class MainViewModel(
                 _uiState.update { it.copy(startFailureReport = null) }
             }
 
+            MainAction.PromoShown -> onPromoShown()
+            MainAction.PromoClosed -> onPromoClosed()
+
             MainAction.ToggleService,
             MainAction.TestCurrentServer,
             MainAction.ImportQRcode,
@@ -342,6 +347,7 @@ class MainViewModel(
                 delay(32)
                 dataSource.initAssets()
                 dataSource.syncSubscriptions()
+                loadPromo()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -356,6 +362,38 @@ class MainViewModel(
                 confirmRemove = dataSource.getConfirmRemove(),
                 doubleColumnDisplay = dataSource.getDoubleColumnDisplay()
             )
+        }
+    }
+
+    // ---------- In-app promo ----------
+    /** True once the current promo's "seen" event has been sent, so it is reported at most once. */
+    private var promoSeenSent = false
+
+    private suspend fun loadPromo() {
+        val promo = withContext(ioDispatcher) { PromoManager.fetch() }
+        val dismissed = withContext(ioDispatcher) { PromoManager.dismissedId() }
+        if (PromoDecision.shouldShow(promo, dismissed)) {
+            promoSeenSent = false
+            _uiState.update { it.copy(promo = promo) }
+        }
+    }
+
+    private fun onPromoShown() {
+        val promo = _uiState.value.promo ?: return
+        val id = promo.id ?: return
+        if (promoSeenSent) return
+        promoSeenSent = true
+        viewModelScope.launch(ioDispatcher) { PromoManager.sendEvent(id, PromoDecision.TYPE_SEEN) }
+    }
+
+    private fun onPromoClosed() {
+        val id = _uiState.value.promo?.id
+        _uiState.update { it.copy(promo = null) }
+        if (id != null) {
+            viewModelScope.launch(ioDispatcher) {
+                PromoManager.sendEvent(id, PromoDecision.TYPE_CLOSE)
+                PromoManager.setDismissed(id)
+            }
         }
     }
 
