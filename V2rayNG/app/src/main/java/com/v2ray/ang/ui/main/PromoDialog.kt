@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -53,6 +54,10 @@ fun PromoDialog(
             .build()
     }
 
+    // Cap the image at ~60% of screen height so any poster/GIF shows at its own aspect ratio,
+    // scaled to fit, and never taller than the phone.
+    val maxImageHeight = (LocalConfiguration.current.screenHeightDp * 0.6f).dp
+
     val close = { onAction(MainAction.PromoClosed) }
 
     AlertDialog(
@@ -71,7 +76,7 @@ fun PromoDialog(
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 400.dp)
+                            .heightIn(max = maxImageHeight)
                             .clip(RoundedCornerShape(12.dp))
                     )
                 }
