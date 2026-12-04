@@ -137,6 +137,8 @@ class MainViewModel(
             MainServiceEvent.StateStartSuccess -> {
                 toastSuccess(R.string.toast_services_success)
                 updateRunningState(true)
+                // Internet is up now, so (re)try the promo here even if the app-open fetch found none.
+                triggerPromo()
             }
 
             is MainServiceEvent.StateStartFailure -> {
@@ -370,10 +372,22 @@ class MainViewModel(
     /** True once the current promo's "seen" event has been sent, so it is reported at most once. */
     private var promoSeenSent = false
 
+    /** A promo has already popped this app launch; don't pop again until the app is reopened. */
+    private var promoHandledThisLaunch = false
+
+    /** Launch a promo check (used from the connect event, which runs outside a suspend scope). */
+    private fun triggerPromo() {
+        viewModelScope.launch(ioDispatcher) { loadPromo() }
+    }
+
     private suspend fun loadPromo() {
+        if (promoHandledThisLaunch) return
         val promo = withContext(ioDispatcher) { PromoManager.fetch() }
         val dismissed = withContext(ioDispatcher) { PromoManager.dismissedId() }
         if (PromoDecision.shouldShow(promo, dismissed)) {
+            // Mark handled only when we actually show one, so a no-internet app-open fetch
+            // (which returns null) still lets the connect event try again.
+            promoHandledThisLaunch = true
             promoSeenSent = false
             _uiState.update { it.copy(promo = promo) }
         }
