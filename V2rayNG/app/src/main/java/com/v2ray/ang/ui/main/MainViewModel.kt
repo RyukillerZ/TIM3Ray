@@ -375,21 +375,39 @@ class MainViewModel(
     /** A promo has already popped this app launch; don't pop again until the app is reopened. */
     private var promoHandledThisLaunch = false
 
+    /** A promo fetch loop is already running; stops the app-open and connect paths overlapping. */
+    @Volatile
+    private var promoLoadInProgress = false
+
     /** Launch a promo check (used from the connect event, which runs outside a suspend scope). */
     private fun triggerPromo() {
         viewModelScope.launch(ioDispatcher) { loadPromo() }
     }
 
     private suspend fun loadPromo() {
-        if (promoHandledThisLaunch) return
-        val promo = withContext(ioDispatcher) { PromoManager.fetch() }
-        val dismissed = withContext(ioDispatcher) { PromoManager.dismissedId() }
-        if (PromoDecision.shouldShow(promo, dismissed)) {
-            // Mark handled only when we actually show one, so a no-internet app-open fetch
-            // (which returns null) still lets the connect event try again.
-            promoHandledThisLaunch = true
-            promoSeenSent = false
-            _uiState.update { it.copy(promo = promo) }
+        if (promoHandledThisLaunch || promoLoadInProgress) return
+        promoLoadInProgress = true
+        try {
+            val dismissed = withContext(ioDispatcher) { PromoManager.dismissedId() }
+            // Retry a few times with a short gap: right after connect the tunnel may still be
+            // settling (route/DNS not ready), so a single GET can fail even though the server is
+            // reachable a moment later. Bounded, so it never drains the battery.
+            var promo = withContext(ioDispatcher) { PromoManager.fetch() }
+            var attempt = 1
+            while (promo == null && attempt < PROMO_FETCH_ATTEMPTS && !promoHandledThisLaunch) {
+                delay(PROMO_FETCH_RETRY_MS)
+                promo = withContext(ioDispatcher) { PromoManager.fetch() }
+                attempt++
+            }
+            if (PromoDecision.shouldShow(promo, dismissed)) {
+                // Mark handled only when we actually show one, so a no-internet app-open attempt
+                // (which returns null) still lets the connect event try again.
+                promoHandledThisLaunch = true
+                promoSeenSent = false
+                _uiState.update { it.copy(promo = promo) }
+            }
+        } finally {
+            promoLoadInProgress = false
         }
     }
 
@@ -1044,5 +1062,9 @@ class MainViewModel(
 
     private companion object {
         const val TEST_RESULT_FLUSH_INTERVAL_MS = 500L
+
+        /** Promo fetch: up to this many tries, this far apart, to ride out a settling tunnel. */
+        const val PROMO_FETCH_ATTEMPTS = 4
+        const val PROMO_FETCH_RETRY_MS = 2500L
     }
 }
