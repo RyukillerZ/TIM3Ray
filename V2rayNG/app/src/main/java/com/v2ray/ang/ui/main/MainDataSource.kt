@@ -20,6 +20,8 @@ interface MainDataSource : Closeable {
 
     fun getConfirmRemove(): Boolean
     fun getDoubleColumnDisplay(): Boolean
+    /** TIM3Ray: hidden admin mode (shows the Logcat menu). */
+    fun getAdminMode(): Boolean
     fun isGroupAllDisplayEnabled(): Boolean
 
     fun getString(resId: Int): String

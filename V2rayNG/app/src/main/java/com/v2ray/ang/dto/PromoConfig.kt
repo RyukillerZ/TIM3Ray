@@ -17,4 +17,10 @@ data class PromoConfig(
     @SerializedName("dismissible") val dismissible: Boolean = true,
     /** true = show every app open; false/absent = show once per id (until dismissed). */
     @SerializedName("repeat") val repeat: Boolean = false,
+    /** Seconds before the close button unlocks (countdown); 0/absent = close at once. Capped. */
+    @SerializedName("skip_after") val skipAfter: Int = 0,
+    /** Link button colour, "#RRGGBB" or "#AARRGGBB"; absent/invalid = the app's theme colour. */
+    @SerializedName("button_color") val buttonColor: String? = null,
+    /** "start" = left-aligned text; absent/anything else = centred. */
+    @SerializedName("text_align") val textAlign: String? = null,
 )

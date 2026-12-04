@@ -176,6 +176,7 @@ fun MainScreen(
         drawerContent = {
             MainDrawerContent(
                 drawerState = drawerState,
+                showLogcat = uiState.adminMode,
                 onNavigate = { route ->
                     scope.launch { drawerState.close() }
                     onNavigate(route)

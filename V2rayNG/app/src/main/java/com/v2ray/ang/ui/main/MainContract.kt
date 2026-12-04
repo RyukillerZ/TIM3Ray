@@ -26,6 +26,8 @@ data class MainUiState(
     val locateTarget: LocateTarget? = null,
     val confirmRemove: Boolean = false,
     val doubleColumnDisplay: Boolean = false,
+    /** TIM3Ray: hidden admin mode; the drawer shows Logcat only while this is on. */
+    val adminMode: Boolean = false,
     val shareQRCodeBitmap: android.graphics.Bitmap? = null,
     /** TIM3Ray: full text of the last failed start, shown in a dialog until dismissed. */
     val startFailureReport: String? = null,

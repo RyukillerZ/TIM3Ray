@@ -238,6 +238,13 @@ object AppConfig {
     const val TIM3_EVENT_URL = "https://api.tim3.org/ev"
     const val PREF_TIM3_PROMO_DISMISSED = "pref_tim3_promo_dismissed"
 
+    // TIM3Ray: in-app update. The repo is private, so the app reads version.json from the owner's
+    // Worker and downloads the APK from the owner's R2 bucket instead of GitHub releases.
+    const val TIM3_UPDATE_URL = "https://api.tim3.org/version.json"
+
+    // TIM3Ray: hidden admin mode (7 taps on the version in About) that shows the Logcat menu.
+    const val PREF_TIM3_ADMIN_MODE = "pref_tim3_admin_mode"
+
     /** Protocols Scheme **/
     const val VMESS = "vmess://"
     const val CUSTOM = ""

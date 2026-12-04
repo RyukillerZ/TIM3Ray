@@ -21,6 +21,7 @@ import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -69,8 +70,16 @@ private val drawerItems = primaryDrawerItems + listOfNotNull(
 )
 
 @Composable
-fun MainDrawerContent(drawerState: DrawerState, onNavigate: (MainDestination) -> Unit) {
+fun MainDrawerContent(
+    drawerState: DrawerState,
+    showLogcat: Boolean,
+    onNavigate: (MainDestination) -> Unit,
+) {
     val drawerScrollState = rememberScrollState()
+    // TIM3Ray: Logcat stays hidden from users; admin mode (7 taps on the version in About) shows it.
+    val visibleItems = remember(showLogcat) {
+        drawerItems.filter { showLogcat || it != MainDestination.Logcat }
+    }
 
     ModalDrawerSheet(
         drawerState = drawerState,
@@ -108,7 +117,7 @@ fun MainDrawerContent(drawerState: DrawerState, onNavigate: (MainDestination) ->
                     )
                 }
             }
-            drawerItems.forEachIndexed { index, item ->
+            visibleItems.forEachIndexed { index, item ->
                 if (index == primaryDrawerItems.size) AppDivider()
                 NavigationDrawerItem(
                     label = { Text(stringResource(item.labelRes)) },

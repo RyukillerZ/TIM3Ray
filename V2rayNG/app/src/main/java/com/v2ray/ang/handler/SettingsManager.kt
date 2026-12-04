@@ -321,6 +321,14 @@ object SettingsManager {
         MmkvManager.encodeSettings(AppConfig.PREF_TIM3_HIDE_NOTIFICATION, hidden)
     }
 
+    /** TIM3Ray: hidden admin mode; while on, the drawer shows the Logcat menu. Off by default. */
+    fun isAdminMode(): Boolean =
+        MmkvManager.decodeSettingsBool(AppConfig.PREF_TIM3_ADMIN_MODE, false)
+
+    fun setAdminMode(enabled: Boolean) {
+        MmkvManager.encodeSettings(AppConfig.PREF_TIM3_ADMIN_MODE, enabled)
+    }
+
     /** TIM3Ray: port of the hotspot setup page and PAC file (proxy port + 1). */
     fun getHotspotInfoPort(): Int = getSocksPort() + 1
 

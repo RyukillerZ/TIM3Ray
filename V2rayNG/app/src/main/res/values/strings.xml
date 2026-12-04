@@ -218,6 +218,9 @@
     <string name="summary_pref_speed_enabled">Show current speeds in the notification.\nThe icon indicates whether proxy or direct traffic is dominant.</string>
 
     <string name="tim3_start_failure_title">Could not connect</string>
+    <string name="tim3_promo_close_in">Close (%1$d)</string>
+    <string name="tim3_admin_mode_on">Admin mode on</string>
+    <string name="tim3_admin_mode_off">Admin mode off</string>
     <string name="title_tim3_hotspot">Hotspot mode</string>
     <string name="tim3_hotspot_switch_title">Share VPN with hotspot devices</string>
     <string name="tim3_hotspot_switch_summary">Lets phones, laptops and tablets on your hotspot use this VPN, through a Wi-Fi proxy setting or through a VPN app on that device. The VPN must be connected.</string>

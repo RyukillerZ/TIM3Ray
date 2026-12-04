@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -245,11 +246,23 @@ fun NavigationBarsBottomPadding(): PaddingValues {
 fun VersionInfoBlock(
     versionText: String,
     appIdText: String? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
 ) {
+    // TIM3Ray: an optional, ripple-free click (the hidden admin switch in About).
+    val clickModifier = if (onClick != null) {
+        Modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = onClick
+        )
+    } else {
+        Modifier
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .then(clickModifier)
             .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

@@ -2,6 +2,7 @@ package com.v2ray.ang.ui
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.webkit.WebView
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -31,6 +32,8 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.CoreNativeManager
+import com.v2ray.ang.extension.toast
+import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.ui.base.BaseComponentActivity
 import com.v2ray.ang.ui.compose.AppTopBar
 import com.v2ray.ang.ui.compose.NavigationBarsSpacer
@@ -39,6 +42,9 @@ import com.v2ray.ang.ui.compose.VersionInfoBlock
 import com.v2ray.ang.util.Utils
 
 class AboutActivity : BaseComponentActivity() {
+
+    /** TIM3Ray: 7 quick taps on the version line toggle the hidden admin mode. */
+    private val adminTaps = SecretTapCounter()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,15 +56,24 @@ class AboutActivity : BaseComponentActivity() {
             onBackClick = { finish() },
             onTranslatorsClick = {
                 startActivity(Intent(this, TranslatorsActivity::class.java))
-            }
+            },
+            onVersionClick = ::onVersionTap
         )
+    }
+
+    private fun onVersionTap() {
+        if (!adminTaps.onTap(SystemClock.elapsedRealtime())) return
+        val enabled = !SettingsManager.isAdminMode()
+        SettingsManager.setAdminMode(enabled)
+        toast(if (enabled) R.string.tim3_admin_mode_on else R.string.tim3_admin_mode_off)
     }
 }
 
 @Composable
 fun AboutScreen(
     onBackClick: () -> Unit,
-    onTranslatorsClick: () -> Unit
+    onTranslatorsClick: () -> Unit,
+    onVersionClick: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var showOssDialog by remember { mutableStateOf(false) }
@@ -117,7 +132,8 @@ fun AboutScreen(
             )
             VersionInfoBlock(
                 versionText = versionText,
-                appIdText = appIdText
+                appIdText = appIdText,
+                onClick = onVersionClick
             )
             NavigationBarsSpacer()
         }
