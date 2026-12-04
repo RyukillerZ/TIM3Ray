@@ -8,8 +8,8 @@ import org.junit.jupiter.api.Test
 
 class PromoDecisionTest {
 
-    private fun promo(id: String? = "p1", active: Boolean = true) =
-        PromoConfig(id = id, active = active, title = "x", text = "y")
+    private fun promo(id: String? = "p1", active: Boolean = true, repeat: Boolean = false) =
+        PromoConfig(id = id, active = active, title = "x", text = "y", repeat = repeat)
 
     @Test
     fun showsAnActivePromoNotYetDismissed() {
@@ -24,6 +24,18 @@ class PromoDecisionTest {
         assertFalse(PromoDecision.shouldShow(promo(id = ""), null))
         assertFalse(PromoDecision.shouldShow(promo(id = null), null))
         assertFalse(PromoDecision.shouldShow(promo(id = "p1"), dismissedId = "p1"))
+    }
+
+    @Test
+    fun repeatTrueShowsEvenAfterDismiss() {
+        assertTrue(PromoDecision.shouldShow(promo(repeat = true), dismissedId = "p1"))
+        assertTrue(PromoDecision.shouldShow(promo(repeat = true), dismissedId = null))
+    }
+
+    @Test
+    fun repeatTrueStillHiddenWhenInactiveOrBlankId() {
+        assertFalse(PromoDecision.shouldShow(promo(active = false, repeat = true), null))
+        assertFalse(PromoDecision.shouldShow(promo(id = "", repeat = true), null))
     }
 
     @Test

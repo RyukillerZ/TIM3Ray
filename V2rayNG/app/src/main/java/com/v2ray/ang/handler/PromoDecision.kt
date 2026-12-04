@@ -16,6 +16,8 @@ object PromoDecision {
         if (promo == null || !promo.active) return false
         val id = promo.id
         if (id.isNullOrBlank()) return false
+        // repeat=true shows on every app open, ignoring the earlier dismissal of this same id.
+        if (promo.repeat) return true
         return id != dismissedId
     }
 

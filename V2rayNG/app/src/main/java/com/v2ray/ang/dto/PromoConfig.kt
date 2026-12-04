@@ -15,4 +15,6 @@ data class PromoConfig(
     @SerializedName("button_text") val buttonText: String? = null,
     @SerializedName("button_url") val buttonUrl: String? = null,
     @SerializedName("dismissible") val dismissible: Boolean = true,
+    /** true = show every app open; false/absent = show once per id (until dismissed). */
+    @SerializedName("repeat") val repeat: Boolean = false,
 )
