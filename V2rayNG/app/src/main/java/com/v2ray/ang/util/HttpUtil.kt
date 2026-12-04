@@ -135,6 +135,39 @@ object HttpUtil {
     }
 
     /**
+     * TIM3Ray: GET [url] through the app's local proxy inbound first, then directly.
+     *
+     * CoreVpnService excludes this app's own package from the VPN, so a plain request from the app
+     * leaves over the raw network, which can have no usable internet (e.g. a data plan that only
+     * works through the tunnel). The local HTTP inbound on [httpPort] sends the request through the
+     * tunnel instead. When the core is off, that port refuses at once and the direct attempt runs.
+     * Same order rule as the upstream update checker, reversed so the tunnel is tried first.
+     *
+     * @return The body of the first 2xx response (possibly empty), or null when both attempts fail.
+     */
+    fun getUrlContentPreferProxy(
+        url: String,
+        timeout: Int,
+        httpPort: Int,
+        proxyUsername: String?,
+        proxyPassword: String?,
+        fetch: (UrlContentRequest) -> String? = HttpUtil::getUrlContent,
+    ): String? {
+        if (httpPort != 0) {
+            fetch(
+                UrlContentRequest(
+                    url = url,
+                    timeout = timeout,
+                    httpPort = httpPort,
+                    proxyUsername = proxyUsername,
+                    proxyPassword = proxyPassword
+                )
+            )?.let { return it }
+        }
+        return fetch(UrlContentRequest(url = url, timeout = timeout))
+    }
+
+    /**
      * Retrieves the content of a URL as a string with a custom User-Agent header.
      *
      * @param url The URL to fetch content from.

@@ -12,11 +12,10 @@ import androidx.work.WorkerParameters
 import com.v2ray.ang.AngApplication
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.BuildConfig
+import com.v2ray.ang.util.HttpUtil
 import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -32,6 +31,7 @@ object StatsPinger {
 
     private const val WORK_NAME = "tim3_stats_ping"
     private const val INTERVAL_HOURS = 24L
+    private const val TIMEOUT_MS = 15000
 
     /** The random id for this install, created once and kept until the app is uninstalled. */
     fun installId(): String {
@@ -65,24 +65,21 @@ object StatsPinger {
 
             val abi = Build.SUPPORTED_ABIS?.firstOrNull() ?: "unknown"
             val url = StatsPing.buildUrl(AppConfig.TIM3_STATS_URL, StatsPinger.installId(), BuildConfig.VERSION_NAME, abi)
-            try {
-                val client = OkHttpClient.Builder()
-                    .connectTimeout(15, TimeUnit.SECONDS)
-                    .readTimeout(15, TimeUnit.SECONDS)
-                    .build()
-                val request = Request.Builder().url(url).get().header("Connection", "close").build()
-                client.newCall(request).execute().use { response ->
-                    if (response.isSuccessful) {
-                        MmkvManager.encodeSettings(AppConfig.PREF_TIM3_LAST_PING_DAY, today)
-                        Result.success()
-                    } else {
-                        // Server reachable but unhappy; try again on the next cycle, do not loop now.
-                        Result.success()
-                    }
-                }
-            } catch (e: Exception) {
-                // Offline or blocked: retry on the next scheduled run.
-                LogUtil.d(AppConfig.TAG, "StatsPinger: ping failed (component=tim3-stats): ${e.javaClass.simpleName}")
+            // Tunnel first, then direct: the app's own traffic is excluded from the VPN, so a
+            // direct request alone may have no internet for users who only get it via the tunnel.
+            val body = HttpUtil.getUrlContentPreferProxy(
+                url = url,
+                timeout = TIMEOUT_MS,
+                httpPort = SettingsManager.getHttpPort(),
+                proxyUsername = SettingsManager.getSocksUsername(),
+                proxyPassword = SettingsManager.getSocksPassword(),
+            )
+            if (body != null) {
+                MmkvManager.encodeSettings(AppConfig.PREF_TIM3_LAST_PING_DAY, today)
+                Result.success()
+            } else {
+                // Offline, blocked or server unhappy: retry on the next scheduled run.
+                LogUtil.d(AppConfig.TAG, "StatsPinger: ping failed (component=tim3-stats)")
                 Result.retry()
             }
         }

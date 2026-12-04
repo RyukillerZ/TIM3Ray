@@ -2,43 +2,34 @@ package com.v2ray.ang.handler
 
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.PromoConfig
+import com.v2ray.ang.util.HttpUtil
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.LogUtil
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.util.concurrent.TimeUnit
 
 /**
- * Fetches the current in-app promo and reports anonymous seen/close events, both to the owner's
- * Cloudflare Worker. Network work only; the show/hide decision lives in [PromoDecision] and the
- * UI state in the ViewModel. Reuses the install id from [StatsPinger] (no new identifier).
+ * Fetches the current in-app promo and reports anonymous seen/close/click events, both to the
+ * owner's Cloudflare Worker. Network work only; the show/hide decision lives in [PromoDecision]
+ * and the UI state in the ViewModel. Reuses the install id from [StatsPinger] (no new identifier).
+ *
+ * Requests go through the local proxy inbound first ([HttpUtil.getUrlContentPreferProxy]): the
+ * app's own traffic is excluded from the VPN, so a direct request may have no internet at all.
  */
 object PromoManager {
 
-    private val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .build()
-    }
+    private const val TIMEOUT_MS = 8000
+
+    private fun get(url: String): String? = HttpUtil.getUrlContentPreferProxy(
+        url = url,
+        timeout = TIMEOUT_MS,
+        httpPort = SettingsManager.getHttpPort(),
+        proxyUsername = SettingsManager.getSocksUsername(),
+        proxyPassword = SettingsManager.getSocksPassword(),
+    )
 
     /** The current promo, or null when there is none, the file is empty, or anything fails. */
     fun fetch(): PromoConfig? {
-        return try {
-            val request = Request.Builder()
-                .url(AppConfig.TIM3_PROMO_URL)
-                .get()
-                .header("Connection", "close")
-                .build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return null
-                val body = response.body?.string()?.takeIf { it.isNotBlank() } ?: return null
-                JsonUtil.fromJson(body, PromoConfig::class.java)
-            }
-        } catch (e: Exception) {
-            LogUtil.d(AppConfig.TAG, "PromoManager: fetch failed (component=tim3-promo): ${e.javaClass.simpleName}")
-            null
-        }
+        val body = get(AppConfig.TIM3_PROMO_URL)?.takeIf { it.isNotBlank() } ?: return null
+        return JsonUtil.fromJsonSafe(body, PromoConfig::class.java)
     }
 
     fun dismissedId(): String? = MmkvManager.decodeSettingsString(AppConfig.PREF_TIM3_PROMO_DISMISSED)
@@ -47,14 +38,11 @@ object PromoManager {
         MmkvManager.encodeSettings(AppConfig.PREF_TIM3_PROMO_DISMISSED, id)
     }
 
-    /** Fire-and-forget seen/close event. Failures are ignored; counting is best-effort. */
+    /** Fire-and-forget seen/close/click event. Failures are ignored; counting is best-effort. */
     fun sendEvent(promoId: String, type: String) {
-        try {
-            val url = PromoDecision.eventUrl(AppConfig.TIM3_EVENT_URL, StatsPinger.installId(), promoId, type)
-            val request = Request.Builder().url(url).get().header("Connection", "close").build()
-            client.newCall(request).execute().use { /* ignore body */ }
-        } catch (e: Exception) {
-            LogUtil.d(AppConfig.TAG, "PromoManager: event '$type' failed (component=tim3-promo): ${e.javaClass.simpleName}")
+        val url = PromoDecision.eventUrl(AppConfig.TIM3_EVENT_URL, StatsPinger.installId(), promoId, type)
+        if (get(url) == null) {
+            LogUtil.d(AppConfig.TAG, "PromoManager: event '$type' failed (component=tim3-promo, promo=$promoId)")
         }
     }
 }
