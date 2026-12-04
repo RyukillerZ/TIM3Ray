@@ -53,6 +53,18 @@ object PromoDecision {
         }
     }
 
+    /** Shortest gap between two promo checks when the app keeps coming back to the screen. */
+    const val RECHECK_MS = 30 * 60_000L
+
+    /**
+     * Whether to check for a promo again when the app comes back to the screen (e.g. reopened from
+     * recents while the VPN kept running, which neither re-creates the screen nor reconnects).
+     * Never while a popup is open, and at most once per [RECHECK_MS]; the frequency rules in
+     * [shouldShow] still decide whether anything is shown.
+     */
+    fun shouldRecheckOnForeground(lastCheckAt: Long, nowMillis: Long, popupShowing: Boolean): Boolean =
+        !popupShowing && (lastCheckAt <= 0L || nowMillis - lastCheckAt >= RECHECK_MS)
+
     private fun localDay(millis: Long, zoneOffsetMillis: Long): Long =
         Math.floorDiv(millis + zoneOffsetMillis, DAY_MS)
 

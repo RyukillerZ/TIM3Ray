@@ -326,6 +326,7 @@ class MainViewModel(
             MainAction.PromoShown -> onPromoShown()
             MainAction.PromoClosed -> onPromoClosed()
             MainAction.PromoClicked -> onPromoClicked()
+            MainAction.AppForeground -> onAppForeground()
 
             MainAction.ToggleService,
             MainAction.TestCurrentServer,
@@ -382,6 +383,24 @@ class MainViewModel(
     @Volatile
     private var promoLoadInProgress = false
 
+    /** When the last promo check started (0 = none yet); limits re-checks on returning to the app. */
+    @Volatile
+    private var lastPromoCheckAt = 0L
+
+    /**
+     * The screen came back to the foreground. Reopening from recents while the VPN keeps running
+     * neither re-creates this screen nor reconnects, so without this a user who never fully closes
+     * the app would never be checked again. The first start is skipped (initialize() checks then).
+     */
+    private fun onAppForeground() {
+        val last = lastPromoCheckAt
+        if (last <= 0L) return
+        val popupShowing = _uiState.value.promo != null || promoLoadInProgress
+        if (!PromoDecision.shouldRecheckOnForeground(last, System.currentTimeMillis(), popupShowing)) return
+        promoHandledThisLaunch = false
+        triggerPromo()
+    }
+
     /** Launch a promo check (used from the connect event, which runs outside a suspend scope). */
     private fun triggerPromo() {
         viewModelScope.launch(ioDispatcher) { loadPromo() }
@@ -390,6 +409,7 @@ class MainViewModel(
     private suspend fun loadPromo() {
         if (promoHandledThisLaunch || promoLoadInProgress) return
         promoLoadInProgress = true
+        lastPromoCheckAt = System.currentTimeMillis()
         try {
             val dismissed = withContext(ioDispatcher) { PromoManager.dismissedId() }
             val lastShown = withContext(ioDispatcher) { PromoManager.lastShown() }
@@ -410,7 +430,14 @@ class MainViewModel(
                 // (which returns null) still lets the connect event try again.
                 promoHandledThisLaunch = true
                 promoSeenSent = false
-                _uiState.update { it.copy(promo = promo) }
+                // Download the picture/GIF first (through the tunnel) and only then open the popup,
+                // so text, picture and countdown appear together. If it cannot be fetched (one
+                // retry), the popup still opens and the picture falls back to loading by URL.
+                val imageUrl = promo?.image?.takeIf { it.isNotBlank() }
+                val image = if (imageUrl == null) null else withContext(ioDispatcher) {
+                    PromoManager.fetchImage(imageUrl) ?: PromoManager.fetchImage(imageUrl)
+                }
+                _uiState.update { it.copy(promo = promo, promoImage = image) }
             }
         } finally {
             promoLoadInProgress = false
@@ -432,7 +459,7 @@ class MainViewModel(
 
     private fun onPromoClosed() {
         val id = _uiState.value.promo?.id
-        _uiState.update { it.copy(promo = null) }
+        _uiState.update { it.copy(promo = null, promoImage = null) }
         if (id != null) {
             viewModelScope.launch(ioDispatcher) {
                 PromoManager.sendEvent(id, PromoDecision.TYPE_CLOSE)
@@ -444,7 +471,7 @@ class MainViewModel(
     /** User tapped the promo's link button: count a click, dismiss, and let the UI open the link. */
     private fun onPromoClicked() {
         val id = _uiState.value.promo?.id
-        _uiState.update { it.copy(promo = null) }
+        _uiState.update { it.copy(promo = null, promoImage = null) }
         if (id != null) {
             viewModelScope.launch(ioDispatcher) {
                 PromoManager.sendEvent(id, PromoDecision.TYPE_CLICK)

@@ -32,7 +32,9 @@ data class MainUiState(
     /** TIM3Ray: full text of the last failed start, shown in a dialog until dismissed. */
     val startFailureReport: String? = null,
     /** TIM3Ray: the in-app promo to show now, or null when there is none. */
-    val promo: com.v2ray.ang.dto.PromoConfig? = null
+    val promo: com.v2ray.ang.dto.PromoConfig? = null,
+    /** TIM3Ray: the promo picture, downloaded before the popup opens (null = none, or load by URL). */
+    val promoImage: com.v2ray.ang.dto.PromoImage? = null
 )
 
 /**
@@ -62,6 +64,8 @@ sealed interface MainAction {
     data object PromoShown : MainAction
     data object PromoClosed : MainAction
     data object PromoClicked : MainAction
+    /** The main screen came back to the foreground (e.g. reopened from recents). */
+    data object AppForeground : MainAction
     data object LocateSelectedServer : MainAction
 
     data class SelectGroup(val groupId: String) : MainAction

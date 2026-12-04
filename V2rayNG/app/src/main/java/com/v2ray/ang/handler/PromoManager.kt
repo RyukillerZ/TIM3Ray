@@ -1,7 +1,9 @@
 package com.v2ray.ang.handler
 
+import android.graphics.BitmapFactory
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.PromoConfig
+import com.v2ray.ang.dto.PromoImage
 import com.v2ray.ang.util.HttpUtil
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.LogUtil
@@ -17,6 +19,9 @@ import com.v2ray.ang.util.LogUtil
 object PromoManager {
 
     private const val TIMEOUT_MS = 8000
+    private const val IMAGE_TIMEOUT_MS = 15000
+    /** A promo poster/GIF above this size is refused rather than held in memory. */
+    private const val MAX_IMAGE_BYTES = 10L * 1024 * 1024
 
     private fun get(url: String): String? = HttpUtil.getUrlContentPreferProxy(
         url = url,
@@ -30,6 +35,29 @@ object PromoManager {
     fun fetch(): PromoConfig? {
         val body = get(AppConfig.TIM3_PROMO_URL)?.takeIf { it.isNotBlank() } ?: return null
         return JsonUtil.fromJsonSafe(body, PromoConfig::class.java)
+    }
+
+    /**
+     * Downloads the promo picture/GIF (tunnel first, like the promo itself) and reads its size,
+     * so the popup can open with it already in place. Null when it cannot be fetched or is not an
+     * image. The image loader's own network path would skip the tunnel, so it is not used here.
+     */
+    fun fetchImage(url: String): PromoImage? {
+        val bytes = HttpUtil.getUrlBytesPreferProxy(
+            url = url,
+            timeout = IMAGE_TIMEOUT_MS,
+            httpPort = SettingsManager.getHttpPort(),
+            proxyUsername = SettingsManager.getSocksUsername(),
+            proxyPassword = SettingsManager.getSocksPassword(),
+            maxBytes = MAX_IMAGE_BYTES,
+        )?.takeIf { it.isNotEmpty() } ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            LogUtil.w(AppConfig.TAG, "PromoManager: promo image is not a readable picture (component=tim3-promo)")
+            return null
+        }
+        return PromoImage(bytes, bounds.outWidth, bounds.outHeight)
     }
 
     fun dismissedId(): String? = MmkvManager.decodeSettingsString(AppConfig.PREF_TIM3_PROMO_DISMISSED)

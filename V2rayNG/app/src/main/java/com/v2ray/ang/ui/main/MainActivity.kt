@@ -108,6 +108,11 @@ class MainActivity : HelperBaseComponentActivity() {
         handleAutoConnect(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        mainViewModel.onAction(MainAction.AppForeground)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -55,6 +56,7 @@ import coil3.gif.AnimatedImageDecoder
 import coil3.gif.GifDecoder
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.PromoConfig
+import com.v2ray.ang.dto.PromoImage
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.delay
 
@@ -69,6 +71,7 @@ import kotlinx.coroutines.delay
 fun PromoDialog(
     promo: PromoConfig,
     onAction: (MainAction) -> Unit,
+    preloaded: PromoImage? = null,
 ) {
     val context = LocalContext.current
 
@@ -151,15 +154,24 @@ fun PromoDialog(
                             .background(Color.Black),
                         contentAlignment = Alignment.Center,
                     ) {
+                        // A preloaded picture opens with the popup and gets its exact space at once
+                        // (its own aspect ratio, capped in height), so nothing jumps when it draws.
+                        val ratio = preloaded?.aspectRatio
                         AsyncImage(
-                            model = image,
+                            model = preloaded?.bytes ?: image,
                             imageLoader = imageLoader,
                             // The title (if any) is read as text below; the picture adds no extra label.
                             contentDescription = null,
                             contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = maxImageHeight),
+                            modifier = if (ratio != null) {
+                                Modifier
+                                    .heightIn(max = maxImageHeight)
+                                    .aspectRatio(ratio)
+                            } else {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = maxImageHeight)
+                            },
                         )
                     }
                 }

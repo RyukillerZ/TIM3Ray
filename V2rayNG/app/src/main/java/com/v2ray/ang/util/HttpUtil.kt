@@ -152,7 +152,31 @@ object HttpUtil {
         proxyUsername: String?,
         proxyPassword: String?,
         fetch: (UrlContentRequest) -> String? = HttpUtil::getUrlContent,
-    ): String? {
+    ): String? = preferProxy(url, timeout, httpPort, proxyUsername, proxyPassword, fetch)
+
+    /**
+     * TIM3Ray: like [getUrlContentPreferProxy], but returns the raw body bytes (a promo picture or
+     * GIF), refusing a body larger than [maxBytes] so a wrong link cannot exhaust memory.
+     */
+    fun getUrlBytesPreferProxy(
+        url: String,
+        timeout: Int,
+        httpPort: Int,
+        proxyUsername: String?,
+        proxyPassword: String?,
+        maxBytes: Long,
+        fetch: (UrlContentRequest) -> ByteArray? = { getUrlBytes(it, maxBytes) },
+    ): ByteArray? = preferProxy(url, timeout, httpPort, proxyUsername, proxyPassword, fetch)
+
+    /** Tunnel (local proxy inbound) first, then direct; the first non-null result wins. */
+    private fun <T : Any> preferProxy(
+        url: String,
+        timeout: Int,
+        httpPort: Int,
+        proxyUsername: String?,
+        proxyPassword: String?,
+        fetch: (UrlContentRequest) -> T?,
+    ): T? {
         if (httpPort != 0) {
             fetch(
                 UrlContentRequest(
@@ -165,6 +189,42 @@ object HttpUtil {
             )?.let { return it }
         }
         return fetch(UrlContentRequest(url = url, timeout = timeout))
+    }
+
+    /**
+     * TIM3Ray: the body of [request] as bytes, or null on a non-2xx answer, a failure, or a body
+     * larger than [maxBytes] (checked while reading, so an unknown length is also bounded).
+     */
+    fun getUrlBytes(request: UrlContentRequest, maxBytes: Long): ByteArray? {
+        val url = request.url ?: return null
+        val client = buildOkHttpClient(request.timeout, request.httpPort, request.proxyUsername, request.proxyPassword, followRedirects = true)
+        val requestBuilder = Request.Builder().url(url).get().header("Connection", "close")
+        if (request.httpPort != 0 && !request.proxyUsername.isNullOrBlank() && !request.proxyPassword.isNullOrBlank()) {
+            requestBuilder.header("Proxy-Authorization", Credentials.basic(request.proxyUsername, request.proxyPassword))
+        }
+        try {
+            client.newCall(requestBuilder.build()).execute().use { response ->
+                if (!response.isSuccessful) {
+                    LogUtil.w(AppConfig.TAG, "Failed to get URL bytes, code=${response.code}")
+                    return null
+                }
+                val body = response.body ?: return null
+                if (body.contentLength() > maxBytes) {
+                    LogUtil.w(AppConfig.TAG, "URL body too large: ${body.contentLength()} bytes")
+                    return null
+                }
+                val source = body.source()
+                // request(n) is true when at least n bytes are available: then it is over the limit.
+                if (source.request(maxBytes + 1)) {
+                    LogUtil.w(AppConfig.TAG, "URL body larger than $maxBytes bytes")
+                    return null
+                }
+                return source.readByteArray()
+            }
+        } catch (e: Exception) {
+            LogUtil.e(AppConfig.TAG, "Failed to get URL bytes", e)
+        }
+        return null
     }
 
     /**

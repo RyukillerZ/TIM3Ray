@@ -93,6 +93,16 @@ class PromoDecisionTest {
     }
 
     @Test
+    fun recheckOnForeground_firstTime_thenEveryThirtyMinutes_neverOverAnOpenPopup() {
+        val t0 = 1_000_000_000L
+        assertTrue(PromoDecision.shouldRecheckOnForeground(0L, t0, popupShowing = false))
+        assertFalse(PromoDecision.shouldRecheckOnForeground(t0, t0 + 29 * 60_000L, popupShowing = false))
+        assertTrue(PromoDecision.shouldRecheckOnForeground(t0, t0 + 30 * 60_000L, popupShowing = false))
+        assertFalse(PromoDecision.shouldRecheckOnForeground(0L, t0, popupShowing = true))
+        assertFalse(PromoDecision.shouldRecheckOnForeground(t0, t0 + 5 * 3_600_000L, popupShowing = true))
+    }
+
+    @Test
     fun eventUrlEncodesParams() {
         assertEquals(
             "https://api.tim3.org/ev?id=abc&promo=p%202&type=seen",

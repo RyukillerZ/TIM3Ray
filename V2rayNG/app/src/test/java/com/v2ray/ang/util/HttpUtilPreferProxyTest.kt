@@ -58,6 +58,28 @@ class HttpUtilPreferProxyTest {
     }
 
     @Test
+    fun bytes_tunnelFirst_thenDirect_withSameRequests() {
+        val seen = mutableListOf<UrlContentRequest>()
+        val img = byteArrayOf(1, 2, 3)
+        val viaTunnel = HttpUtil.getUrlBytesPreferProxy(url, 15000, 10809, "u", "p", 1000) { r ->
+            seen += r; if (r.httpPort != 0) img else null
+        }
+        assertEquals(img.toList(), viaTunnel!!.toList())
+        assertEquals(1, seen.size)
+        assertEquals(10809, seen[0].httpPort)
+
+        seen.clear()
+        val viaDirect = HttpUtil.getUrlBytesPreferProxy(url, 15000, 10809, null, null, 1000) { r ->
+            seen += r; if (r.httpPort == 0) img else null
+        }
+        assertEquals(img.toList(), viaDirect!!.toList())
+        assertEquals(2, seen.size)
+        assertEquals(0, seen[1].httpPort)
+
+        assertNull(HttpUtil.getUrlBytesPreferProxy(url, 15000, 10809, null, null, 1000) { null })
+    }
+
+    @Test
     fun bothFail_returnsNull() {
         val fetch = FakeFetch(viaProxy = null, direct = null)
         assertNull(HttpUtil.getUrlContentPreferProxy(url, 8000, 10809, null, null, fetch))
