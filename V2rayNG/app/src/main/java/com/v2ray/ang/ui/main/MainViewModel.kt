@@ -321,6 +321,7 @@ class MainViewModel(
 
             MainAction.PromoShown -> onPromoShown()
             MainAction.PromoClosed -> onPromoClosed()
+            MainAction.PromoClicked -> onPromoClicked()
 
             MainAction.ToggleService,
             MainAction.TestCurrentServer,
@@ -392,6 +393,18 @@ class MainViewModel(
         if (id != null) {
             viewModelScope.launch(ioDispatcher) {
                 PromoManager.sendEvent(id, PromoDecision.TYPE_CLOSE)
+                PromoManager.setDismissed(id)
+            }
+        }
+    }
+
+    /** User tapped the promo's link button: count a click, dismiss, and let the UI open the link. */
+    private fun onPromoClicked() {
+        val id = _uiState.value.promo?.id
+        _uiState.update { it.copy(promo = null) }
+        if (id != null) {
+            viewModelScope.launch(ioDispatcher) {
+                PromoManager.sendEvent(id, PromoDecision.TYPE_CLICK)
                 PromoManager.setDismissed(id)
             }
         }

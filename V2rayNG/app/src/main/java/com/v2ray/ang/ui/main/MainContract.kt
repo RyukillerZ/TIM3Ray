@@ -59,6 +59,7 @@ sealed interface MainAction {
     data object RestartService : MainAction
     data object PromoShown : MainAction
     data object PromoClosed : MainAction
+    data object PromoClicked : MainAction
     data object LocateSelectedServer : MainAction
 
     data class SelectGroup(val groupId: String) : MainAction

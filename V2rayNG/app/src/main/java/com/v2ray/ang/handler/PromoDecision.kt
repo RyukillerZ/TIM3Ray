@@ -27,6 +27,7 @@ object PromoDecision {
 
     const val TYPE_SEEN = "seen"
     const val TYPE_CLOSE = "close"
+    const val TYPE_CLICK = "click"
 
     private fun enc(v: String): String = URLEncoder.encode(v, "UTF-8").replace("+", "%20")
 }

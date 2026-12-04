@@ -84,8 +84,8 @@ fun PromoDialog(
             val btnUrl = promo.buttonUrl?.takeIf { it.isNotBlank() }
             if (btnText != null && btnUrl != null) {
                 TextButton(onClick = {
+                    onAction(MainAction.PromoClicked)
                     Utils.openUri(context, btnUrl)
-                    close()
                 }) { Text(btnText) }
             }
         },
