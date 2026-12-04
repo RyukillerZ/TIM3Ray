@@ -166,8 +166,10 @@ fun MainScreen(
         )
     }
 
+    // A connect error comes first: the promo waits (stays in state, not yet counted as seen) until
+    // the user has read and closed the error, instead of covering it.
     val promo = uiState.promo
-    if (promo != null) {
+    if (promo != null && startFailureReport == null) {
         PromoDialog(promo = promo, preloaded = uiState.promoImage, onAction = onAction)
     }
 
