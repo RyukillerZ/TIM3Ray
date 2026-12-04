@@ -29,6 +29,49 @@ class StatsPingTest {
     }
 
     @Test
+    fun buildUrlAddsPrevOnlyWhenItDiffers() {
+        assertEquals(
+            "https://x/h?id=new1&v=1.0.0&abi=arm64-v8a&prev=old1",
+            StatsPing.buildUrl("https://x/h", "new1", "1.0.0", "arm64-v8a", prev = "old1")
+        )
+        assertEquals("https://x/h?id=new1&v=1.0.0&abi=arm64-v8a", StatsPing.buildUrl("https://x/h", "new1", "1.0.0", "arm64-v8a", prev = "new1"))
+        assertEquals("https://x/h?id=new1&v=1.0.0&abi=arm64-v8a", StatsPing.buildUrl("https://x/h", "new1", "1.0.0", "arm64-v8a", prev = " "))
+    }
+
+    @Test
+    fun deviceIdIsStableHexAndCaseInsensitive() {
+        val a = StatsPing.deviceIdFrom("3F2504E04F891001")
+        val b = StatsPing.deviceIdFrom(" 3f2504e04f891001 ")
+        assertEquals(a, b)
+        assertEquals(32, a!!.length)
+        assertTrue(a.all { it in '0'..'9' || it in 'a'..'f' })
+        // the raw ANDROID_ID never appears in the id that is sent
+        assertFalse(a.contains("3f2504e04f891001"))
+    }
+
+    @Test
+    fun deviceIdDiffersPerPhone() {
+        assertTrue(StatsPing.deviceIdFrom("1111222233334444") != StatsPing.deviceIdFrom("1111222233334445"))
+    }
+
+    @Test
+    fun deviceIdRejectsMissingAndKnownBadValues() {
+        assertEquals(null, StatsPing.deviceIdFrom(null))
+        assertEquals(null, StatsPing.deviceIdFrom(""))
+        assertEquals(null, StatsPing.deviceIdFrom("9774d56d682e549c"))
+        assertEquals(null, StatsPing.deviceIdFrom("0000000000000000"))
+    }
+
+    @Test
+    fun emulatorAbiIsX86Only() {
+        assertTrue(StatsPing.isEmulatorAbi("x86_64"))
+        assertTrue(StatsPing.isEmulatorAbi("x86"))
+        assertFalse(StatsPing.isEmulatorAbi("arm64-v8a"))
+        assertFalse(StatsPing.isEmulatorAbi("armeabi-v7a"))
+        assertFalse(StatsPing.isEmulatorAbi(null))
+    }
+
+    @Test
     fun buildUrlEncodesUnsafeCharacters() {
         val url = StatsPing.buildUrl("https://x/h", "a b", "1.0", "x86_64")
         assertEquals("https://x/h?id=a%20b&v=1.0&abi=x86_64", url)

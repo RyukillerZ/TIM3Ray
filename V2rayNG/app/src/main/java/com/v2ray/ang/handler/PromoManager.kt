@@ -53,6 +53,8 @@ object PromoManager {
 
     /** Fire-and-forget seen/close/click event. Failures are ignored; counting is best-effort. */
     fun sendEvent(promoId: String, type: String) {
+        // The x86 CI test emulators may show the popup, but must not count as real views.
+        if (StatsPinger.isEmulator()) return
         val url = PromoDecision.eventUrl(AppConfig.TIM3_EVENT_URL, StatsPinger.installId(), promoId, type)
         if (get(url) == null) {
             LogUtil.d(AppConfig.TAG, "PromoManager: event '$type' failed (component=tim3-promo, promo=$promoId)")
