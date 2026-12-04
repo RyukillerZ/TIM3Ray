@@ -237,6 +237,9 @@ object AppConfig {
     const val TIM3_PROMO_URL = "https://api.tim3.org/promo.json"
     const val TIM3_EVENT_URL = "https://api.tim3.org/ev"
     const val PREF_TIM3_PROMO_DISMISSED = "pref_tim3_promo_dismissed"
+    // Which promo this phone showed last, and when (for daily/weekly/once frequency).
+    const val PREF_TIM3_PROMO_LAST_ID = "pref_tim3_promo_last_id"
+    const val PREF_TIM3_PROMO_LAST_AT = "pref_tim3_promo_last_at"
 
     // TIM3Ray: in-app update. The repo is private, so the app reads version.json from the owner's
     // Worker and downloads the APK from the owner's R2 bucket instead of GitHub releases.

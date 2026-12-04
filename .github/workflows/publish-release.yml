@@ -62,5 +62,5 @@ jobs:
           gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "$TITLE $TAG" \
-            --notes "TIM3Ray $TAG. arm64-v8a for most phones (including Pixel); armeabi-v7a for older 32-bit phones. Signed with the TIM3Ray release key, so it installs as an update over an earlier release." \
+            --notes "TIM3Ray $TAG. One APK for every phone (arm64-v8a and armeabi-v7a inside). Signed with the TIM3Ray release key, so it installs as an update over an earlier release." \
             upload/*

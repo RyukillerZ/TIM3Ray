@@ -8,18 +8,53 @@ import java.net.URLEncoder
  */
 object PromoDecision {
 
+    const val FREQ_EVERY = "every"
+    const val FREQ_ONCE = "once"
+    const val FREQ_DAILY = "daily"
+    const val FREQ_WEEKLY = "weekly"
+
+    private const val DAY_MS = 86_400_000L
+    private const val WEEK_MS = 7 * DAY_MS
+
+    /** When this phone last showed a promo, and which one. */
+    data class LastShown(val id: String, val atMillis: Long)
+
     /**
-     * Show a promo only when it exists, is active, has a non-blank id, and the user has not
-     * already dismissed that same id. A new id (new promo) shows again even after an old dismiss.
+     * Show a promo only when it exists, is active and has a non-blank id. Then:
+     * - frequency "every": every time (at most once per app launch, enforced by the caller);
+     * - "once": never again after this phone has shown that id;
+     * - "daily": again on a new local calendar day;
+     * - "weekly": again once 7 days have passed since it was last shown;
+     * - no/unknown frequency (older promo.json): repeat=true shows every time, otherwise until
+     *   the user dismisses that id.
+     * A different id (a new promo) always counts as not shown yet.
+     *
+     * @param zoneOffsetMillis the phone's UTC offset at [nowMillis], so "daily" follows local midnight.
      */
-    fun shouldShow(promo: PromoConfig?, dismissedId: String?): Boolean {
+    fun shouldShow(
+        promo: PromoConfig?,
+        dismissedId: String?,
+        lastShown: LastShown? = null,
+        nowMillis: Long = 0L,
+        zoneOffsetMillis: Long = 0L,
+    ): Boolean {
         if (promo == null || !promo.active) return false
         val id = promo.id
         if (id.isNullOrBlank()) return false
-        // repeat=true shows on every app open, ignoring the earlier dismissal of this same id.
-        if (promo.repeat) return true
-        return id != dismissedId
+        val shownBefore = lastShown?.takeIf { it.id == id }
+        return when (promo.frequency?.trim()?.lowercase()) {
+            FREQ_EVERY -> true
+            FREQ_ONCE -> shownBefore == null
+            FREQ_DAILY -> shownBefore == null ||
+                localDay(shownBefore.atMillis, zoneOffsetMillis) != localDay(nowMillis, zoneOffsetMillis)
+            FREQ_WEEKLY -> shownBefore == null || nowMillis - shownBefore.atMillis >= WEEK_MS
+            // Legacy promo.json without "frequency".
+            else -> promo.repeat || id != dismissedId
+        }
     }
+
+    private fun localDay(millis: Long, zoneOffsetMillis: Long): Long =
+        Math.floorDiv(millis + zoneOffsetMillis, DAY_MS)
 
     /** `base?id=<install>&promo=<promoId>&type=<seen|close>`, each value URL-encoded. */
     fun eventUrl(base: String, installId: String, promoId: String, type: String): String =

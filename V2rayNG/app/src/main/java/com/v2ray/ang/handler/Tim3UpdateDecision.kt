@@ -35,6 +35,7 @@ object Tim3UpdateDecision {
             ?: return CheckUpdateResult(hasUpdate = false)
         if (compareVersions(latest, currentVersion) <= 0) return CheckUpdateResult(hasUpdate = false)
         val url = pickApk(info.apk, abis)
+            ?: info.url?.trim()?.takeIf { it.isNotEmpty() }
             ?: throw IllegalStateException("No APK for this device in version.json")
         return CheckUpdateResult(
             hasUpdate = true,

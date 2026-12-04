@@ -38,6 +38,60 @@ class PromoDecisionTest {
         assertFalse(PromoDecision.shouldShow(promo(id = "", repeat = true), null))
     }
 
+    // ---------- frequency ----------
+    private val hour = 3_600_000L
+    private val day = 24 * hour
+    private val myt = 8 * hour  // UTC+8
+    private val now = 1796349600000L  // 2026-12-04T02:00Z = 10:00 MYT
+
+    private fun freq(f: String, id: String = "p1") =
+        PromoConfig(id = id, active = true, title = "x", text = "y", frequency = f)
+
+    @Test
+    fun frequencyEvery_alwaysShows_evenAfterDismissAndShown() {
+        val last = PromoDecision.LastShown("p1", now - hour)
+        assertTrue(PromoDecision.shouldShow(freq("every"), "p1", last, now, myt))
+    }
+
+    @Test
+    fun frequencyOnce_showsUntilThisIdWasShown() {
+        assertTrue(PromoDecision.shouldShow(freq("once"), null, null, now, myt))
+        assertTrue(PromoDecision.shouldShow(freq("once"), null, PromoDecision.LastShown("other", now), now, myt))
+        assertFalse(PromoDecision.shouldShow(freq("once"), null, PromoDecision.LastShown("p1", now - 30 * day), now, myt))
+    }
+
+    @Test
+    fun frequencyDaily_followsLocalMidnight_notTwentyFourHours() {
+        // Shown at 23:30 local yesterday, now 10:00 local today -> new day -> show.
+        val lateYesterday = now - (10 * hour + 30 * 60_000L)
+        assertTrue(PromoDecision.shouldShow(freq("daily"), null, PromoDecision.LastShown("p1", lateYesterday), now, myt))
+        // Shown at 00:30 local today -> same day -> hide.
+        val earlyToday = now - (9 * hour + 30 * 60_000L)
+        assertFalse(PromoDecision.shouldShow(freq("daily"), null, PromoDecision.LastShown("p1", earlyToday), now, myt))
+        assertTrue(PromoDecision.shouldShow(freq("daily"), null, null, now, myt))
+    }
+
+    @Test
+    fun frequencyWeekly_waitsSevenDays() {
+        assertFalse(PromoDecision.shouldShow(freq("weekly"), null, PromoDecision.LastShown("p1", now - 6 * day), now, myt))
+        assertTrue(PromoDecision.shouldShow(freq("weekly"), null, PromoDecision.LastShown("p1", now - 7 * day), now, myt))
+        assertTrue(PromoDecision.shouldShow(freq("weekly"), null, PromoDecision.LastShown("other", now), now, myt))
+    }
+
+    @Test
+    fun frequency_isCaseInsensitive_andUnknownFallsBackToLegacy() {
+        assertFalse(PromoDecision.shouldShow(freq("ONCE"), null, PromoDecision.LastShown("p1", now), now, myt))
+        // unknown value -> legacy rule (repeat=false): hidden only once dismissed
+        assertTrue(PromoDecision.shouldShow(freq("monthly"), null, PromoDecision.LastShown("p1", now), now, myt))
+        assertFalse(PromoDecision.shouldShow(freq("monthly"), "p1", null, now, myt))
+    }
+
+    @Test
+    fun frequency_stillRespectsInactiveAndBlankId() {
+        assertFalse(PromoDecision.shouldShow(freq("every").copy(active = false), null, null, now, myt))
+        assertFalse(PromoDecision.shouldShow(freq("every", id = " "), null, null, now, myt))
+    }
+
     @Test
     fun eventUrlEncodesParams() {
         assertEquals(

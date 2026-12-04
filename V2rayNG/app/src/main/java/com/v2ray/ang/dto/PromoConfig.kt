@@ -23,4 +23,6 @@ data class PromoConfig(
     @SerializedName("button_color") val buttonColor: String? = null,
     /** "start" = left-aligned text; absent/anything else = centred. */
     @SerializedName("text_align") val textAlign: String? = null,
+    /** "every" | "once" | "daily" | "weekly"; absent = the older [repeat] rule. See PromoDecision. */
+    @SerializedName("frequency") val frequency: String? = null,
 )

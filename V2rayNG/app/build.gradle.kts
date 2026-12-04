@@ -13,13 +13,22 @@ android {
         applicationId = "my.tim3.ray"
         minSdk = 24
         targetSdk = 37
-        versionCode = 108
-        versionName = "1.0.8"
+        // TIM3Ray: versionName restarted at 1.0.0 for the clean release; versionCode keeps rising
+        // (after 1.0.8 = 108) so a new build still installs as an update over any earlier one.
+        versionCode = 109
+        versionName = "1.0.0"
 
         val abiFilterList = (properties["ABI_FILTERS"] as? String)?.split(';')
+        // TIM3Ray: -PUNIVERSAL_ABIS="arm64-v8a;armeabi-v7a" builds ONE APK for every phone (named
+        // TIM3Ray-<version>.apk) holding only those ABIs, instead of one APK per ABI.
+        val universalAbiList = (properties["UNIVERSAL_ABIS"] as? String)
+            ?.split(';')?.map { it.trim() }?.filter { it.isNotEmpty() }
+        if (!universalAbiList.isNullOrEmpty()) {
+            ndk { abiFilters += universalAbiList }
+        }
         splits {
             abi {
-                isEnable = true
+                isEnable = universalAbiList.isNullOrEmpty()
                 reset()
                 if (!abiFilterList.isNullOrEmpty()) {
                     include(*abiFilterList.toTypedArray())
@@ -114,7 +123,12 @@ android {
                     else
                         "universal"
 
-                    output.outputFileName = "TIM3Ray_${variant.versionName}_${abi}.apk"
+                    // TIM3Ray: the single all-phones APK gets the clean name TIM3Ray-<version>.apk
+                    output.outputFileName = if (abi == "universal") {
+                        "TIM3Ray-${variant.versionName}.apk"
+                    } else {
+                        "TIM3Ray_${variant.versionName}_${abi}.apk"
+                    }
                     if (versionCodes.containsKey(abi)) {
                         output.versionCodeOverride =
                             (1000000 * versionCodes[abi]!!).plus(variant.versionCode)

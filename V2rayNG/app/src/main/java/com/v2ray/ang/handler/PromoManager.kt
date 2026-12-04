@@ -38,6 +38,19 @@ object PromoManager {
         MmkvManager.encodeSettings(AppConfig.PREF_TIM3_PROMO_DISMISSED, id)
     }
 
+    /** The promo this phone showed last and when, or null if none yet. */
+    fun lastShown(): PromoDecision.LastShown? {
+        val id = MmkvManager.decodeSettingsString(AppConfig.PREF_TIM3_PROMO_LAST_ID)
+            ?.takeIf { it.isNotBlank() } ?: return null
+        val at = MmkvManager.decodeSettingsLong(AppConfig.PREF_TIM3_PROMO_LAST_AT, 0L)
+        return PromoDecision.LastShown(id, at)
+    }
+
+    fun setLastShown(id: String, atMillis: Long) {
+        MmkvManager.encodeSettings(AppConfig.PREF_TIM3_PROMO_LAST_ID, id)
+        MmkvManager.encodeSettings(AppConfig.PREF_TIM3_PROMO_LAST_AT, atMillis)
+    }
+
     /** Fire-and-forget seen/close/click event. Failures are ignored; counting is best-effort. */
     fun sendEvent(promoId: String, type: String) {
         val url = PromoDecision.eventUrl(AppConfig.TIM3_EVENT_URL, StatsPinger.installId(), promoId, type)

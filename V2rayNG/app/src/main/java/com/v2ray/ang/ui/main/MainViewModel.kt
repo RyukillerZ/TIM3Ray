@@ -44,6 +44,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 import java.util.regex.PatternSyntaxException
 
@@ -391,6 +392,7 @@ class MainViewModel(
         promoLoadInProgress = true
         try {
             val dismissed = withContext(ioDispatcher) { PromoManager.dismissedId() }
+            val lastShown = withContext(ioDispatcher) { PromoManager.lastShown() }
             // Retry a few times with a short gap: right after connect the tunnel may still be
             // settling (route/DNS not ready), so a single GET can fail even though the server is
             // reachable a moment later. Bounded, so it never drains the battery.
@@ -401,7 +403,9 @@ class MainViewModel(
                 promo = withContext(ioDispatcher) { PromoManager.fetch() }
                 attempt++
             }
-            if (PromoDecision.shouldShow(promo, dismissed)) {
+            val now = System.currentTimeMillis()
+            val zoneOffset = TimeZone.getDefault().getOffset(now).toLong()
+            if (PromoDecision.shouldShow(promo, dismissed, lastShown, now, zoneOffset)) {
                 // Mark handled only when we actually show one, so a no-internet app-open attempt
                 // (which returns null) still lets the connect event try again.
                 promoHandledThisLaunch = true
@@ -418,7 +422,12 @@ class MainViewModel(
         val id = promo.id ?: return
         if (promoSeenSent) return
         promoSeenSent = true
-        viewModelScope.launch(ioDispatcher) { PromoManager.sendEvent(id, PromoDecision.TYPE_SEEN) }
+        val shownAt = System.currentTimeMillis()
+        viewModelScope.launch(ioDispatcher) {
+            // Remember the showing first (local, instant) so once/daily/weekly hold even offline.
+            PromoManager.setLastShown(id, shownAt)
+            PromoManager.sendEvent(id, PromoDecision.TYPE_SEEN)
+        }
     }
 
     private fun onPromoClosed() {

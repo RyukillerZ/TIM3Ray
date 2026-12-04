@@ -57,6 +57,16 @@ class Tim3UpdateDecisionTest {
     }
 
     @Test
+    fun singleUrl_isUsedWhenNoAbiEntryMatches() {
+        val one = "https://r2.example/TIM3Ray-1.0.1.apk"
+        val onlyUrl = Tim3UpdateDecision.decide(Tim3UpdateInfo("1.0.1", null, null, one), "1.0.0", listOf("arm64-v8a"))
+        assertEquals(one, onlyUrl.downloadUrl)
+        // A matching ABI entry still wins over the single url.
+        val both = Tim3UpdateDecision.decide(Tim3UpdateInfo("1.0.9", null, apks, one), "1.0.8", listOf("arm64-v8a"))
+        assertEquals(arm64, both.downloadUrl)
+    }
+
+    @Test
     fun newerVersionWithoutApkForDevice_throws() {
         assertThrows<IllegalStateException> {
             Tim3UpdateDecision.decide(Tim3UpdateInfo("1.0.9", null, apks), "1.0.8", listOf("x86_64"))
