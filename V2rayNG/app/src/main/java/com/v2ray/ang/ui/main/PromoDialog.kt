@@ -67,10 +67,11 @@ fun PromoDialog(
                         model = image,
                         imageLoader = imageLoader,
                         contentDescription = promo.title,
-                        contentScale = ContentScale.FillWidth,
+                        // Fit (not FillWidth) so a tall portrait poster/GIF shows whole, not cropped.
+                        contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 220.dp)
+                            .heightIn(max = 400.dp)
                             .clip(RoundedCornerShape(12.dp))
                     )
                 }
