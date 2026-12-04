@@ -14,7 +14,6 @@ object PromoDecision {
     const val FREQ_WEEKLY = "weekly"
 
     private const val DAY_MS = 86_400_000L
-    private const val WEEK_MS = 7 * DAY_MS
 
     /** When this phone last showed a promo, and which one. */
     data class LastShown(val id: String, val atMillis: Long)
@@ -24,7 +23,7 @@ object PromoDecision {
      * - frequency "every": every time (at most once per app launch, enforced by the caller);
      * - "once": never again after this phone has shown that id;
      * - "daily": again on a new local calendar day;
-     * - "weekly": again once 7 days have passed since it was last shown;
+     * - "weekly": again on the 7th local calendar day after it was last shown (same weekday);
      * - no/unknown frequency (older promo.json): repeat=true shows every time, otherwise until
      *   the user dismisses that id.
      * A different id (a new promo) always counts as not shown yet.
@@ -47,7 +46,10 @@ object PromoDecision {
             FREQ_ONCE -> shownBefore == null
             FREQ_DAILY -> shownBefore == null ||
                 localDay(shownBefore.atMillis, zoneOffsetMillis) != localDay(nowMillis, zoneOffsetMillis)
-            FREQ_WEEKLY -> shownBefore == null || nowMillis - shownBefore.atMillis >= WEEK_MS
+            // Calendar days, not 7 x 24 h: otherwise an open at 8pm a week after a 9pm showing is
+            // refused, and with a single-weekday schedule that whole week is missed.
+            FREQ_WEEKLY -> shownBefore == null ||
+                localDay(nowMillis, zoneOffsetMillis) - localDay(shownBefore.atMillis, zoneOffsetMillis) >= 7
             // Legacy promo.json without "frequency".
             else -> promo.repeat || id != dismissedId
         }

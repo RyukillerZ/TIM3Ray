@@ -134,13 +134,18 @@ class MainViewModel(
 
     private fun handleServiceEvent(event: MainServiceEvent) {
         when (event) {
-            MainServiceEvent.StateRunning -> updateRunningState(true, clearTestingText = false)
+            MainServiceEvent.StateRunning -> {
+                updateRunningState(true, clearTestingText = false)
+                // The VPN is already on (screen opened while connected, or the tunnel came back):
+                // the promo can be fetched through it now. Once per screen session.
+                requestPromo(PromoSession.Event.VPN_RUNNING)
+            }
             MainServiceEvent.StateNotRunning -> updateRunningState(false, clearTestingText = false)
             MainServiceEvent.StateStartSuccess -> {
                 toastSuccess(R.string.toast_services_success)
                 updateRunningState(true)
-                // Internet is up now, so (re)try the promo here even if the app-open fetch found none.
-                triggerPromo()
+                // A new connect: the promo may show again (its frequency rule still decides).
+                requestPromo(PromoSession.Event.NEW_CONNECT)
             }
 
             is MainServiceEvent.StateStartFailure -> {
@@ -353,7 +358,8 @@ class MainViewModel(
                 delay(32)
                 dataSource.initAssets()
                 dataSource.syncSubscriptions()
-                loadPromo()
+                // No promo check here: it runs once the VPN is up (StateRunning / StateStartSuccess),
+                // so it never pops before connecting and never depends on internet outside the VPN.
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -376,40 +382,31 @@ class MainViewModel(
     /** True once the current promo's "seen" event has been sent, so it is reported at most once. */
     private var promoSeenSent = false
 
-    /** A promo has already popped this app launch; don't pop again until the app is reopened. */
-    private var promoHandledThisLaunch = false
-
-    /** A promo fetch loop is already running; stops the app-open and connect paths overlapping. */
-    @Volatile
-    private var promoLoadInProgress = false
-
-    /** When the last promo check started (0 = none yet); limits re-checks on returning to the app. */
-    @Volatile
-    private var lastPromoCheckAt = 0L
+    /** When to check for a promo (VPN up, new connect, back from recents); see [PromoSession]. */
+    private val promoSession = PromoSession()
 
     /**
      * The screen came back to the foreground. Reopening from recents while the VPN keeps running
-     * neither re-creates this screen nor reconnects, so without this a user who never fully closes
-     * the app would never be checked again. The first start is skipped (initialize() checks then).
+     * neither re-creates this screen nor reconnects, so a user who never fully closes the app is
+     * checked again here (only while connected, at most every 30 minutes).
      */
-    private fun onAppForeground() {
-        val last = lastPromoCheckAt
-        if (last <= 0L) return
-        val popupShowing = _uiState.value.promo != null || promoLoadInProgress
-        if (!PromoDecision.shouldRecheckOnForeground(last, System.currentTimeMillis(), popupShowing)) return
-        promoHandledThisLaunch = false
-        triggerPromo()
+    private fun onAppForeground() = requestPromo(PromoSession.Event.FOREGROUND)
+
+    private fun requestPromo(event: PromoSession.Event) {
+        val state = _uiState.value
+        if (promoSession.request(event, System.currentTimeMillis(), state.isRunning, state.promo != null)) {
+            triggerPromo()
+        }
     }
 
-    /** Launch a promo check (used from the connect event, which runs outside a suspend scope). */
+    /** Launch a promo check (the service events run outside a suspend scope). */
     private fun triggerPromo() {
         viewModelScope.launch(ioDispatcher) { loadPromo() }
     }
 
     private suspend fun loadPromo() {
-        if (promoHandledThisLaunch || promoLoadInProgress) return
-        promoLoadInProgress = true
-        lastPromoCheckAt = System.currentTimeMillis()
+        if (_uiState.value.promo != null) return
+        if (!promoSession.tryStart(System.currentTimeMillis())) return
         try {
             val dismissed = withContext(ioDispatcher) { PromoManager.dismissedId() }
             val lastShown = withContext(ioDispatcher) { PromoManager.lastShown() }
@@ -418,7 +415,7 @@ class MainViewModel(
             // reachable a moment later. Bounded, so it never drains the battery.
             var promo = withContext(ioDispatcher) { PromoManager.fetch() }
             var attempt = 1
-            while (promo == null && attempt < PROMO_FETCH_ATTEMPTS && !promoHandledThisLaunch) {
+            while (promo == null && attempt < PROMO_FETCH_ATTEMPTS && !promoSession.shownThisSession) {
                 delay(PROMO_FETCH_RETRY_MS)
                 promo = withContext(ioDispatcher) { PromoManager.fetch() }
                 attempt++
@@ -426,9 +423,9 @@ class MainViewModel(
             val now = System.currentTimeMillis()
             val zoneOffset = TimeZone.getDefault().getOffset(now).toLong()
             if (PromoDecision.shouldShow(promo, dismissed, lastShown, now, zoneOffset)) {
-                // Mark handled only when we actually show one, so a no-internet app-open attempt
-                // (which returns null) still lets the connect event try again.
-                promoHandledThisLaunch = true
+                // Mark handled only when we actually show one, so a failed attempt (returns null)
+                // still lets the next connect or return to the app try again.
+                promoSession.markShown()
                 promoSeenSent = false
                 // Download the picture/GIF first (through the tunnel) and only then open the popup,
                 // so text, picture and countdown appear together. If it cannot be fetched (one
@@ -439,8 +436,13 @@ class MainViewModel(
                 }
                 _uiState.update { it.copy(promo = promo, promoImage = image) }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            LogUtil.e(AppConfig.TAG, "Promo check failed (component=tim3-promo)", error)
         } finally {
-            promoLoadInProgress = false
+            // A connect that arrived while this check was still retrying gets its own run now.
+            if (promoSession.finish()) triggerPromo()
         }
     }
 

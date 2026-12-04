@@ -79,6 +79,17 @@ class PromoDecisionTest {
     }
 
     @Test
+    fun frequencyWeekly_countsCalendarDays_soTheSameWeekdayAlwaysQualifies() {
+        // now = Fri 4 Dec 10:00 MYT. Shown last Friday at 21:00 (only 6 d 13 h ago): the same
+        // weekday again must qualify, or a "weekly + Friday only" promo skips this whole week.
+        val lastFriday9pm = now - 7 * day + 11 * hour
+        assertTrue(PromoDecision.shouldShow(freq("weekly"), null, PromoDecision.LastShown("p1", lastFriday9pm), now, myt))
+        // Shown last Saturday 00:30 MYT: 6 calendar days, not yet.
+        val lastSaturday0030 = now - 6 * day - 9 * hour - 30 * 60_000L
+        assertFalse(PromoDecision.shouldShow(freq("weekly"), null, PromoDecision.LastShown("p1", lastSaturday0030), now, myt))
+    }
+
+    @Test
     fun frequency_isCaseInsensitive_andUnknownFallsBackToLegacy() {
         assertFalse(PromoDecision.shouldShow(freq("ONCE"), null, PromoDecision.LastShown("p1", now), now, myt))
         // unknown value -> legacy rule (repeat=false): hidden only once dismissed

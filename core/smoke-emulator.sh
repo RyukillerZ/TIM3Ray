@@ -181,6 +181,46 @@ dialog_ok(){ grep -q 'Could not connect' "$W/dialog.txt" && grep -q '"Copy"' "$W
 dialog_gone(){ ! screen_text | grep -q 'Could not connect'; }
 failure_case
 
+# ---- promo flow with the LIVE promo (the runner has internet; the test tunnel cannot carry HTTPS, so the
+# app falls back to direct after the tunnel attempt): nothing may pop before connecting, it must pop after,
+# and on a reconnect it must pop again only for frequency "every". Skipped when no promo is live. ----
+promo_case(){
+  local info; info=$(curl -s -m 15 https://api.tim3.org/promo.json | python3 -c '
+import json,re,sys
+try: p=json.load(sys.stdin)
+except Exception: p={}
+if not p.get("active"): print("none"); sys.exit()
+words=sorted(re.findall(r"[A-Za-z0-9]{4,}", (p.get("title") or "")+" "+(p.get("text") or "")), key=len, reverse=True)
+print((words[0] if words else "-"), p.get("frequency") or "every", int(p.get("skip_after") or 0))')
+  if [ "$info" = none ] || [ -z "$info" ]; then echo "SKIP promo: no live promo right now"; return; fi
+  local word freq skip; read -r word freq skip <<< "$info"
+  [ "$word" = "-" ] && { echo "SKIP promo: live promo has no text to find on screen"; return; }
+  echo "  live promo: frequency=$freq skip_after=$skip, looking for \"$word\" on screen"
+  # fresh app data, so "once"/"daily" have not been used up by the earlier cases
+  adb shell pm clear $PKG >/dev/null 2>&1
+  adb shell appops set $PKG ACTIVATE_VPN allow; adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
+  adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1
+  sleep 15; shot promo-1-before-connect
+  check "promo: nothing pops before connecting (internet available, VPN off)" sh -c "! (adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml) | grep -qF '$word'"
+  local link="vless://$U@$ADDR:$PA?path=%2Fxvlessntls&security=none&encryption=none&host=my.tim3.org&type=ws#smoke-promo"
+  local enc; enc=$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=''))" "$link")
+  promo_seen(){ local i; for i in $(seq 1 $1); do sleep 2; screen_text | grep -qF "$word" && return 0; done; return 1; }
+  adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$enc&connect=1' $PKG" >/dev/null 2>&1
+  check "promo: pops after connecting" promo_seen 30
+  shot promo-2-after-connect
+  sleep $((skip + 2)); tap_text "Close"; sleep 2
+  check "promo: Close closes it" sh -c "! (adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml) | grep -qF '$word'"
+  # reconnect inside the same screen session (one-tap link again = restart on the selected server)
+  adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$enc&connect=1' $PKG" >/dev/null 2>&1
+  if [ "$freq" = every ]; then
+    check "promo: pops again on reconnect (frequency every)" promo_seen 30
+  else
+    check "promo: stays away on reconnect (frequency $freq)" sh -c "sleep 30; ! (adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml) | grep -qF '$word'"
+  fi
+  shot promo-3-reconnect
+}
+promo_case
+
 # ---- screenshots of the main screens, for a look at the UI ----
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 3; shot main
 adb shell am start -W -n $PKG/com.v2ray.ang.ui.settings.SettingsActivity >/dev/null 2>&1; sleep 2; shot settings
