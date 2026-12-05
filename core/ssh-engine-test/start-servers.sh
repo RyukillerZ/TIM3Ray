@@ -12,7 +12,7 @@ sudo apt-get install -y -qq openssh-server dropbear-bin cmake >/dev/null
 sudo apt-get install -y -qq badvpn >/dev/null 2>&1 || true
 if ! command -v badvpn-udpgw >/dev/null; then
   git clone -q --depth 1 https://github.com/ambrop72/badvpn.git /tmp/badvpn
-  cmake -S /tmp/badvpn -B /tmp/badvpn/b -DBUILD_NOTHING_BY_DEFAULT=1 -DBUILD_UDPGW=1 >/dev/null
+  cmake -S /tmp/badvpn -B /tmp/badvpn/b -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_NOTHING_BY_DEFAULT=1 -DBUILD_UDPGW=1 >/dev/null
   make -s -C /tmp/badvpn/b -j4 >/dev/null
   sudo cp /tmp/badvpn/b/udpgw/badvpn-udpgw /usr/local/bin/
 fi
