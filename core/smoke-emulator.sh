@@ -214,7 +214,9 @@ print((words[0] if words else "-"), p.get("frequency") or "every", int(p.get("sk
     echo "  picture cache: ${cached:-none}"
     echo "  adb shell user: $(adb shell id -un 2>&1 | tr -d '\r')"
     echo "  app cache folder: $(adb shell "ls -la /data/data/$PKG/cache /data/data/$PKG/cache/tim3-promo" 2>&1 | tr -d '\r' | tr '\n' ' ' | cut -c1-700)"
-    echo "  app promo log: $(adb logcat -d 2>/dev/null | grep -iE 'tim3-promo|PromoManager' | tail -5 | tr '\n' ' ' | cut -c1-700)"
+    echo "  app log: $(adb logcat -d 2>/dev/null | grep -E 'my\.tim3\.ray' | grep -iE 'promo|URL|bytes|image' | tail -8 | tr '\n' ' ' | cut -c1-1500)"
+    local iurl; iurl=$(curl -s -m 15 https://api.tim3.org/promo.json | python3 -c 'import json,sys; print(json.load(sys.stdin).get("image") or "")')
+    echo "  live picture: $(curl -sI -m 20 "$iurl" | tr -d '\r' | grep -iE '^(HTTP|content-length|content-type)' | tr '\n' ' ')"
     check "promo: picture saved once in the app cache (one file)" sh -c "[ \$(adb shell 'ls $cdir 2>/dev/null' | tr -d '\r' | grep -c '\.img\$') = 1 ]"
   fi
   sleep $((skip + 2)); tap_text "Close"; sleep 2
