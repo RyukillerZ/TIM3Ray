@@ -224,4 +224,10 @@
     </string-array>
 
 
+    <!-- TIM3Ray SSH editor, same order as SshTlsMode OFF, BEFORE_PAYLOAD, AFTER_PAYLOAD -->
+    <string-array name="tim3_ssh_tls_options">
+        <item>Off</item>
+        <item>SSL/TLS, then payload</item>
+        <item>Payload, then SSL/TLS</item>
+    </string-array>
 </resources>

@@ -86,3 +86,14 @@
 -keep class * extends androidx.work.ListenableWorker {
     <init>(android.content.Context, androidx.work.WorkerParameters);
 }
+
+# TIM3Ray SSH (core/ssh): sshlib, Tink and ktor reference optional classes that are
+# not on Android (annotation-only packages, the SLF4J binder, the JDK 21 KEM API that
+# sshlib only probes by reflection). They are never loaded at runtime, so only silence
+# R8's missing-class report; no keep rule is needed because sshlib reflects only on
+# framework and JDK classes.
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn javax.annotation.**
+-dontwarn org.slf4j.impl.**
+-dontwarn javax.crypto.KEM**
+-dontwarn javax.crypto.spec.ChaCha20ParameterSpec

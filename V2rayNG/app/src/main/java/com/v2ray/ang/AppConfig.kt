@@ -263,6 +263,8 @@ object AppConfig {
     const val HYSTERIA = "hysteria://"
     const val HYSTERIA2 = "hysteria2://"
     const val MASQUE = "masque://"
+    /** TIM3Ray: SSH account link (see core/ssh/SshLink). */
+    const val SSH = "ssh://"
     const val HY2 = "hy2://"
     const val V2RAYNFMTS = "v2rayn://"
 

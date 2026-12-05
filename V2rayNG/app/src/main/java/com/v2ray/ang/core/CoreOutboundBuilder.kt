@@ -3,12 +3,14 @@ package com.v2ray.ang.core
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.core.SshTunnelManager
 import com.v2ray.ang.dto.V2rayConfig.OutboundBean
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.enums.NetworkType
 import com.v2ray.ang.extension.isNotNullEmpty
 import com.v2ray.ang.extension.nullIfBlank
+import com.v2ray.ang.fmt.SshFmt
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.util.HttpUtil
 import com.v2ray.ang.util.JsonUtil
@@ -33,6 +35,7 @@ object CoreOutboundBuilder {
             EConfigType.HYSTERIA2 -> toOutboundHysteria2(profileItem)
             EConfigType.MASQUE -> toOutboundMasque(profileItem)
             EConfigType.HTTP -> toOutboundHttp(profileItem)
+            EConfigType.SSH -> toOutboundSsh(profileItem)
             else -> null
         }
 
@@ -219,6 +222,25 @@ object CoreOutboundBuilder {
             }
         }
 
+        return outboundBean
+    }
+
+    /**
+     * TIM3Ray SSH: Xray's proxy outbound is SOCKS5 to the running SSH tunnel on 127.0.0.1
+     * (see SshTunnelManager), with that tunnel's random username and password. With no tunnel
+     * for this profile (e.g. it is only a member of a group), port 1 makes traffic fail instead
+     * of leaving the phone unprotected.
+     */
+    private fun toOutboundSsh(profileItem: ProfileItem): OutboundBean? {
+        val outboundBean = createInitOutbound(EConfigType.SOCKS) ?: return null
+        val endpoint = SshFmt.toSettings(profileItem)?.let { SshTunnelManager.endpointFor(it) }
+        outboundBean.settings?.let { settings ->
+            settings.address = AppConfig.LOOPBACK
+            settings.port = endpoint?.port ?: 1
+            settings.level = AppConfig.DEFAULT_LEVEL
+            settings.user = endpoint?.user ?: "none"
+            settings.pass = endpoint?.pass ?: "none"
+        }
         return outboundBean
     }
 

@@ -8,6 +8,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.system.OsConstants
@@ -58,6 +60,7 @@ object CoreServiceManager {
     private var browserDialer: IDialerService? = null
     private var networkMonitor: NetworkMonitor? = null
     private val connectionTestScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     /** Set while a reload stops and relaunches the core; a second reload is refused meanwhile. */
     private val reloading = AtomicBoolean(false)
@@ -158,6 +161,9 @@ object CoreServiceManager {
         val config = MmkvManager.decodeServerConfig(guid) ?: error("Failed to decode server config")
 
         LogUtil.i(AppConfig.TAG, "StartCore-Manager: Starting core loop for ${config.remarks}")
+        // TIM3Ray SSH: the tunnel starts first, since the Xray config points at its loopback port.
+        // Its login continues in the background; see sshEvents() for when the UI hears of it.
+        val isSsh = SshTunnelManager.prepare(service, config, sshEvents(service, isReload))
         val result = CoreConfigManager.getV2rayConfig(service, guid)
         LogUtil.d(AppConfig.TAG, result.content)
         if (!result.status) {
@@ -204,12 +210,37 @@ object CoreServiceManager {
             else -> {}
         }
 
-        if (!isReload) {
+        if (!isReload && !isSsh) {
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_SUCCESS, "")
         }
         NotificationManager.startSpeedNotification()
         startHotspotShare()
         LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core started successfully")
+    }
+
+    /**
+     * TIM3Ray SSH: "connected" is sent once the SSH login succeeds, not when Xray starts. A failed
+     * first login is shown like any start failure, then the service stops through its normal stop
+     * path (all run modes). During a reload nothing is reported: the tunnel reconnects on demand
+     * and the watchdog keeps probing.
+     */
+    private fun sshEvents(service: Service, isReload: Boolean) = object : SshTunnelManager.Events {
+        override fun onReady() {
+            if (!isReload) MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_SUCCESS, "")
+        }
+
+        override fun onFailed(message: String) {
+            if (isReload) return
+            LogUtil.e(
+                AppConfig.TAG,
+                "StartCore-Manager: SSH login failed (phase=start, guid=${MmkvManager.getSelectServer()}): $message"
+            )
+            mainHandler.post {
+                if (!serviceActive) return@post
+                MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)
+                serviceControl?.get()?.stopService()
+            }
+        }
     }
 
     /**
@@ -232,6 +263,7 @@ object CoreServiceManager {
         serviceActive = false
         cancelWatchdog()
         HotspotShareServer.stop()
+        SshTunnelManager.stop()
         connectionTestScope.coroutineContext.cancelChildren()
         val service = getService() ?: return false
 
@@ -355,6 +387,7 @@ object CoreServiceManager {
     /** Releases what [launchCore] acquired when a stop raced the reload that called it. */
     private fun undoRacedLaunch() {
         HotspotShareServer.stop()
+        SshTunnelManager.stop()
         try {
             coreController.stopLoop()
         } catch (e: Exception) {

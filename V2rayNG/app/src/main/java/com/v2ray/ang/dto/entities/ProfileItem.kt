@@ -81,6 +81,18 @@ data class ProfileItem(
     var proxyChainProfileList: List<String>? = null,
 
     var browserDialerMode: String? = null,
+
+    // TIM3Ray SSH profile (configType SSH) only; server/serverPort/username/password hold the account.
+    /** HTTP Injector style payload; null or blank = none. */
+    var sshPayload: String? = null,
+    /** HTTP proxy "host:port" to connect through; null or blank = direct. */
+    var sshProxy: String? = null,
+    /** [com.v2ray.ang.core.ssh.SshTlsMode] value; null = no TLS. */
+    var sshTls: String? = null,
+    /** TLS server name; null or blank = the SSH host. */
+    var sshSni: String? = null,
+    /** badvpn-udpgw port on the SSH server; null or 0 = UDP off. */
+    var sshUdpgw: Int? = null,
 ) {
 
     companion object {

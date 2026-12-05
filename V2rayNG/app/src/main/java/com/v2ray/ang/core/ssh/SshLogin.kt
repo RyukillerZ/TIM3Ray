@@ -73,7 +73,8 @@ internal object SshLogin {
             var auth = withTimeoutOrNull(AUTH_TIMEOUT_MS) { client.authenticatePassword(settings.username, settings.password) }
                 ?: throw SshTunnelException(SshFailure.TIMEOUT, "login took more than ${AUTH_TIMEOUT_MS / 1000} s")
             // OpenSSH with PAM often allows only keyboard-interactive; answer its prompts with the password.
-            if (auth is AuthResult.Failure && "keyboard-interactive" in auth.allowedMethods) {
+            // The library may report no method list after a refused password, so an empty list means "try it".
+            if (auth is AuthResult.Failure && (auth.allowedMethods.isEmpty() || "keyboard-interactive" in auth.allowedMethods)) {
                 auth = withTimeoutOrNull(AUTH_TIMEOUT_MS) {
                     client.authenticateKeyboardInteractive(settings.username, PasswordPrompts(settings.password))
                 } ?: throw SshTunnelException(SshFailure.TIMEOUT, "login took more than ${AUTH_TIMEOUT_MS / 1000} s")

@@ -16,6 +16,8 @@ enum class EConfigType(val value: Int, val protocolScheme: String) {
     HYSTERIA(900, AppConfig.HYSTERIA),
     HTTP(10, AppConfig.HTTP),
     MASQUE(11, AppConfig.MASQUE),
+    /** TIM3Ray: SSH account (HTTP Injector style), carried by core/ssh/SshTunnel. */
+    SSH(12, AppConfig.SSH),
     POLICYGROUP(101, AppConfig.CUSTOM),
     PROXYCHAIN(102, AppConfig.CUSTOM),
     CUSTOM_OUTBOUND(103, AppConfig.CUSTOM);

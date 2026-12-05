@@ -15,8 +15,8 @@ android {
         targetSdk = 37
         // TIM3Ray: versionName restarted at 1.0.0 for the clean release; versionCode keeps rising
         // (after 1.0.8 = 108) so a new build still installs as an update over any earlier one.
-        versionCode = 114
-        versionName = "1.0.0"
+        versionCode = 115
+        versionName = "1.0.1"
 
         val abiFilterList = (properties["ABI_FILTERS"] as? String)?.split(';')
         // TIM3Ray: -PUNIVERSAL_ABIS="arm64-v8a;armeabi-v7a" builds ONE APK for every phone (named
@@ -218,6 +218,10 @@ dependencies {
 
     // Reorderable list
     implementation(libs.reorderable)
+
+    // TIM3Ray: SSH tunnel (core/ssh): SSH client and the loopback SOCKS5 server
+    implementation(libs.sshlib)
+    implementation(libs.ktor.network)
 
     // Testing Libraries
     testImplementation(platform(libs.junit.bom))

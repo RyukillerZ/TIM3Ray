@@ -5,6 +5,7 @@ import android.text.TextUtils
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.core.ssh.SshDns
 import com.v2ray.ang.dto.ConfigResult
 import com.v2ray.ang.dto.CoreConfigContext
 import com.v2ray.ang.dto.V2rayConfig
@@ -43,7 +44,9 @@ object CoreConfigManager {
             if (configContext.isCustom) {
                 return buildV2rayCustomConfig(configContext)
             }
-            return toConfigResult(configContext, buildUnifiedConfig(configContext))
+            val v2rayConfig = buildUnifiedConfig(configContext)
+            applySshDns(configContext, v2rayConfig)
+            return toConfigResult(configContext, v2rayConfig)
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to get V2ray config", e)
             return ConfigResult(
@@ -51,6 +54,24 @@ object CoreConfigManager {
                 guid = guid,
                 errorMessage = "Failed to get V2ray config: ${e.message ?: e.javaClass.simpleName}"
             )
+        }
+    }
+
+    /**
+     * TIM3Ray SSH: SSH forwards TCP only, so for an SSH profile the remote DNS servers given as a
+     * plain IP are asked over TCP (see [SshDns]). Domestic DNS goes direct and stays as it is.
+     */
+    private fun applySshDns(configContext: CoreConfigContext, v2rayConfig: V2rayConfig) {
+        val main = configContext.resolvedOutbounds.firstOrNull { it.tag == AppConfig.TAG_PROXY } ?: return
+        if (main.entry.profile.configType != EConfigType.SSH) return
+        val dns = v2rayConfig.dns ?: return
+        dns.servers = dns.servers?.mapTo(ArrayList()) { server ->
+            when (server) {
+                is String -> SshDns.toTcp(server)
+                is V2rayConfig.DnsBean.ServersBean ->
+                    if (server.tag == AppConfig.TAG_DOMESTIC_DNS) server else server.copy(address = SshDns.toTcp(server.address))
+                else -> server
+            }
         }
     }
 

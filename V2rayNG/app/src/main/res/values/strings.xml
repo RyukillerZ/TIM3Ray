@@ -46,6 +46,7 @@
     <string name="menu_item_import_config_manually_wireguard">Add [WireGuard]</string>
     <string name="menu_item_import_config_manually_hysteria2">Add [Hysteria2]</string>
     <string name="menu_item_import_config_manually_masque">Add [MASQUE]</string>
+    <string name="menu_item_import_config_manually_ssh">Add [SSH]</string>
     <string name="confirm_delete_visible_profiles">Are you sure you want to delete all profiles currently shown?</string>
     <string name="confirm_delete_duplicate_profiles">Are you sure you want to delete all duplicate profiles currently shown?</string>
     <string name="confirm_delete_invalid_profiles">Please test the profiles first. Are you sure you want to delete all invalid profiles currently shown?</string>
@@ -229,6 +230,38 @@
     <string name="tim3_hotspot_no_address">No hotspot or Wi-Fi address found yet. Turn on the hotspot, then tap Refresh.</string>
     <string name="tim3_hotspot_address_block">Network: %1$s\nProxy server: %2$s\nPort: %3$d\n\nWi-Fi proxy (browsers and most apps): on the other device, join the hotspot, then scan this code or open:\n%4$s</string>
     <string name="tim3_hotspot_all_apps_block">All apps (full VPN), for apps that ignore the proxy such as WhatsApp, Telegram, YouTube and games. Leave the Wi-Fi proxy off on that device.\n\nAndroid: in TIM3Ray or v2rayNG, tap + then Import from QR code, scan the code below and connect.\n\nAny other SOCKS5 app: server %1$s, port %2$d, UDP on.</string>
+    <!-- TIM3Ray SSH (HTTP Injector style accounts on the user's own server) -->
+    <string name="tim3_ssh_title">SSH</string>
+    <string name="tim3_ssh_account_paste">Paste account or ssh:// link</string>
+    <string name="tim3_ssh_account_paste_help">For example host:port@username:password</string>
+    <string name="tim3_ssh_account_fill">Fill in</string>
+    <string name="tim3_ssh_account_not_recognised">Not recognised. Use host:port@username:password or an ssh:// link.</string>
+    <string name="tim3_ssh_host">SSH server</string>
+    <string name="tim3_ssh_port">SSH port</string>
+    <string name="tim3_ssh_username">Username</string>
+    <string name="tim3_ssh_password">Password</string>
+    <string name="tim3_ssh_payload">Payload (optional)</string>
+    <string name="tim3_ssh_payload_help">Placeholders: [host] [port] [host_port] [crlf] [split] [delay_split] [ua]</string>
+    <string name="tim3_ssh_proxy">HTTP proxy (optional)</string>
+    <string name="tim3_ssh_proxy_help">host:port of the proxy or bug host to connect through. Blank = straight to the SSH server.</string>
+    <string name="tim3_ssh_proxy_invalid">Use host:port</string>
+    <string name="tim3_ssh_tls">SSL/TLS</string>
+    <string name="tim3_ssh_sni">SNI (optional)</string>
+    <string name="tim3_ssh_sni_help">Server name sent in SSL/TLS. Blank = the SSH server.</string>
+    <string name="tim3_ssh_udpgw">UDPGW port (optional)</string>
+    <string name="tim3_ssh_udpgw_help">badvpn-udpgw port on the server, often 7300, for calls and games. Blank if the server has none.</string>
+    <string name="tim3_ssh_field_required">Required</string>
+    <string name="tim3_ssh_port_invalid">Use a port from 1 to 65535</string>
+    <string name="tim3_ssh_error_incomplete">This SSH profile is incomplete. Open it and fill in the server, port, username and password.</string>
+    <string name="tim3_ssh_error_host">SSH server address not found: %1$s</string>
+    <string name="tim3_ssh_error_connect">Could not reach the SSH server or proxy: %1$s</string>
+    <string name="tim3_ssh_error_timeout">The SSH server did not answer in time: %1$s</string>
+    <string name="tim3_ssh_error_tls">SSL/TLS connection failed: %1$s</string>
+    <string name="tim3_ssh_error_not_ssh">The server did not answer as SSH. Check the payload, proxy and port.
+%1$s</string>
+    <string name="tim3_ssh_error_handshake">SSH connection failed: %1$s</string>
+    <string name="tim3_ssh_error_auth">SSH login refused: wrong username or password, or the account has expired.
+%1$s</string>
     <string name="tim3_hotspot_ios_block">iPhone or iPad (Shadowrocket): tap the scan (QR) icon, scan the code below, then turn the connection on. If it is not accepted, add a SOCKS5 server by hand: server %1$s, port %2$d, the same username and password, UDP on.</string>
     <string name="tim3_hotspot_login">Username: %1$s\nPassword: %2$s</string>
     <string name="tim3_hotspot_no_login">No username or password: leave them empty.</string>

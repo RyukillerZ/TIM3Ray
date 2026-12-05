@@ -1,15 +1,19 @@
 package com.v2ray.ang.service
 
 import android.content.Context
+import com.v2ray.ang.AppConfig
 import com.v2ray.ang.core.CoreConfigManager
 import com.v2ray.ang.core.CoreNativeManager
+import com.v2ray.ang.core.ssh.SshProbe
 import com.v2ray.ang.dto.RealPingEvent
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.isNotNullEmpty
+import com.v2ray.ang.fmt.SshFmt
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.SpeedtestManager
+import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +24,7 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.net.URI
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -108,6 +113,16 @@ class RealPingWorkerService(
         val retFailure = -1L
 
         val config = MmkvManager.decodeServerConfig(guid) ?: return retFailure
+        if (config.configType == EConfigType.SSH) {
+            // TIM3Ray SSH: no tunnel runs for a test, so time the SSH path itself (payload, login, one
+            // forwarded connection to the delay-test host) instead of an Xray outbound.
+            val settings = SshFmt.toSettings(config) ?: return retFailure
+            val (host, port) = delayTestTarget()
+            return SshProbe.measure(settings, host, port) { message, error ->
+                if (error != null) LogUtil.w(AppConfig.TAG, "$message (component=tim3-ssh)", error)
+                else LogUtil.i(AppConfig.TAG, "$message (component=tim3-ssh)")
+            }
+        }
         if (!config.configType.isComplexType()
             && config.configType != EConfigType.HYSTERIA2
             && config.configType != EConfigType.WIREGUARD
@@ -136,6 +151,15 @@ class RealPingWorkerService(
         val retFailure = -1L
 
         val config = MmkvManager.decodeServerConfig(guid) ?: return retFailure
+        if (config.configType == EConfigType.SSH) {
+            // TIM3Ray SSH: the first hop is the HTTP proxy when one is set, else the SSH server.
+            val settings = SshFmt.toSettings(config) ?: return retFailure
+            return if (settings.hasProxy) {
+                SpeedtestManager.socketConnectTime(settings.proxyHost, settings.proxyPort, 1000)
+            } else {
+                SpeedtestManager.socketConnectTime(settings.host, settings.port, 1000)
+            }
+        }
         if (!config.configType.isComplexType()
             && config.configType != EConfigType.HYSTERIA2
             && config.configType != EConfigType.WIREGUARD
@@ -151,5 +175,17 @@ class RealPingWorkerService(
         }
 
         return retFailure
+    }
+
+    /** Host and port of the delay-test URL (default port from its scheme). */
+    private fun delayTestTarget(): Pair<String, Int> {
+        val uri = try {
+            URI(SettingsManager.getDelayTestUrl())
+        } catch (_: Exception) {
+            null
+        }
+        val host = uri?.host ?: "www.gstatic.com"
+        val port = uri?.port?.takeIf { it > 0 } ?: if (uri?.scheme.equals("http", true)) 80 else 443
+        return host to port
     }
 }
