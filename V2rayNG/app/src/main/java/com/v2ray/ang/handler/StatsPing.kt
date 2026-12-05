@@ -25,6 +25,13 @@ object StatsPing {
     fun shouldPing(lastPingDay: Long, todayDay: Long): Boolean = todayDay != lastPingDay
 
     /**
+     * Whether the connect-time ping should be queued: this phone has not been counted today, or an
+     * older random id still has to be merged. Otherwise connecting costs no network request.
+     */
+    fun shouldPingOnConnect(lastPingDay: Long, todayDay: Long, migrating: Boolean): Boolean =
+        migrating || shouldPing(lastPingDay, todayDay)
+
+    /**
      * The per-phone id: a salted SHA-256 of ANDROID_ID, cut to 32 hex characters. ANDROID_ID stays
      * the same across uninstall/reinstall for the same signing key and changes only on a factory
      * reset, so one phone is counted once. Returns null when the phone has no usable ANDROID_ID.

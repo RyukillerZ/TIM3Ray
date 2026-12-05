@@ -16,6 +16,17 @@ class StatsPingTest {
     }
 
     @Test
+    fun connectPing_onlyWhenNotCountedToday_orStillMigrating() {
+        // Fresh install (never pinged) or a new day: queue it.
+        assertTrue(StatsPing.shouldPingOnConnect(lastPingDay = -1L, todayDay = 20_000L, migrating = false))
+        assertTrue(StatsPing.shouldPingOnConnect(lastPingDay = 19_999L, todayDay = 20_000L, migrating = false))
+        // Already counted today: every further connect costs nothing.
+        assertFalse(StatsPing.shouldPingOnConnect(lastPingDay = 20_000L, todayDay = 20_000L, migrating = false))
+        // An old random id still to merge: send even if counted today.
+        assertTrue(StatsPing.shouldPingOnConnect(lastPingDay = 20_000L, todayDay = 20_000L, migrating = true))
+    }
+
+    @Test
     fun shouldPingOnlyWhenTheDayChanged() {
         assertTrue(StatsPing.shouldPing(lastPingDay = -1L, todayDay = 20_000L))
         assertTrue(StatsPing.shouldPing(lastPingDay = 19_999L, todayDay = 20_000L))

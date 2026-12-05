@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.handler.PromoDecision
 import com.v2ray.ang.handler.PromoManager
+import com.v2ray.ang.handler.StatsPinger
 import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.ConnectionTestResult
@@ -139,6 +140,7 @@ class MainViewModel(
                 // The VPN is already on (screen opened while connected, or the tunnel came back):
                 // the promo can be fetched through it now. Once per screen session.
                 requestPromo(PromoSession.Event.VPN_RUNNING)
+                countPhoneIfDue()
             }
             MainServiceEvent.StateNotRunning -> updateRunningState(false, clearTestingText = false)
             MainServiceEvent.StateStartSuccess -> {
@@ -146,6 +148,7 @@ class MainViewModel(
                 updateRunningState(true)
                 // A new connect: the promo may show again (its frequency rule still decides).
                 requestPromo(PromoSession.Event.NEW_CONNECT)
+                countPhoneIfDue()
             }
 
             is MainServiceEvent.StateStartFailure -> {
@@ -397,6 +400,11 @@ class MainViewModel(
         if (promoSession.request(event, System.currentTimeMillis(), state.isRunning, state.promo != null)) {
             triggerPromo()
         }
+    }
+
+    /** VPN is up: let the phone counter ping through the tunnel if not done today (see StatsPinger.pingIfDue). */
+    private fun countPhoneIfDue() {
+        viewModelScope.launch(ioDispatcher) { StatsPinger.pingIfDue() }
     }
 
     /** Launch a promo check (the service events run outside a suspend scope). */

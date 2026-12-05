@@ -39,6 +39,7 @@ object StatsPinger {
 
     private const val WORK_NAME = "tim3_stats_ping"
     private const val MIGRATE_WORK_NAME = "tim3_stats_ping_migrate"
+    private const val CONNECT_WORK_NAME = "tim3_stats_ping_connect"
     private const val INTERVAL_HOURS = 24L
     private const val TIMEOUT_MS = 15000
 
@@ -97,6 +98,28 @@ object StatsPinger {
         if (ids().prev != null) {
             val once = OneTimeWorkRequestBuilder<PingTask>().setConstraints(constraints).build()
             wm.enqueueUniqueWork(MIGRATE_WORK_NAME, ExistingWorkPolicy.KEEP, once)
+        }
+    }
+
+    /**
+     * Called when the VPN is up (connect, or the app opened while connected). If this phone has not
+     * been counted today, queue one ping now: the tunnel gives it internet, which the daily job
+     * may lack on phones that only have internet through the VPN (it then keeps retrying with a
+     * growing delay, so the phone was counted hours late). At most one request a day; the daily job
+     * stays as the backup. Call off the main thread (reads storage).
+     */
+    fun pingIfDue(context: Context = AngApplication.application) {
+        if (isEmulator()) return
+        try {
+            val today = StatsPing.epochDay(System.currentTimeMillis())
+            val lastDay = MmkvManager.decodeSettingsLong(AppConfig.PREF_TIM3_LAST_PING_DAY, -1L)
+            if (!StatsPing.shouldPingOnConnect(lastDay, today, ids().prev != null)) return
+            val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+            val once = OneTimeWorkRequestBuilder<PingTask>().setConstraints(constraints).build()
+            // REPLACE: an earlier connect ping still waiting out its retry delay runs now instead.
+            WorkManager.getInstance(context).enqueueUniqueWork(CONNECT_WORK_NAME, ExistingWorkPolicy.REPLACE, once)
+        } catch (e: Exception) {
+            LogUtil.w(AppConfig.TAG, "StatsPinger: connect ping not queued (component=tim3-stats)", e)
         }
     }
 
