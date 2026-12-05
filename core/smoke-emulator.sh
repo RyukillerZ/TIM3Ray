@@ -81,8 +81,10 @@ screen_text(){ adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb sh
 
 fail=0
 run_case(){ # name query-string probe-path
-  local name=$1 query=$2 probe=$3
-  local link="vless://$U@$ADDR:$PA?$query#smoke-$name"
+  run_link "$1" "vless://$U@$ADDR:$PA?$2#smoke-$1" "$3"
+}
+run_link(){ # name link probe-path
+  local name=$1 link=$2 probe=$3
   local enc; enc=$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=''))" "$link")
   adb shell am force-stop $PKG; sleep 1
   adb logcat -c
@@ -137,23 +139,27 @@ hotspot_case(){
   local port; port=$(echo "$text" | grep -o 'Port: [0-9]*' | head -1 | grep -o '[0-9]*')
   echo "  hotspot screen: $(echo "$text" | cut -c1-260)"
   [ $up = yes ] && [ -n "$port" ] || { echo "FAIL hotspot: VPN back up=$up, port on screen='${port}'"; fail=1; return; }
+  hotspot_checks "$port" "" example.org
+}
+hotspot_checks(){ # proxy-port, label suffix, host name for the SOCKS check
+  local port=$1 sfx=$2 socks_host=$3
   local info=$((port + 1))
   echo "  listening sockets: $(adb shell netstat -ltn 2>/dev/null | awk '$NF=="LISTEN"{print $4}' | grep -E ":($port|$info)$" | sort -u | tr '\n' ' ')"
-  check "hotspot: proxy port $port listens on all interfaces, not only loopback" \
+  check "hotspot$sfx: proxy port $port listens on all interfaces, not only loopback" \
     sh -c "adb shell netstat -ltn 2>/dev/null | awk '\$NF==\"LISTEN\"{print \$4}' | grep -E ':$port\$' | grep -qvE '127\.0\.0\.1:$port'"
   adb forward tcp:20808 tcp:$port >/dev/null; adb forward tcp:20809 tcp:$info >/dev/null
-  check "hotspot: setup page is served on port $info" \
+  check "hotspot$sfx: setup page is served on port $info" \
     sh -c "curl -s -m 6 --noproxy '*' http://127.0.0.1:20809/ | grep -q '$port'"
-  check "hotspot: proxy.pac points at the proxy port" \
+  check "hotspot$sfx: proxy.pac points at the proxy port" \
     sh -c "curl -s -m 6 --noproxy '*' http://127.0.0.1:20809/proxy.pac | grep -q 'PROXY .*:$port'"
-  check "hotspot: HTTP proxy carries a request through the VPN" \
-    sh -c "curl -s -m 10 --noproxy '' -x http://127.0.0.1:20808 http://93.184.215.14/smoke-hotspot-http | grep -q TIM3-SMOKE-OK && grep -qx /smoke-hotspot-http web.log"
-  check "hotspot: SOCKS5 proxy carries a request through the VPN" \
-    sh -c "curl -s -m 10 --noproxy '' --socks5-hostname 127.0.0.1:20808 http://example.org/smoke-hotspot-socks | grep -q TIM3-SMOKE-OK && grep -qx /smoke-hotspot-socks web.log"
+  check "hotspot$sfx: HTTP proxy carries a request through the VPN" \
+    sh -c "curl -s -m 10 --noproxy '' -x http://127.0.0.1:20808 http://93.184.215.14/smoke-hotspot-http$sfx | grep -q TIM3-SMOKE-OK && grep -qx /smoke-hotspot-http$sfx web.log"
+  check "hotspot$sfx: SOCKS5 proxy carries a request through the VPN ($socks_host)" \
+    sh -c "curl -s -m 10 --noproxy '' --socks5-hostname 127.0.0.1:20808 http://$socks_host/smoke-hotspot-socks$sfx | grep -q TIM3-SMOKE-OK && grep -qx /smoke-hotspot-socks$sfx web.log"
   # ad blocking: the server would deliver ANY request to the target, so an ad domain reaching it means no blocking
-  curl -s -m 10 --noproxy '' --socks5-hostname 127.0.0.1:20808 -o /dev/null http://doubleclick.net/smoke-ads || true
-  curl -s -m 10 --noproxy '' -x http://127.0.0.1:20808 -o /dev/null http://googleadservices.com/smoke-ads2 || true
-  check "adblock: ad domains are stopped inside the app (doubleclick.net, googleadservices.com)" \
+  curl -s -m 10 --noproxy '' --socks5-hostname 127.0.0.1:20808 -o /dev/null http://doubleclick.net/smoke-ads$sfx || true
+  curl -s -m 10 --noproxy '' -x http://127.0.0.1:20808 -o /dev/null http://googleadservices.com/smoke-ads2$sfx || true
+  check "adblock$sfx: ad domains are stopped inside the app (doubleclick.net, googleadservices.com)" \
     sh -c "! grep -q '^/smoke-ads' web.log"
   adb forward --remove-all >/dev/null 2>&1
 }
@@ -180,6 +186,72 @@ failure_case(){
 dialog_ok(){ grep -q 'Could not connect' "$W/dialog.txt" && grep -q '"Copy"' "$W/dialog.txt" && grep -q '"Close"' "$W/dialog.txt"; }
 dialog_gone(){ ! screen_text | grep -q 'Could not connect'; }
 failure_case
+
+# ---- SSH (1.0.1): the user's own SSH account instead of VLESS. Needs the test servers that
+# smoke.yml starts on the runner (core/ssh-engine-test/start-servers.sh plus the smoke extras):
+# OpenSSH 2299 (tim3test), badvpn-udpgw 7301 run as tim3test, payload proxy 18880, TLS 18443 -> 18880,
+# and owner-matched redirects so the SSH server's own connections to 93.184.215.14 :80/udp 9999 land on
+# the web target / UDP echo here (the emulator's own traffic is not redirected, so a hit proves SSH). ----
+SSH_USER=tim3test; SSH_PASS=Tim3-Pass-123; SSH_LOG=/tmp/ssh-test
+ssh_link(){ # name, extra query (already encoded), password
+  echo "ssh://$SSH_USER:${3:-$SSH_PASS}@$ADDR:2299?${2}#smoke-$1"
+}
+urlq(){ python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=''))" "$1"; }
+ssh_ready(){ (exec 3<>/dev/tcp/127.0.0.1/2299) 2>/dev/null && (exec 3<>/dev/tcp/127.0.0.1/18443) 2>/dev/null; }
+battery_gate(){ # label: no alarms and no wake locks of ours while connected
+  local alarms locks
+  alarms=$(adb shell dumpsys alarm | grep -cE "^ *(RTC|ELAPSED)[A-Z_]* #[0-9]+: Alarm\{[^}]*$PKG")
+  locks=$(adb shell dumpsys power | grep -i 'Wake Locks' -A40 | grep -c "$PKG")
+  echo "  battery ($1): alarms set by the app=$alarms, wake locks held=$locks"
+  check "battery ($1): no alarms and no wake locks while connected" sh -c "[ $alarms = 0 ] && [ $locks = 0 ]"
+}
+ssh_cases(){
+  if ! ssh_ready; then
+    if [ "${SSH_SMOKE:-0}" = 1 ]; then echo "FAIL ssh: test servers are not running on the runner"; fail=1
+    else echo "SKIP ssh: no SSH test servers (set up by smoke.yml)"; fi
+    return
+  fi
+  # 1) plain SSH with udpgw; hotspot sharing is still switched on from the VLESS hotspot case
+  run_link ssh "$(ssh_link ssh "udpgw=7301")" /smoke-ssh
+  local udp; udp=$(adb shell "(echo tim3-udp; sleep 4) | nc -u -w 6 93.184.215.14 9999" 2>/dev/null | tr -d '\r' | head -1)
+  echo "  udp reply over SSH: ${udp:-none}"
+  check "ssh: UDP crosses the tunnel through udpgw (echo reply)" sh -c "[ '$udp' = 'echo:tim3-udp' ]"
+  local dns; dns=$(adb shell ping -c 1 -W 3 example.org 2>&1 | tr -d '\r' | head -1)
+  echo "  dns over SSH: $dns"
+  check "ssh: names resolve while on SSH (remote DNS through the tunnel)" sh -c "echo '$dns' | grep -q '^PING example.org ('"
+  echo "  sshd forwards seen: $(sudo grep -ho 'target [^ ]* port [0-9]*' $SSH_LOG/sshd_pw.log 2>/dev/null | sort | uniq -c | sort -rn | head -6 | tr -s ' ' | tr '\n' ';')"
+  adb shell am start -W -n $PKG/com.v2ray.ang.ui.HotspotActivity >/dev/null 2>&1; sleep 3
+  local text port; text=$(screen_text); shot hotspot-3-ssh
+  port=$(echo "$text" | grep -o 'Port: [0-9]*' | head -1 | grep -o '[0-9]*')
+  if [ -n "$port" ]; then hotspot_checks "$port" "-ssh" smoke-ssh.test
+  else echo "FAIL hotspot-ssh: no port on the hotspot screen: $(echo "$text" | cut -c1-260)"; fail=1; fi
+  battery_gate ssh
+  # 2) WebSocket payload through a "bug host" proxy with SSL/TLS + SNI first (the HTTP Injector setup)
+  local pl; pl=$(urlq 'GET / HTTP/1.1[crlf]Host: [host][crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf][crlf]')
+  local before; before=$(wc -l < "$SSH_LOG/proxy.log" 2>/dev/null || echo 0)
+  run_link sshws "$(ssh_link sshws "payload=$pl&proxy=$ADDR:18443&tls=tls&sni=bug.example.com")" /smoke-sshws
+  tail -n +$((before + 1)) "$SSH_LOG/proxy.log" > "$W/proxy-sshws.log" 2>/dev/null; cp "$W/proxy-sshws.log" "$OUT/" 2>/dev/null
+  check "ssh-ws: TLS reached the bug host with SNI bug.example.com" grep -q '"name": "bug.example.com"' "$W/proxy-sshws.log"
+  check "ssh-ws: the WebSocket payload was sent (Upgrade: websocket)" grep -qi 'upgrade: websocket' "$W/proxy-sshws.log"
+}
+ssh_failure_case(){
+  ssh_ready || return
+  local enc; enc=$(urlq "$(ssh_link sshbad "" wrong-password)")
+  adb shell am force-stop $PKG; sleep 1
+  adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$enc&connect=1' $PKG" >/dev/null 2>&1
+  local i text=""
+  for i in $(seq 1 25); do sleep 2; text=$(screen_text); echo "$text" | grep -q "Could not connect" && break; done
+  shot failure-dialog-ssh
+  echo "$text" > "$W/dialog.txt"
+  echo "  dialog: $(cut -c1-420 "$W/dialog.txt")"
+  check "ssh wrong password: error dialog opens with Copy and Close" dialog_ok
+  echo "  message in UI tree: $(adb shell cat /sdcard/ui.xml 2>/dev/null | grep -o 'TIM3Ray [0-9][^"]\{0,300\}' | head -1 | cut -c1-300)"
+  check "ssh wrong password: the VPN is stopped (no tunnel left behind)" sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+'"
+  tap_text "Close"; sleep 2
+  check "ssh wrong password: Close closes the dialog" dialog_gone
+}
+ssh_cases
+ssh_failure_case
 
 # ---- promo flow with the LIVE promo (the runner has internet; the test tunnel cannot carry HTTPS, so the
 # app falls back to direct after the tunnel attempt): nothing may pop before connecting, it must pop after,

@@ -1,8 +1,8 @@
 name: Emulator smoke test
 
 # Installs the APK of a "Build TIM3Ray" run on an Android emulator, opens a one-tap link and checks that
-# traffic really crosses the VPN to a server laid out like TIM3VPN port 80; then Hotspot mode, ad blocking
-# and the start-error dialog. Runs after every build, or by hand against an earlier run.
+# traffic really crosses the VPN to a server laid out like TIM3VPN port 80; then Hotspot mode, ad blocking,
+# the start-error dialog, and the same over an SSH account (plain + udpgw, WebSocket payload with TLS/SNI). Runs after every build, or by hand against an earlier run.
 #
 # It runs the x86_64 build of the same source. The arm64 phone APK cannot run here: the emulator's ARM
 # translator (libndk_translation) raises SIGILL on "mrs x0, id_aa64isar0_el1", the CPU feature probe in
@@ -53,6 +53,20 @@ jobs:
         mkdir -p xs && unzip -q -o xs.zip -d xs && chmod +x xs/xray
         ls -la apk
 
+    - name: SSH test servers (for the SSH cases)
+      run: |
+        set -euo pipefail
+        bash core/ssh-engine-test/start-servers.sh
+        # udpgw run as the SSH test user, so only the SSH server's own traffic matches the redirects below
+        sudo -u tim3test nohup badvpn-udpgw --listen-addr 127.0.0.1:7301 --loglevel info > /tmp/ssh-test/udpgw-smoke.log 2>&1 &
+        # What the SSH server opens for the phone (TCP 93.184.215.14:80, UDP :9999) lands on the smoke test's
+        # web target and UDP echo. Owner-matched, so the emulator's own traffic is never redirected.
+        sudo iptables -t nat -A OUTPUT -m owner --uid-owner tim3test -p tcp -d 93.184.215.14 --dport 80 -j REDIRECT --to-ports 18809
+        sudo iptables -t nat -A OUTPUT -m owner --uid-owner tim3test -p udp -d 93.184.215.14 --dport 9999 -j REDIRECT --to-ports 19999
+        # names the SSH server resolves for the hotspot SOCKS and ad-blocking checks
+        echo "93.184.215.14 smoke-ssh.test doubleclick.net googleadservices.com" | sudo tee -a /etc/hosts
+        for i in $(seq 1 25); do (exec 3<>/dev/tcp/127.0.0.1/7301) 2>/dev/null && break; sleep 0.2; done
+
     - name: Enable KVM
       run: |
         echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -67,7 +81,13 @@ jobs:
         target: google_apis
         disable-animations: true
         emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-        script: SMOKE_OUT=$GITHUB_WORKSPACE/smoke-out bash core/smoke-emulator.sh apk/*.apk xs/xray
+        script: SSH_SMOKE=1 SMOKE_OUT=$GITHUB_WORKSPACE/smoke-out bash core/smoke-emulator.sh apk/*.apk xs/xray
+
+    - name: SSH server logs
+      if: always()
+      run: |
+        sudo cp /tmp/ssh-test/*.log smoke-out/ 2>/dev/null || true
+        sudo chmod a+r smoke-out/*.log 2>/dev/null || true
 
     - name: Upload screenshots and logs
       if: always()

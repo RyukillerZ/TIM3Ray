@@ -32,6 +32,8 @@ UsePAM yes
 AllowTcpForwarding yes
 PermitRootLogin no
 PidFile $D/sshd_pw.pid
+# DEBUG1 logs each forward ("target <host> port <n>"); the emulator smoke test prints them as evidence
+LogLevel DEBUG1
 EOF
 sed -e 's/^Port 2299/Port 2298/' \
     -e 's/^PasswordAuthentication yes/PasswordAuthentication no/' \
