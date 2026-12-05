@@ -1,0 +1,291 @@
+package com.v2ray.ang.core.ssh
+
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
+import java.io.DataInputStream
+import java.io.File
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.security.MessageDigest
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+
+/**
+ * Runs the real tunnel against real servers started by start-servers.sh (CI: SSH_TEST=1).
+ * Each test drives it the way Xray does: SOCKS5 with username/password, CONNECT or UDP ASSOCIATE.
+ */
+@EnabledIfEnvironmentVariable(named = "SSH_TEST", matches = "1")
+class SshEngineIntegrationTest {
+
+    private val user = "tim3test"
+    private val pass = "Tim3-Pass-123"
+    private val wsPayload = "GET / HTTP/1.1[crlf]Host: [host][crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf][crlf]"
+    private val proxyLog = File("/tmp/ssh-test/proxy.log")
+    private val tunnels = ArrayList<SshTunnel>()
+    private val log: SshLogger = { m, e -> println("  [engine] $m" + (e?.let { " ($it)" } ?: "")) }
+
+    @AfterEach
+    fun stopAll() {
+        tunnels.forEach { it.stop() }
+        tunnels.clear()
+    }
+
+    private class Result(val connected: CompletableFuture<Unit>, val failed: CompletableFuture<SshTunnelException>)
+
+    private fun start(settings: SshSettings): Pair<SshTunnel, Result> {
+        val r = Result(CompletableFuture(), CompletableFuture())
+        val t = SshTunnel(settings, log, object : SshTunnel.Listener {
+            override fun onConnected() {
+                r.connected.complete(Unit)
+            }
+
+            override fun onFirstConnectFailed(error: SshTunnelException) {
+                r.failed.complete(error)
+            }
+        })
+        tunnels += t
+        t.start()
+        return t to r
+    }
+
+    private fun startOk(settings: SshSettings): SshTunnel {
+        val (t, r) = start(settings)
+        val first = CompletableFuture.anyOf(r.connected, r.failed).get(60, TimeUnit.SECONDS)
+        if (first is SshTunnelException) throw AssertionError("login failed: ${first.message}", first)
+        return t
+    }
+
+    private fun startFail(settings: SshSettings): SshTunnelException {
+        val (_, r) = start(settings)
+        val first = CompletableFuture.anyOf(r.connected, r.failed).get(90, TimeUnit.SECONDS)
+        assertTrue(first is SshTunnelException, "expected a login failure")
+        return first as SshTunnelException
+    }
+
+    // ── a minimal SOCKS5 client, like Xray's outbound ──────────────────────────
+
+    private fun socksHandshake(t: SshTunnel, password: String = t.socksPass): Pair<Socket, DataInputStream>? {
+        val s = Socket("127.0.0.1", t.localPort)
+        s.soTimeout = 60_000
+        val o = s.getOutputStream()
+        val i = DataInputStream(s.getInputStream())
+        o.write(byteArrayOf(5, 1, 2))
+        assertEquals(5, i.read())
+        assertEquals(2, i.read())
+        val u = t.socksUser.toByteArray()
+        val p = password.toByteArray()
+        o.write(byteArrayOf(1, u.size.toByte()) + u + byteArrayOf(p.size.toByte()) + p)
+        assertEquals(1, i.read())
+        if (i.read() != 0) {
+            s.close()
+            return null
+        }
+        return s to i
+    }
+
+    private fun socksConnect(t: SshTunnel, host: String, port: Int): Socket {
+        val (s, i) = socksHandshake(t)!!
+        val h = host.toByteArray()
+        s.getOutputStream().write(byteArrayOf(5, 1, 0, 3, h.size.toByte()) + h + byteArrayOf((port shr 8).toByte(), port.toByte()))
+        val reply = ByteArray(10)
+        i.readFully(reply)
+        assertEquals(0, reply[1].toInt(), "SOCKS CONNECT reply")
+        return s
+    }
+
+    private fun httpGet(t: SshTunnel, path: String): ByteArray = httpBody(sendGet(t, path))
+
+    private fun sendGet(t: SshTunnel, path: String): Socket {
+        val s = socksConnect(t, "127.0.0.1", 18080)
+        s.getOutputStream().write("GET $path HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n".toByteArray())
+        return s
+    }
+
+    private fun httpBody(s: Socket): ByteArray {
+        val all = s.getInputStream().readBytes()
+        s.close()
+        val text = String(all, Charsets.ISO_8859_1)
+        val split = text.indexOf("\r\n\r\n")
+        assertTrue(split > 0 && text.startsWith("HTTP/1.0 200"), "HTTP reply: ${text.take(80)}")
+        return all.copyOfRange(split + 4, all.size)
+    }
+
+    private fun assertSmall(t: SshTunnel) = assertEquals("tim3-ssh-ok\n", String(httpGet(t, "/small")))
+
+    private fun direct(port: Int = 2299) = SshSettings("127.0.0.1", port, user, pass)
+
+    // ── tests ──────────────────────────────────────────────────────────────────
+
+    @Test
+    fun directLogin_carriesHttp() {
+        assertSmall(startOk(direct()))
+    }
+
+    @Test
+    fun bigDownload_isIntact_andAPausedStreamDoesNotBlockOthers() {
+        val t = startOk(direct())
+        val paused = sendGet(t, "/big") // not read yet: its SSH window fills and stops
+        Thread.sleep(3_000)
+        val started = System.currentTimeMillis()
+        assertSmall(t)
+        val tookMs = System.currentTimeMillis() - started
+        println("  small fetch while a 20 MiB stream is paused: $tookMs ms")
+        assertTrue(tookMs < 10_000, "other connections must not wait for the paused one")
+        val body = httpBody(paused)
+        val expected = ByteArray(20 * 1024 * 1024) { (it % 251).toByte() }
+        assertEquals(expected.size, body.size)
+        assertArrayEquals(MessageDigest.getInstance("SHA-256").digest(expected), MessageDigest.getInstance("SHA-256").digest(body))
+    }
+
+    @Test
+    fun websocketPayload_direct() {
+        val before = proxyLog.takeIf { it.exists() }?.readText()?.length ?: 0
+        assertSmall(startOk(SshSettings("127.0.0.1", 18880, user, pass, payload = wsPayload)))
+        val seen = proxyLog.readText().substring(before)
+        assertTrue(seen.contains("Host: 127.0.0.1\\r\\nUpgrade: websocket"), "payload placeholders expanded: $seen")
+    }
+
+    @Test
+    fun splitPayload_twoRequests_twoReplies() {
+        val payload = "GET http://bug.example/ HTTP/1.1[crlf]Host: bug.example[crlf][crlf][split]$wsPayload"
+        val before = proxyLog.takeIf { it.exists() }?.readText()?.length ?: 0
+        assertSmall(startOk(SshSettings("127.0.0.1", 18880, user, pass, payload = payload)))
+        val seen = proxyLog.readText().substring(before)
+        assertTrue(seen.contains("Host: bug.example") && seen.contains("Upgrade: websocket"), seen)
+    }
+
+    @Test
+    fun httpProxy_defaultConnectPayload() {
+        assertSmall(startOk(direct().copy(proxyHost = "127.0.0.1", proxyPort = 18880)))
+    }
+
+    @Test
+    fun tlsWithSni_thenWebsocketPayload() {
+        val before = proxyLog.takeIf { it.exists() }?.readText()?.length ?: 0
+        assertSmall(
+            startOk(
+                SshSettings("127.0.0.1", 18443, user, pass, payload = wsPayload, tls = SshTlsMode.BEFORE_PAYLOAD, sni = "bug.example.com"),
+            ),
+        )
+        assertTrue(proxyLog.readText().substring(before).contains("\"name\": \"bug.example.com\""), "SNI sent")
+    }
+
+    @Test
+    fun tlsOnly_stunnelStyle() {
+        assertSmall(startOk(SshSettings("127.0.0.1", 18444, user, pass, tls = SshTlsMode.BEFORE_PAYLOAD, sni = "sni.example.org")))
+    }
+
+    @Test
+    fun connectThroughProxy_thenTls() {
+        assertSmall(
+            startOk(SshSettings("127.0.0.1", 18444, user, pass, proxyHost = "127.0.0.1", proxyPort = 18880, tls = SshTlsMode.AFTER_PAYLOAD)),
+        )
+    }
+
+    @Test
+    fun keyboardInteractiveOnlyServer() {
+        assertSmall(startOk(direct(2298)))
+    }
+
+    @Test
+    fun dropbearServer() {
+        assertSmall(startOk(direct(2297)))
+    }
+
+    @Test
+    fun udp_throughUdpgw() {
+        val t = startOk(direct().copy(udpgwPort = 7300))
+        val (control, i) = socksHandshake(t)!!
+        control.getOutputStream().write(byteArrayOf(5, 3, 0, 1, 0, 0, 0, 0, 0, 0))
+        val reply = ByteArray(10)
+        i.readFully(reply)
+        assertEquals(0, reply[1].toInt(), "UDP ASSOCIATE reply")
+        val relayPort = ((reply[8].toInt() and 0xFF) shl 8) or (reply[9].toInt() and 0xFF)
+        DatagramSocket().use { udp ->
+            udp.soTimeout = 20_000
+            for (n in 1..3) {
+                val msg = "ping-$n".toByteArray()
+                val out = Socks5.udpPacket(InetAddress.getByName("127.0.0.1"), 19999, msg)
+                udp.send(DatagramPacket(out, out.size, InetSocketAddress("127.0.0.1", relayPort)))
+                val buf = ByteArray(2048)
+                val p = DatagramPacket(buf, buf.size)
+                udp.receive(p)
+                val parsed = Socks5.parseUdp(buf, p.length)!!
+                assertEquals(19999, parsed.target.port)
+                assertEquals("echo:ping-$n", String(buf, parsed.dataOffset, p.length - parsed.dataOffset))
+            }
+        }
+        control.close()
+    }
+
+    @Test
+    fun udp_refusedWhenUdpgwOff() {
+        val t = startOk(direct())
+        val (control, i) = socksHandshake(t)!!
+        control.getOutputStream().write(byteArrayOf(5, 3, 0, 1, 0, 0, 0, 0, 0, 0))
+        val reply = ByteArray(10)
+        i.readFully(reply)
+        assertEquals(Socks5.REPLY_COMMAND_NOT_SUPPORTED, reply[1].toInt())
+        control.close()
+    }
+
+    @Test
+    fun wrongPassword_reportsAuthFailed() {
+        assertEquals(SshFailure.AUTH_FAILED, startFail(direct().copy(password = "wrong")).failure)
+    }
+
+    @Test
+    fun closedPort_reportsConnectFailed() {
+        assertEquals(SshFailure.CONNECT_FAILED, startFail(direct(2290)).failure)
+    }
+
+    @Test
+    fun notAnSshServer_reportsNoSshReply_withWhatItSaid() {
+        val e = startFail(SshSettings("127.0.0.1", 18080, user, pass, payload = "GET /small HTTP/1.0[crlf][crlf]"))
+        assertEquals(SshFailure.NO_SSH_REPLY, e.failure)
+        assertTrue(e.detail.contains("HTTP/1.0 200"), e.detail)
+    }
+
+    @Test
+    fun socksWrongPassword_isRefused() {
+        val t = startOk(direct())
+        assertEquals(null, socksHandshake(t, "not-it"))
+    }
+
+    @Test
+    fun reconnects_afterTheServerDropsTheSession() {
+        val t = startOk(direct())
+        assertSmall(t)
+        val kill = ProcessBuilder("sudo", "pkill", "-f", "sshd: $user").inheritIO().start()
+        kill.waitFor(10, TimeUnit.SECONDS)
+        Thread.sleep(2_000)
+        assertSmall(t)
+    }
+
+    @Test
+    fun probe_measuresGoodAndFailsBad() = runBlocking {
+        val good = SshProbe.measure(direct(), "127.0.0.1", 18080, log)
+        println("  probe: $good ms")
+        assertTrue(good > 0)
+        assertEquals(-1L, SshProbe.measure(direct().copy(password = "wrong"), "127.0.0.1", 18080, log))
+    }
+
+    @Test
+    fun stop_isRepeatable_andFreesThePort() {
+        val t = startOk(direct())
+        val port = t.localPort
+        t.stop()
+        t.stop()
+        Thread.sleep(500)
+        val refused = runCatching { Socket("127.0.0.1", port).close() }.isFailure
+        assertTrue(refused, "SOCKS port closed after stop")
+    }
+}

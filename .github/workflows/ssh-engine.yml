@@ -1,0 +1,43 @@
+name: ssh-engine
+
+# Fast check of the SSH tunnel engine (V2rayNG/app/src/main/java/com/v2ray/ang/core/ssh) on a plain
+# JVM against real servers: OpenSSH (password and keyboard-interactive), dropbear, badvpn-udpgw,
+# WebSocket / CONNECT / split payloads and TLS with SNI. The app build and emulator smoke test
+# (tim3ray.yml) still run the same engine inside the APK.
+on:
+  workflow_dispatch:
+  push:
+    branches: [strx-httpupgrade-1.0.4]
+    paths:
+      - 'core/ssh-engine-test/**'
+      - 'V2rayNG/app/src/main/java/com/v2ray/ang/core/ssh/**'
+      - 'V2rayNG/app/src/test/java/com/v2ray/ang/core/ssh/**'
+      - '.github/workflows/ssh-engine.yml'
+
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+
+    - name: Set up JDK 21
+      uses: actions/setup-java@v6.3.0
+      with:
+        distribution: 'temurin'
+        java-version: '21'
+
+    - name: Start test servers
+      run: bash core/ssh-engine-test/start-servers.sh
+
+    - name: Engine tests
+      working-directory: V2rayNG
+      env:
+        SSH_TEST: '1'
+      run: ./gradlew -p ../core/ssh-engine-test test --no-daemon --stacktrace
+
+    - name: Server logs
+      if: always()
+      run: |
+        for f in /tmp/ssh-test/*.log; do echo "== $f"; tail -n 60 "$f" || true; done
