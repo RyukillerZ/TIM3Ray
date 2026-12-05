@@ -213,10 +213,11 @@ ssh_cases(){
   fi
   # 1) plain SSH with udpgw; hotspot sharing is still switched on from the VLESS hotspot case
   run_link ssh "$(ssh_link ssh "udpgw=7301")" /smoke-ssh
-  local udp; udp=$(adb shell "(echo tim3-udp; sleep 4) | nc -u -w 6 93.184.215.14 9999" 2>/dev/null | tr -d '\r' | head -1)
+  # toybox nc: -q quits after stdin ends, -W is the idle timeout; the host-side timeout is a backstop
+  local udp; udp=$(timeout 20 adb shell "(echo tim3-udp; sleep 3) | nc -u -q 4 -W 6 93.184.215.14 9999" 2>/dev/null | tr -d '\r' | head -1)
   echo "  udp reply over SSH: ${udp:-none}"
   check "ssh: UDP crosses the tunnel through udpgw (echo reply)" sh -c "[ '$udp' = 'echo:tim3-udp' ]"
-  local dns; dns=$(adb shell ping -c 1 -W 3 example.org 2>&1 | tr -d '\r' | head -1)
+  local dns; dns=$(timeout 20 adb shell ping -c 1 -W 3 example.org 2>&1 | tr -d '\r' | head -1)
   echo "  dns over SSH: $dns"
   check "ssh: names resolve while on SSH (remote DNS through the tunnel)" sh -c "echo '$dns' | grep -q '^PING example.org ('"
   echo "  sshd forwards seen: $(sudo grep -ho 'target [^ ]* port [0-9]*' $SSH_LOG/sshd_pw.log 2>/dev/null | sort | uniq -c | sort -rn | head -6 | tr -s ' ' | tr '\n' ';')"

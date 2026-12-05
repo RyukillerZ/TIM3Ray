@@ -97,3 +97,7 @@
 -dontwarn org.slf4j.impl.**
 -dontwarn javax.crypto.KEM**
 -dontwarn javax.crypto.spec.ChaCha20ParameterSpec
+# sshlib's Ed25519 JCA provider registers its KeyFactory/KeyPairGenerator by class name built from
+# Ed25519Provider::class.java.package.name; with -repackageclasses '' that package is null and the
+# SSH login fails ("Package.getName() on a null object reference"). Keep the package and its classes.
+-keep class org.connectbot.sshlib.crypto.ed25519.** { *; }
