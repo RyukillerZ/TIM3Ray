@@ -212,6 +212,9 @@ print((words[0] if words else "-"), p.get("frequency") or "every", int(p.get("sk
   if [ "$img" = 1 ]; then
     cached=$(adb shell "stat -c '%n %s %Y' $cdir/*.img 2>/dev/null" | tr -d '\r')
     echo "  picture cache: ${cached:-none}"
+    echo "  adb shell user: $(adb shell id -un 2>&1 | tr -d '\r')"
+    echo "  app cache folder: $(adb shell "ls -la /data/data/$PKG/cache /data/data/$PKG/cache/tim3-promo" 2>&1 | tr -d '\r' | tr '\n' ' ' | cut -c1-700)"
+    echo "  app promo log: $(adb logcat -d 2>/dev/null | grep -iE 'tim3-promo|PromoManager' | tail -5 | tr '\n' ' ' | cut -c1-700)"
     check "promo: picture saved once in the app cache (one file)" sh -c "[ \$(adb shell 'ls $cdir 2>/dev/null' | tr -d '\r' | grep -c '\.img\$') = 1 ]"
   fi
   sleep $((skip + 2)); tap_text "Close"; sleep 2
@@ -235,9 +238,9 @@ promo_case
 # ---- battery: what the app has scheduled with the system while connected (evidence, not a gate).
 # Expected: WorkManager's daily stats job only; no repeating alarms of ours; no wake lock held. ----
 battery_report(){
-  local uid; uid=$(adb shell dumpsys package $PKG | grep -m1 -oE 'userId=[0-9]+' | cut -d= -f2)
-  echo "  battery: app uid=$uid"
-  echo "  battery: jobs scheduled: $(adb shell dumpsys jobscheduler | grep -E "^ *JOB #.*$uid" | sed -E 's/.*(\/[A-Za-z0-9_.$]+).*/\1/' | sort | uniq -c | tr -s ' ' | tr '\n' ';')"
+  local uid; uid=$(adb shell cmd package list packages -U $PKG | tr -d '\r' | grep -m1 -oE 'uid:[0-9]+' | cut -d: -f2)
+  echo "  battery: app uid=${uid:-unknown}"
+  echo "  battery: app jobs scheduled: $(adb shell dumpsys jobscheduler | tr -d '\r' | grep -E "^ *JOB #.* $PKG/" | sed -E 's/.* ([^ ]+\/[^ }]+).*/\1/' | sort | uniq -c | tr -s ' ' | tr '\n' ';')"
   echo "  battery: alarms set by the app: $(adb shell dumpsys alarm | grep -cE "^ *(RTC|ELAPSED)[A-Z_]* #[0-9]+: Alarm\{[^}]*$PKG")"
   echo "  battery: wake locks held now: $(adb shell dumpsys power | grep -i 'Wake Locks' -A40 | grep -c "$PKG")"
 }
