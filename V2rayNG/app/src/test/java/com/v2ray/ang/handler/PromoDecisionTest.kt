@@ -53,6 +53,36 @@ class PromoDecisionTest {
         assertTrue(PromoDecision.shouldShow(freq("every"), "p1", last, now, myt))
     }
 
+    private fun every(gapMinutes: Int?, id: String = "p1") =
+        PromoConfig(id = id, active = true, title = "x", frequency = "every", gapMinutes = gapMinutes)
+
+    @Test
+    fun frequencyEvery_withGap_waitsTheGapAfterTheLastShowing() {
+        val sixHours = 360
+        // First time on this phone: shows.
+        assertTrue(PromoDecision.shouldShow(every(sixHours), null, null, now, myt))
+        // Shown 5 h 59 min ago: not yet. 6 h ago: yes.
+        assertFalse(PromoDecision.shouldShow(every(sixHours), null, PromoDecision.LastShown("p1", now - 6 * hour + 60_000L), now, myt))
+        assertTrue(PromoDecision.shouldShow(every(sixHours), null, PromoDecision.LastShown("p1", now - 6 * hour), now, myt))
+        // Another (new) promo is not held back by the old one's showing.
+        assertTrue(PromoDecision.shouldShow(every(sixHours, id = "p2"), null, PromoDecision.LastShown("p1", now), now, myt))
+    }
+
+    @Test
+    fun frequencyEvery_gapEdges_absentZeroHugeAndClockSetBack() {
+        val justNow = PromoDecision.LastShown("p1", now - 60_000L)
+        // Absent or 0 = no gap (promo.json from an older Worker).
+        assertTrue(PromoDecision.shouldShow(every(null), null, justNow, now, myt))
+        assertTrue(PromoDecision.shouldShow(every(0), null, justNow, now, myt))
+        // Negative is treated as 0.
+        assertTrue(PromoDecision.shouldShow(every(-30), null, justNow, now, myt))
+        // A huge value is capped at 7 days, so the promo comes back after a week at most.
+        assertEquals(PromoDecision.MAX_GAP_MINUTES * 60_000L, PromoDecision.gapMillis(every(Int.MAX_VALUE)))
+        assertTrue(PromoDecision.shouldShow(every(Int.MAX_VALUE), null, PromoDecision.LastShown("p1", now - 7 * day), now, myt))
+        // Phone clock set back before the last showing: not stuck, shows.
+        assertTrue(PromoDecision.shouldShow(every(360), null, PromoDecision.LastShown("p1", now + hour), now, myt))
+    }
+
     @Test
     fun frequencyOnce_showsUntilThisIdWasShown() {
         assertTrue(PromoDecision.shouldShow(freq("once"), null, null, now, myt))

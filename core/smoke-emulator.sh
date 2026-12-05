@@ -191,11 +191,11 @@ try: p=json.load(sys.stdin)
 except Exception: p={}
 if not p.get("active"): print("none"); sys.exit()
 words=sorted(re.findall(r"[A-Za-z0-9]{4,}", (p.get("title") or "")+" "+(p.get("text") or "")), key=len, reverse=True)
-print((words[0] if words else "-"), p.get("frequency") or "every", int(p.get("skip_after") or 0))')
+print((words[0] if words else "-"), p.get("frequency") or "every", int(p.get("skip_after") or 0), int(p.get("gap_minutes") or 0), 1 if p.get("image") else 0)')
   if [ "$info" = none ] || [ -z "$info" ]; then echo "SKIP promo: no live promo right now"; return; fi
-  local word freq skip; read -r word freq skip <<< "$info"
+  local word freq skip gap img; read -r word freq skip gap img <<< "$info"
   [ "$word" = "-" ] && { echo "SKIP promo: live promo has no text to find on screen"; return; }
-  echo "  live promo: frequency=$freq skip_after=$skip, looking for \"$word\" on screen"
+  echo "  live promo: frequency=$freq gap_minutes=$gap skip_after=$skip image=$img, looking for \"$word\" on screen"
   # fresh app data, so "once"/"daily" have not been used up by the earlier cases
   adb shell pm clear $PKG >/dev/null 2>&1
   adb shell appops set $PKG ACTIVATE_VPN allow; adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
@@ -208,18 +208,40 @@ print((words[0] if words else "-"), p.get("frequency") or "every", int(p.get("sk
   adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$enc&connect=1' $PKG" >/dev/null 2>&1
   check "promo: pops after connecting" promo_seen 30
   shot promo-2-after-connect
+  local cdir=/data/data/$PKG/cache/tim3-promo cached=""
+  if [ "$img" = 1 ]; then
+    cached=$(adb shell "stat -c '%n %s %Y' $cdir/*.img 2>/dev/null" | tr -d '\r')
+    echo "  picture cache: ${cached:-none}"
+    check "promo: picture saved once in the app cache (one file)" sh -c "[ \$(adb shell 'ls $cdir 2>/dev/null' | tr -d '\r' | grep -c '\.img\$') = 1 ]"
+  fi
   sleep $((skip + 2)); tap_text "Close"; sleep 2
   check "promo: Close closes it" sh -c "! (adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml) | grep -qF '$word'"
   # reconnect inside the same screen session (one-tap link again = restart on the selected server)
   adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$enc&connect=1' $PKG" >/dev/null 2>&1
-  if [ "$freq" = every ]; then
-    check "promo: pops again on reconnect (frequency every)" promo_seen 30
+  if [ "$freq" = every ] && [ "$gap" -gt 0 ]; then
+    check "promo: stays away on reconnect within its ${gap}-minute gap" sh -c "sleep 30; ! (adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml) | grep -qF '$word'"
+  elif [ "$freq" = every ]; then
+    check "promo: pops again on reconnect (frequency every, no gap)" promo_seen 30
+    if [ -n "$cached" ]; then
+      check "promo: second showing reused the cached picture (not downloaded again)" sh -c "[ \"\$(adb shell \"stat -c '%n %s %Y' $cdir/*.img 2>/dev/null\" | tr -d '\r')\" = '$cached' ]"
+    fi
   else
     check "promo: stays away on reconnect (frequency $freq)" sh -c "sleep 30; ! (adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml) | grep -qF '$word'"
   fi
   shot promo-3-reconnect
 }
 promo_case
+
+# ---- battery: what the app has scheduled with the system while connected (evidence, not a gate).
+# Expected: WorkManager's daily stats job only; no repeating alarms of ours; no wake lock held. ----
+battery_report(){
+  local uid; uid=$(adb shell dumpsys package $PKG | grep -m1 -oE 'userId=[0-9]+' | cut -d= -f2)
+  echo "  battery: app uid=$uid"
+  echo "  battery: jobs scheduled: $(adb shell dumpsys jobscheduler | grep -E "^ *JOB #.*$uid" | sed -E 's/.*(\/[A-Za-z0-9_.$]+).*/\1/' | sort | uniq -c | tr -s ' ' | tr '\n' ';')"
+  echo "  battery: alarms set by the app: $(adb shell dumpsys alarm | grep -cE "^ *(RTC|ELAPSED)[A-Z_]* #[0-9]+: Alarm\{[^}]*$PKG")"
+  echo "  battery: wake locks held now: $(adb shell dumpsys power | grep -i 'Wake Locks' -A40 | grep -c "$PKG")"
+}
+battery_report
 
 # ---- screenshots of the main screens, for a look at the UI ----
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 3; shot main

@@ -1,12 +1,14 @@
 package com.v2ray.ang.handler
 
 import android.graphics.BitmapFactory
+import com.v2ray.ang.AngApplication
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.PromoConfig
 import com.v2ray.ang.dto.PromoImage
 import com.v2ray.ang.util.HttpUtil
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.LogUtil
+import java.io.File
 
 /**
  * Fetches the current in-app promo and reports anonymous seen/close/click events, both to the
@@ -22,6 +24,8 @@ object PromoManager {
     private const val IMAGE_TIMEOUT_MS = 15000
     /** A promo poster/GIF above this size is refused rather than held in memory. */
     private const val MAX_IMAGE_BYTES = 10L * 1024 * 1024
+    /** Folder under the app's cache dir holding the current promo picture (see [PromoImageCache]). */
+    private const val IMAGE_CACHE_DIR = "tim3-promo"
 
     private fun get(url: String): String? = HttpUtil.getUrlContentPreferProxy(
         url = url,
@@ -38,11 +42,17 @@ object PromoManager {
     }
 
     /**
-     * Downloads the promo picture/GIF (tunnel first, like the promo itself) and reads its size,
+     * The promo picture/GIF: from the on-disk cache when this link was fetched before, otherwise
+     * downloaded (tunnel first, like the promo itself) and cached. Reads its size,
      * so the popup can open with it already in place. Null when it cannot be fetched or is not an
      * image. The image loader's own network path would skip the tunnel, so it is not used here.
      */
     fun fetchImage(url: String): PromoImage? {
+        val cache = imageCache()
+        cache.get(url)?.let { cached ->
+            readImage(cached)?.let { return it }
+            cache.remove(url) // not a readable picture any more: fetch it again
+        }
         val bytes = HttpUtil.getUrlBytesPreferProxy(
             url = url,
             timeout = IMAGE_TIMEOUT_MS,
@@ -51,14 +61,25 @@ object PromoManager {
             proxyPassword = SettingsManager.getSocksPassword(),
             maxBytes = MAX_IMAGE_BYTES,
         )?.takeIf { it.isNotEmpty() } ?: return null
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+        val image = readImage(bytes) ?: run {
             LogUtil.w(AppConfig.TAG, "PromoManager: promo image is not a readable picture (component=tim3-promo)")
             return null
         }
+        if (!cache.put(url, bytes)) {
+            LogUtil.w(AppConfig.TAG, "PromoManager: could not cache the promo image (component=tim3-promo)")
+        }
+        return image
+    }
+
+    /** Picture size without decoding the pixels; null when the bytes are not a readable picture. */
+    private fun readImage(bytes: ByteArray): PromoImage? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         return PromoImage(bytes, bounds.outWidth, bounds.outHeight)
     }
+
+    private fun imageCache() = PromoImageCache(File(AngApplication.application.cacheDir, IMAGE_CACHE_DIR))
 
     fun dismissedId(): String? = MmkvManager.decodeSettingsString(AppConfig.PREF_TIM3_PROMO_DISMISSED)
 

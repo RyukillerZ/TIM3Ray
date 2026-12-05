@@ -20,7 +20,7 @@ class PromoSessionTest {
      * through the tunnel (VPN up) or over internet outside the VPN. A shown promo stays open until
      * [close]; the phone remembers when it last showed it, like PromoManager.setLastShown.
      */
-    private class Phone(val frequency: String, var internetOutsideVpn: Boolean) {
+    private class Phone(val frequency: String, var internetOutsideVpn: Boolean, val gapMinutes: Int? = null) {
         val session = PromoSession()
         var vpnUp = false
         var popupOpen = false
@@ -36,7 +36,7 @@ class PromoSessionTest {
             if (!session.tryStart(now)) return
             fetches++
             val reachable = vpnUp || internetOutsideVpn
-            val promo = if (reachable) PromoConfig(id = "ad1", active = true, frequency = frequency) else null
+            val promo = if (reachable) PromoConfig(id = "ad1", active = true, frequency = frequency, gapMinutes = gapMinutes) else null
             if (PromoDecision.shouldShow(promo, null, lastShown, now, 8 * 3_600_000L)) {
                 session.markShown()
                 popupOpen = true
@@ -86,6 +86,18 @@ class PromoSessionTest {
         p.connect(t0 + 5 * minute); p.close(); p.disconnect()
         p.connect(t0 + 10 * minute)
         assertEquals(3, p.shownCount)
+    }
+
+    @Test
+    fun everyWithSixHourGap_reconnectsAndServerSwitchesWithinTheGapShowNothing() {
+        val p = Phone("every", internetOutsideVpn = false, gapMinutes = 360)
+        p.connect(t0); p.close(); p.disconnect()
+        p.connect(t0 + 5 * minute); p.disconnect()       // reconnect
+        p.connect(t0 + 2 * hour)                         // server switch = reconnect
+        p.event(Event.FOREGROUND, t0 + 3 * hour)         // back from recents
+        assertEquals(1, p.shownCount)
+        p.disconnect(); p.connect(t0 + 6 * hour)         // gap over
+        assertEquals(2, p.shownCount)
     }
 
     @Test

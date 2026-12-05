@@ -15,12 +15,17 @@ object PromoDecision {
 
     private const val DAY_MS = 86_400_000L
 
+    /** Upper bound for "gap_minutes" (7 days), so a wrong value cannot silence a promo for ever. */
+    const val MAX_GAP_MINUTES = 7 * 24 * 60
+
     /** When this phone last showed a promo, and which one. */
     data class LastShown(val id: String, val atMillis: Long)
 
     /**
      * Show a promo only when it exists, is active and has a non-blank id. Then:
-     * - frequency "every": every time (at most once per app launch, enforced by the caller);
+     * - frequency "every": on every connect (one per connect, enforced by the caller), but not
+     *   again until "gap_minutes" have passed since this phone last showed that id (absent/0 = no
+     *   gap; a clock set back counts as passed, so the promo is never stuck);
      * - "once": never again after this phone has shown that id;
      * - "daily": again on a new local calendar day;
      * - "weekly": again on the 7th local calendar day after it was last shown (same weekday);
@@ -42,7 +47,8 @@ object PromoDecision {
         if (id.isNullOrBlank()) return false
         val shownBefore = lastShown?.takeIf { it.id == id }
         return when (promo.frequency?.trim()?.lowercase()) {
-            FREQ_EVERY -> true
+            FREQ_EVERY -> shownBefore == null ||
+                (nowMillis - shownBefore.atMillis).let { it < 0 || it >= gapMillis(promo) }
             FREQ_ONCE -> shownBefore == null
             FREQ_DAILY -> shownBefore == null ||
                 localDay(shownBefore.atMillis, zoneOffsetMillis) != localDay(nowMillis, zoneOffsetMillis)
@@ -66,6 +72,10 @@ object PromoDecision {
      */
     fun shouldRecheckOnForeground(lastCheckAt: Long, nowMillis: Long, popupShowing: Boolean): Boolean =
         !popupShowing && (lastCheckAt <= 0L || nowMillis - lastCheckAt >= RECHECK_MS)
+
+    /** The promo's gap between two showings of frequency "every", in milliseconds (0..7 days). */
+    fun gapMillis(promo: PromoConfig): Long =
+        (promo.gapMinutes ?: 0).coerceIn(0, MAX_GAP_MINUTES) * 60_000L
 
     private fun localDay(millis: Long, zoneOffsetMillis: Long): Long =
         Math.floorDiv(millis + zoneOffsetMillis, DAY_MS)

@@ -25,4 +25,6 @@ data class PromoConfig(
     @SerializedName("text_align") val textAlign: String? = null,
     /** "every" | "once" | "daily" | "weekly"; absent = the older [repeat] rule. See PromoDecision. */
     @SerializedName("frequency") val frequency: String? = null,
+    /** For frequency "every": minutes to wait after this phone last showed it; absent/0 = none. */
+    @SerializedName("gap_minutes") val gapMinutes: Int? = null,
 )
