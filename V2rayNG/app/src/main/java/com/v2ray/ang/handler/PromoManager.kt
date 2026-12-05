@@ -22,8 +22,10 @@ object PromoManager {
 
     private const val TIMEOUT_MS = 8000
     private const val IMAGE_TIMEOUT_MS = 15000
-    /** A promo poster/GIF above this size is refused rather than held in memory. */
-    private const val MAX_IMAGE_BYTES = 10L * 1024 * 1024
+    /** Whole download of the picture, per route; past it the popup opens and loads it by link. */
+    private const val IMAGE_TOTAL_MS = 25_000L
+    /** A promo poster/GIF above this size is not pre-downloaded (the bot's own upload limit). */
+    private const val MAX_IMAGE_BYTES = 20L * 1024 * 1024
     /** Folder under the app's cache dir holding the current promo picture (see [PromoImageCache]). */
     private const val IMAGE_CACHE_DIR = "tim3-promo"
 
@@ -43,9 +45,9 @@ object PromoManager {
 
     /**
      * The promo picture/GIF: from the on-disk cache when this link was fetched before, otherwise
-     * downloaded (tunnel first, like the promo itself) and cached. Reads its size,
-     * so the popup can open with it already in place. Null when it cannot be fetched or is not an
-     * image. The image loader's own network path would skip the tunnel, so it is not used here.
+     * downloaded straight into the cache (tunnel first, like the promo itself). Reads only its size,
+     * so the popup can open with it already in place. Null when it cannot be fetched in time, is too
+     * big, or is not an image. The image loader's own network path would skip the tunnel.
      */
     fun fetchImage(url: String): PromoImage? {
         val cache = imageCache()
@@ -53,30 +55,31 @@ object PromoManager {
             readImage(cached)?.let { return it }
             cache.remove(url) // not a readable picture any more: fetch it again
         }
-        val bytes = HttpUtil.getUrlBytesPreferProxy(
-            url = url,
-            timeout = IMAGE_TIMEOUT_MS,
-            httpPort = SettingsManager.getHttpPort(),
-            proxyUsername = SettingsManager.getSocksUsername(),
-            proxyPassword = SettingsManager.getSocksPassword(),
-            maxBytes = MAX_IMAGE_BYTES,
-        )?.takeIf { it.isNotEmpty() } ?: return null
-        val image = readImage(bytes) ?: run {
+        val file = cache.store(url) { tmp ->
+            HttpUtil.getUrlToFilePreferProxy(
+                url = url,
+                timeout = IMAGE_TIMEOUT_MS,
+                httpPort = SettingsManager.getHttpPort(),
+                proxyUsername = SettingsManager.getSocksUsername(),
+                proxyPassword = SettingsManager.getSocksPassword(),
+                target = tmp,
+                maxBytes = MAX_IMAGE_BYTES,
+                totalTimeoutMs = IMAGE_TOTAL_MS,
+            ) != null
+        } ?: return null
+        return readImage(file) ?: run {
             LogUtil.w(AppConfig.TAG, "PromoManager: promo image is not a readable picture (component=tim3-promo)")
-            return null
+            cache.remove(url)
+            null
         }
-        if (!cache.put(url, bytes)) {
-            LogUtil.w(AppConfig.TAG, "PromoManager: could not cache the promo image (component=tim3-promo)")
-        }
-        return image
     }
 
-    /** Picture size without decoding the pixels; null when the bytes are not a readable picture. */
-    private fun readImage(bytes: ByteArray): PromoImage? {
+    /** Picture size without decoding the pixels; null when the file is not a readable picture. */
+    private fun readImage(file: File): PromoImage? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        BitmapFactory.decodeFile(file.path, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        return PromoImage(bytes, bounds.outWidth, bounds.outHeight)
+        return PromoImage(file, bounds.outWidth, bounds.outHeight)
     }
 
     private fun imageCache() = PromoImageCache(File(AngApplication.application.cacheDir, IMAGE_CACHE_DIR))

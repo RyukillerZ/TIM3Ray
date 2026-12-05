@@ -427,12 +427,12 @@ class MainViewModel(
                 // still lets the next connect or return to the app try again.
                 promoSession.markShown()
                 promoSeenSent = false
-                // Download the picture/GIF first (through the tunnel) and only then open the popup,
-                // so text, picture and countdown appear together. If it cannot be fetched (one
-                // retry), the popup still opens and the picture falls back to loading by URL.
+                // Get the picture/GIF first (cache, else tunnel then direct) and only then open the
+                // popup, so text, picture and countdown appear together. If it cannot be fetched in
+                // time, the popup still opens and the picture falls back to loading by URL.
                 val imageUrl = promo?.image?.takeIf { it.isNotBlank() }
                 val image = if (imageUrl == null) null else withContext(ioDispatcher) {
-                    PromoManager.fetchImage(imageUrl) ?: PromoManager.fetchImage(imageUrl)
+                    PromoManager.fetchImage(imageUrl)
                 }
                 _uiState.update { it.copy(promo = promo, promoImage = image) }
             }

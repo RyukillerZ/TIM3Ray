@@ -58,25 +58,25 @@ class HttpUtilPreferProxyTest {
     }
 
     @Test
-    fun bytes_tunnelFirst_thenDirect_withSameRequests() {
+    fun file_tunnelFirst_thenDirect_withSameRequests() {
         val seen = mutableListOf<UrlContentRequest>()
-        val img = byteArrayOf(1, 2, 3)
-        val viaTunnel = HttpUtil.getUrlBytesPreferProxy(url, 15000, 10809, "u", "p", 1000) { r ->
-            seen += r; if (r.httpPort != 0) img else null
+        val target = java.io.File("unused.img")
+        val viaTunnel = HttpUtil.getUrlToFilePreferProxy(url, 15000, 10809, "u", "p", target, 1000, 25000) { r ->
+            seen += r; if (r.httpPort != 0) target else null
         }
-        assertEquals(img.toList(), viaTunnel!!.toList())
+        assertEquals(target, viaTunnel)
         assertEquals(1, seen.size)
         assertEquals(10809, seen[0].httpPort)
 
         seen.clear()
-        val viaDirect = HttpUtil.getUrlBytesPreferProxy(url, 15000, 10809, null, null, 1000) { r ->
-            seen += r; if (r.httpPort == 0) img else null
+        val viaDirect = HttpUtil.getUrlToFilePreferProxy(url, 15000, 10809, null, null, target, 1000, 25000) { r ->
+            seen += r; if (r.httpPort == 0) target else null
         }
-        assertEquals(img.toList(), viaDirect!!.toList())
+        assertEquals(target, viaDirect)
         assertEquals(2, seen.size)
         assertEquals(0, seen[1].httpPort)
 
-        assertNull(HttpUtil.getUrlBytesPreferProxy(url, 15000, 10809, null, null, 1000) { null })
+        assertNull(HttpUtil.getUrlToFilePreferProxy(url, 15000, 10809, null, null, target, 1000, 25000) { null })
     }
 
     @Test

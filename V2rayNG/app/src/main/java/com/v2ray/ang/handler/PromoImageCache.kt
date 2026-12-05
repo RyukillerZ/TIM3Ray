@@ -7,7 +7,7 @@ import java.security.MessageDigest
  * Keeps the current promo picture/GIF on disk, so showing the same promo again (frequency
  * "every", "daily", ...) does not download it again: less mobile data and less radio-on time.
  *
- * One file only: saving a new picture removes the previous one, so it never grows. The file name
+ * One file only: storing a new picture removes the previous one, so it never grows. The file name
  * is a hash of the URL. Pictures uploaded from the bot get a new, never-reused R2 link per upload,
  * so a cached file can be trusted for its link. Lives in the app's cache folder, which Android
  * may clear at any time; then the picture is simply downloaded again.
@@ -17,33 +17,30 @@ import java.security.MessageDigest
  */
 class PromoImageCache(private val dir: File) {
 
-    /** The cached bytes for [url], or null when not cached (or unreadable). */
-    fun get(url: String): ByteArray? {
-        val file = fileFor(url)
-        return try {
-            if (file.isFile && file.length() > 0) file.readBytes() else null
-        } catch (_: Exception) {
-            null
-        }
-    }
+    /** The cached file for [url], or null when not cached. */
+    fun get(url: String): File? = fileFor(url).takeIf { it.isFile && it.length() > 0 }
 
-    /** Saves [bytes] for [url] and removes any other cached picture. False when it cannot be written. */
-    fun put(url: String, bytes: ByteArray): Boolean {
-        if (bytes.isEmpty()) return false
+    /**
+     * Lets [download] write the picture into a temporary file, then makes it the cached file for
+     * [url] (a rename, so the file is complete or absent, never half-written) and removes any other
+     * cached picture. Returns the cached file, or null when the download or the disk failed.
+     */
+    fun store(url: String, download: (File) -> Boolean): File? {
         val target = fileFor(url)
+        val tmp = File(dir, target.name + ".tmp")
         return try {
-            if (!dir.isDirectory && !dir.mkdirs()) return false
-            val tmp = File(dir, target.name + ".tmp")
-            tmp.writeBytes(bytes)
-            // Rename = the file appears complete or not at all, never half-written.
-            if (!tmp.renameTo(target)) {
+            if (!dir.isDirectory && !dir.mkdirs()) return null
+            tmp.delete()
+            val ok = download(tmp)
+            if (!ok || !tmp.isFile || tmp.length() == 0L || !tmp.renameTo(target)) {
                 tmp.delete()
-                return false
+                return null
             }
             dir.listFiles()?.forEach { if (it.name != target.name) it.delete() }
-            true
+            target
         } catch (_: Exception) {
-            false
+            tmp.delete()
+            null
         }
     }
 

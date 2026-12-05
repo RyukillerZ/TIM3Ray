@@ -158,7 +158,7 @@ fun PromoDialog(
                         // (its own aspect ratio, capped in height), so nothing jumps when it draws.
                         val ratio = preloaded?.aspectRatio
                         AsyncImage(
-                            model = preloaded?.bytes ?: image,
+                            model = preloaded?.file ?: image,
                             imageLoader = imageLoader,
                             // The title (if any) is read as text below; the picture adds no extra label.
                             contentDescription = null,

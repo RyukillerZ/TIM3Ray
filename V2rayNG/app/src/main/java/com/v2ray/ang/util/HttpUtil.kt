@@ -155,18 +155,21 @@ object HttpUtil {
     ): String? = preferProxy(url, timeout, httpPort, proxyUsername, proxyPassword, fetch)
 
     /**
-     * TIM3Ray: like [getUrlContentPreferProxy], but returns the raw body bytes (a promo picture or
-     * GIF), refusing a body larger than [maxBytes] so a wrong link cannot exhaust memory.
+     * TIM3Ray: like [getUrlContentPreferProxy], but streams the body (a promo picture or GIF) into
+     * [target] instead of memory. Refuses a body larger than [maxBytes], and gives each attempt at
+     * most [totalTimeoutMs], so a wrong link or a very slow network cannot hold the popup back.
      */
-    fun getUrlBytesPreferProxy(
+    fun getUrlToFilePreferProxy(
         url: String,
         timeout: Int,
         httpPort: Int,
         proxyUsername: String?,
         proxyPassword: String?,
+        target: File,
         maxBytes: Long,
-        fetch: (UrlContentRequest) -> ByteArray? = { getUrlBytes(it, maxBytes) },
-    ): ByteArray? = preferProxy(url, timeout, httpPort, proxyUsername, proxyPassword, fetch)
+        totalTimeoutMs: Long,
+        fetch: (UrlContentRequest) -> File? = { getUrlToFile(it, target, maxBytes, totalTimeoutMs) },
+    ): File? = preferProxy(url, timeout, httpPort, proxyUsername, proxyPassword, fetch)
 
     /** Tunnel (local proxy inbound) first, then direct; the first non-null result wins. */
     private fun <T : Any> preferProxy(
@@ -192,38 +195,49 @@ object HttpUtil {
     }
 
     /**
-     * TIM3Ray: the body of [request] as bytes, or null on a non-2xx answer, a failure, or a body
-     * larger than [maxBytes] (checked while reading, so an unknown length is also bounded).
+     * TIM3Ray: downloads [request] into [target] (overwritten), counting bytes as they arrive so a
+     * body over [maxBytes] stops early. Returns [target], or null when it fails, is empty or too
+     * big; a partly written [target] is left for the caller to delete.
      */
-    fun getUrlBytes(request: UrlContentRequest, maxBytes: Long): ByteArray? {
+    fun getUrlToFile(request: UrlContentRequest, target: File, maxBytes: Long, totalTimeoutMs: Long): File? {
         val url = request.url ?: return null
         try {
             // Inside the try: a malformed link (e.g. a typo in a promo picture URL) makes url() throw.
             val client = buildOkHttpClient(request.timeout, request.httpPort, request.proxyUsername, request.proxyPassword, followRedirects = true)
+                .newBuilder().callTimeout(totalTimeoutMs, TimeUnit.MILLISECONDS).build()
             val requestBuilder = Request.Builder().url(url).get().header("Connection", "close")
             if (request.httpPort != 0 && !request.proxyUsername.isNullOrBlank() && !request.proxyPassword.isNullOrBlank()) {
                 requestBuilder.header("Proxy-Authorization", Credentials.basic(request.proxyUsername, request.proxyPassword))
             }
             client.newCall(requestBuilder.build()).execute().use { response ->
                 if (!response.isSuccessful) {
-                    LogUtil.w(AppConfig.TAG, "Failed to get URL bytes, code=${response.code}")
+                    LogUtil.w(AppConfig.TAG, "Failed to download file, code=${response.code}")
                     return null
                 }
-                val body = response.body ?: return null
+                val body = response.body
                 if (body.contentLength() > maxBytes) {
-                    LogUtil.w(AppConfig.TAG, "URL body too large: ${body.contentLength()} bytes")
+                    LogUtil.w(AppConfig.TAG, "Download too large: ${body.contentLength()} bytes (limit $maxBytes)")
                     return null
                 }
                 val source = body.source()
-                // request(n) is true when at least n bytes are available: then it is over the limit.
-                if (source.request(maxBytes + 1)) {
-                    LogUtil.w(AppConfig.TAG, "URL body larger than $maxBytes bytes")
-                    return null
+                var total = 0L
+                target.outputStream().use { out ->
+                    val chunk = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = source.read(chunk)
+                        if (n == -1) break
+                        total += n
+                        if (total > maxBytes) {
+                            LogUtil.w(AppConfig.TAG, "Download larger than $maxBytes bytes, stopped")
+                            return null
+                        }
+                        out.write(chunk, 0, n)
+                    }
                 }
-                return source.readByteArray()
+                return if (total > 0) target else null
             }
         } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "Failed to get URL bytes", e)
+            LogUtil.e(AppConfig.TAG, "Failed to download file", e)
         }
         return null
     }
