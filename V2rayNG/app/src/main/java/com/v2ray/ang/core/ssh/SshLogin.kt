@@ -37,6 +37,7 @@ internal object SshLogin {
         log: SshLogger,
         onTransport: (SocketTransport) -> Unit,
     ): SshClient {
+        Ed25519Jca.install()
         val config = SshClientConfig {
             transportFactory = TransportFactory { SshConnector.open(settings, dispatcher, log).also(onTransport) }
             hostKeyVerifier = AcceptAnyHostKey(log)
@@ -48,7 +49,7 @@ internal object SshLogin {
                 ",diffie-hellman-group14-sha1,diffie-hellman-group-exchange-sha1,diffie-hellman-group1-sha1$STRICT_KEX",
             )
             hostKeyAlgorithms = "$hostKeyAlgorithms,ssh-rsa"
-            encryptionAlgorithms = "$encryptionAlgorithms,aes256-cbc,aes128-cbc"
+            encryptionAlgorithms = SshAlgorithms.ciphers(encryptionAlgorithms)
             macAlgorithms = "$macAlgorithms,hmac-sha2-256,hmac-sha2-512,hmac-sha1-etm@openssh.com,hmac-sha1"
             keepAliveIntervalMs = KEEPALIVE_MS
             autoDisconnectOnLastChannelClose = false

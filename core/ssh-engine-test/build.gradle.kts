@@ -4,10 +4,11 @@ plugins {
     kotlin("jvm") version "2.4.21"
 }
 
-// Same versions as V2rayNG/gradle/libs.versions.toml (sshlib, ktor, coroutines, junit).
+// Same versions as V2rayNG/gradle/libs.versions.toml (sshlib, ktor, tink, coroutines, junit).
 dependencies {
     implementation("org.connectbot.sshlib:sshlib:0.6.11")
     implementation("io.ktor:ktor-network:3.6.2")
+    implementation("com.google.crypto.tink:tink:1.24.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")

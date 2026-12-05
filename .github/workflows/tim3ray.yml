@@ -191,7 +191,7 @@ jobs:
         ./gradlew testPlaystoreDebugUnitTest --tests "*HotspotShareServerTest*" --tests "*StartFailureReportTest*" \
           --tests "*ReconnectPolicyTest*" --tests "*SettingsViewModelTest*" --tests "*NotificationChannelChoiceTest*" \
           --tests "*HotspotViewModelTest*" --tests "*HotspotWidgetLogicTest*" --tests "*StatsPingTest*" --tests "*PromoDecisionTest*" --tests "*HttpUtilPreferProxyTest*" --tests "*SecretTapCounterTest*" --tests "*Tim3UpdateDecisionTest*" --tests "*PromoFormatTest*" --tests "*PromoSessionTest*" --tests "*PromoImageCacheTest*" \
-          --tests "*SshPayloadTest*" --tests "*UdpgwSocksCodecTest*" --tests "*SshLinkTest*" --tests "*SshDnsTest*" --tests "*SshFmtTest*" --tests "*SshEditorFormTest*"
+          --tests "*SshPayloadTest*" --tests "*UdpgwSocksCodecTest*" --tests "*SshLinkTest*" --tests "*SshDnsTest*" --tests "*SshFmtTest*" --tests "*SshEditorFormTest*" --tests "*SshAlgorithmsTest*" --tests "*Ed25519JcaTest*"
         ./gradlew testPlaystoreDebugUnitTest || echo "::warning::full unit test suite has failures (the TIM3Ray tests above passed)"
         SIGN_ARGS=("-Pandroid.injected.signing.store.file=$KS" "-Pandroid.injected.signing.store.password=$KS_PASS" \
           "-Pandroid.injected.signing.key.alias=$KS_ALIAS" "-Pandroid.injected.signing.key.password=$KEY_PASS")

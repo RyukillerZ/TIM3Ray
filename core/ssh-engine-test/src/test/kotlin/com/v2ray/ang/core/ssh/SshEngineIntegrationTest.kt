@@ -15,6 +15,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.MessageDigest
+import java.security.Security
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
@@ -127,6 +128,44 @@ class SshEngineIntegrationTest {
     @Test
     fun directLogin_carriesHttp() {
         assertSmall(startOk(direct()))
+    }
+
+    /**
+     * Android has no platform Ed25519 that takes sshlib's keys (the emulator login failed with "No
+     * installed provider supports this key"). Without SunEC this JVM is the same: no Ed25519 and no
+     * X25519 of its own, so the ed25519 host key must go through Ed25519Jca and X25519 through
+     * sshlib's Tink fallback, as on older phones.
+     */
+    @Test
+    fun androidLikeCrypto_ed25519HostKey_withoutPlatformEdDsa() {
+        val sunEc = Security.getProvider("SunEC") ?: throw AssertionError("no SunEC on this JVM")
+        val position = Security.getProviders().indexOf(sunEc) + 1
+        val seen = StringBuffer()
+        Security.removeProvider("SunEC")
+        try {
+            val settings = direct()
+            val (t, r) = run {
+                val res = Result(CompletableFuture(), CompletableFuture())
+                val tunnel = SshTunnel(settings, { m, e -> seen.append(m).append('\n'); log(m, e) }, object : SshTunnel.Listener {
+                    override fun onConnected() {
+                        res.connected.complete(Unit)
+                    }
+
+                    override fun onFirstConnectFailed(error: SshTunnelException) {
+                        res.failed.complete(error)
+                    }
+                })
+                tunnels += tunnel
+                tunnel.start()
+                tunnel to res
+            }
+            val first = CompletableFuture.anyOf(r.connected, r.failed).get(60, TimeUnit.SECONDS)
+            if (first is SshTunnelException) throw AssertionError("login failed: ${first.message}", first)
+            assertTrue(seen.contains("server key ssh-ed25519"), "expected an ed25519 host key, saw:\n$seen")
+            assertSmall(t)
+        } finally {
+            Security.insertProviderAt(sunEc, position)
+        }
     }
 
     @Test

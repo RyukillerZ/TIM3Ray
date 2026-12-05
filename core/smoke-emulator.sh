@@ -116,6 +116,7 @@ run_link(){ # name link probe-path
     echo "  screen: $(screen_text)"
     echo "  crash report:"; grep -E " F DEBUG| F libc|AndroidRuntime| E Go +:| GoLog" "$OUT/logcat-$name.txt" | cut -c1-260 | head -45 | sed 's/^/    /'
     echo "  app log:"; grep -E "com.v2ray.ang| E $PKG|StartCore" "$OUT/logcat-$name.txt" | cut -c1-300 | tail -15 | sed 's/^/    /'
+    return 1
   fi
 }
 run_case ws  "path=%2Fxvlessntls&security=none&encryption=none&host=my.tim3.org&type=ws" /smoke-ws
@@ -212,25 +213,28 @@ ssh_cases(){
     return
   fi
   # 1) plain SSH with udpgw; hotspot sharing is still switched on from the VLESS hotspot case
-  run_link ssh "$(ssh_link ssh "udpgw=7301")" /smoke-ssh
-  # toybox nc: -q quits after stdin ends, -W is the idle timeout; the host-side timeout is a backstop
-  local udp; udp=$(timeout 20 adb shell "(echo tim3-udp; sleep 3) | nc -u -q 4 -W 6 93.184.215.14 9999" 2>/dev/null | tr -d '\r' | head -1)
-  echo "  udp reply over SSH: ${udp:-none}"
-  check "ssh: UDP crosses the tunnel through udpgw (echo reply)" sh -c "[ '$udp' = 'echo:tim3-udp' ]"
-  local dns; dns=$(timeout 20 adb shell ping -c 1 -W 3 example.org 2>&1 | tr -d '\r' | head -1)
-  echo "  dns over SSH: $dns"
-  check "ssh: names resolve while on SSH (remote DNS through the tunnel)" sh -c "echo '$dns' | grep -q '^PING example.org ('"
-  echo "  sshd forwards seen: $(sudo grep -ho 'target [^ ]* port [0-9]*' $SSH_LOG/sshd_pw.log 2>/dev/null | sort | uniq -c | sort -rn | head -6 | tr -s ' ' | tr '\n' ';')"
-  adb shell am start -W -n $PKG/com.v2ray.ang.ui.HotspotActivity >/dev/null 2>&1; sleep 3
-  local text port; text=$(screen_text); shot hotspot-3-ssh
-  port=$(echo "$text" | grep -o 'Port: [0-9]*' | head -1 | grep -o '[0-9]*')
-  if [ -n "$port" ]; then hotspot_checks "$port" "-ssh" smoke-ssh.test
-  else echo "FAIL hotspot-ssh: no port on the hotspot screen: $(echo "$text" | cut -c1-260)"; fail=1; fi
-  battery_gate ssh
+  if ! run_link ssh "$(ssh_link ssh "udpgw=7301")" /smoke-ssh; then
+    echo "FAIL ssh: no SSH connection, so UDP, DNS, hotspot and battery over SSH were not checked"
+  else
+    # toybox nc: -q quits after stdin ends, -W is the idle timeout; the host-side timeout is a backstop
+    local udp; udp=$(timeout 20 adb shell "(echo tim3-udp; sleep 3) | nc -u -q 4 -W 6 93.184.215.14 9999" 2>/dev/null | tr -d '\r' | head -1)
+    echo "  udp reply over SSH: ${udp:-none}"
+    check "ssh: UDP crosses the tunnel through udpgw (echo reply)" sh -c "[ '$udp' = 'echo:tim3-udp' ]"
+    local dns; dns=$(timeout 20 adb shell ping -c 1 -W 3 example.org 2>&1 | tr -d '\r' | head -1)
+    echo "  dns over SSH: $dns"
+    check "ssh: names resolve while on SSH (remote DNS through the tunnel)" sh -c "echo '$dns' | grep -q '^PING example.org ('"
+    echo "  sshd forwards seen: $(sudo grep -ho 'target [^ ]* port [0-9]*' $SSH_LOG/sshd_pw.log 2>/dev/null | sort | uniq -c | sort -rn | head -6 | tr -s ' ' | tr '\n' ';')"
+    adb shell am start -W -n $PKG/com.v2ray.ang.ui.HotspotActivity >/dev/null 2>&1; sleep 3
+    local text port; text=$(screen_text); shot hotspot-3-ssh
+    port=$(echo "$text" | grep -o 'Port: [0-9]*' | head -1 | grep -o '[0-9]*')
+    if [ -n "$port" ]; then hotspot_checks "$port" "-ssh" smoke-ssh.test
+    else echo "FAIL hotspot-ssh: no port on the hotspot screen: $(echo "$text" | cut -c1-260)"; fail=1; fi
+    battery_gate ssh
+  fi
   # 2) WebSocket payload through a "bug host" proxy with SSL/TLS + SNI first (the HTTP Injector setup)
   local pl; pl=$(urlq 'GET / HTTP/1.1[crlf]Host: [host][crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf][crlf]')
   local before; before=$(wc -l < "$SSH_LOG/proxy.log" 2>/dev/null || echo 0)
-  run_link sshws "$(ssh_link sshws "payload=$pl&proxy=$ADDR:18443&tls=tls&sni=bug.example.com")" /smoke-sshws
+  run_link sshws "$(ssh_link sshws "payload=$pl&proxy=$ADDR:18443&tls=tls&sni=bug.example.com")" /smoke-sshws || true
   tail -n +$((before + 1)) "$SSH_LOG/proxy.log" > "$W/proxy-sshws.log" 2>/dev/null; cp "$W/proxy-sshws.log" "$OUT/" 2>/dev/null
   check "ssh-ws: TLS reached the bug host with SNI bug.example.com" grep -q '"name": "bug.example.com"' "$W/proxy-sshws.log"
   check "ssh-ws: the WebSocket payload was sent (Upgrade: websocket)" grep -qi 'upgrade: websocket' "$W/proxy-sshws.log"
@@ -246,7 +250,9 @@ ssh_failure_case(){
   echo "$text" > "$W/dialog.txt"
   echo "  dialog: $(cut -c1-420 "$W/dialog.txt")"
   check "ssh wrong password: error dialog opens with Copy and Close" dialog_ok
-  echo "  message in UI tree: $(adb shell cat /sdcard/ui.xml 2>/dev/null | grep -o 'TIM3Ray [0-9][^"]\{0,300\}' | head -1 | cut -c1-300)"
+  local msg; msg=$(adb shell cat /sdcard/ui.xml 2>/dev/null | grep -o 'TIM3Ray [0-9][^"]\{0,300\}' | head -1 | cut -c1-300)
+  echo "  message in UI tree: $msg"
+  check "ssh wrong password: the message says the login was refused" sh -c "echo \"\$1\" | grep -q 'SSH login refused'" _ "$msg"
   check "ssh wrong password: the VPN is stopped (no tunnel left behind)" sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+'"
   tap_text "Close"; sleep 2
   check "ssh wrong password: Close closes the dialog" dialog_gone

@@ -24,6 +24,8 @@ reorderable = "3.1.0"
 coil = "3.6.3"
 sshlib = "0.6.11"
 ktor = "3.6.2"
+# Same Tink as sshlib 0.6.11 uses; core/ssh/Ed25519Jca calls it directly.
+tink = "1.24.0"
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version.ref = "desugarJdkLibs" }
@@ -48,6 +50,7 @@ mockito-kotlin = { module = "org.mockito.kotlin:mockito-kotlin", version.ref = "
 reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
 sshlib = { module = "org.connectbot.sshlib:sshlib", version.ref = "sshlib" }
 ktor-network = { module = "io.ktor:ktor-network", version.ref = "ktor" }
+tink = { module = "com.google.crypto.tink:tink", version.ref = "tink" }
 
 # CameraX
 camerax-core = { module = "androidx.camera:camera-core", version.ref = "camerax" }

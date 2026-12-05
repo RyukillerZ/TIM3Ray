@@ -222,6 +222,7 @@ dependencies {
     // TIM3Ray: SSH tunnel (core/ssh): SSH client and the loopback SOCKS5 server
     implementation(libs.sshlib)
     implementation(libs.ktor.network)
+    implementation(libs.tink)
 
     // Testing Libraries
     testImplementation(platform(libs.junit.bom))
