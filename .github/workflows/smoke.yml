@@ -63,8 +63,9 @@ jobs:
         # web target and UDP echo. Owner-matched, so the emulator's own traffic is never redirected.
         sudo iptables -t nat -A OUTPUT -m owner --uid-owner tim3test -p tcp -d 93.184.215.14 --dport 80 -j REDIRECT --to-ports 18809
         sudo iptables -t nat -A OUTPUT -m owner --uid-owner tim3test -p udp -d 93.184.215.14 --dport 9999 -j REDIRECT --to-ports 19999
-        # names the SSH server resolves for the hotspot SOCKS and ad-blocking checks
-        echo "93.184.215.14 smoke-ssh.test doubleclick.net googleadservices.com" | sudo tee -a /etc/hosts
+        # names the SSH server resolves for the hotspot SOCKS and ad-blocking checks (not a reserved TLD such as
+        # .test: the app routes those direct, as private names)
+        echo "93.184.215.14 smoke-ssh.tim3.org doubleclick.net googleadservices.com" | sudo tee -a /etc/hosts
         for i in $(seq 1 25); do (exec 3<>/dev/tcp/127.0.0.1/7301) 2>/dev/null && break; sleep 0.2; done
 
     - name: Enable KVM

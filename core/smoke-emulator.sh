@@ -227,9 +227,13 @@ ssh_cases(){
     adb shell am start -W -n $PKG/com.v2ray.ang.ui.HotspotActivity >/dev/null 2>&1; sleep 3
     local text port; text=$(screen_text); shot hotspot-3-ssh
     port=$(echo "$text" | grep -o 'Port: [0-9]*' | head -1 | grep -o '[0-9]*')
-    if [ -n "$port" ]; then hotspot_checks "$port" "-ssh" smoke-ssh.test
-    else echo "FAIL hotspot-ssh: no port on the hotspot screen: $(echo "$text" | cut -c1-260)"; fail=1; fi
+    if [ -n "$port" ]; then
+      hotspot_checks "$port" "-ssh" smoke-ssh.tim3.org
+      echo "  sshd forwards to smoke-ssh.tim3.org: $(sudo grep -c 'target smoke-ssh.tim3.org port 80' $SSH_LOG/sshd_pw.log 2>/dev/null)"
+    else echo "FAIL hotspot-ssh: no port on the hotspot screen: $(echo "$text" | cut -c1-260)"; fail=1
+    fi
     battery_gate ssh
+    ssh_lifecycle_case
   fi
   # 2) WebSocket payload through a "bug host" proxy with SSL/TLS + SNI first (the HTTP Injector setup)
   local pl; pl=$(urlq 'GET / HTTP/1.1[crlf]Host: [host][crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf][crlf]')
@@ -238,6 +242,40 @@ ssh_cases(){
   tail -n +$((before + 1)) "$SSH_LOG/proxy.log" > "$W/proxy-sshws.log" 2>/dev/null; cp "$W/proxy-sshws.log" "$OUT/" 2>/dev/null
   check "ssh-ws: TLS reached the bug host with SNI bug.example.com" grep -q '"name": "bug.example.com"' "$W/proxy-sshws.log"
   check "ssh-ws: the WebSocket payload was sent (Upgrade: websocket)" grep -qi 'upgrade: websocket' "$W/proxy-sshws.log"
+}
+ssh_sessions(){ ss -Htn state established '( sport = :2299 )' 2>/dev/null | wc -l; }
+tun_up(){ adb shell ip -o link 2>/dev/null | grep -qE "^[0-9]+: tun[0-9]+"; }
+wait_until(){ # seconds, then the test command
+  local n=$1 i; shift
+  for i in $(seq 1 "$n"); do "$@" && return 0; sleep 1; done; return 1
+}
+# Service lifecycle on SSH (VPN mode): stop, start again, and stop while the login is in flight.
+# The server side shows what the app left open: established SSH sessions on port 2299.
+ssh_lifecycle_case(){
+  adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 2
+  echo "  ssh sessions before stop: $(ssh_sessions)"
+  tap_text "Stop service" || { echo "FAIL ssh lifecycle: no Stop button: $(screen_text | cut -c1-200)"; fail=1; return; }
+  check "ssh stop: the VPN goes down" wait_until 20 sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+'"
+  check "ssh stop: the SSH session to the server is closed" wait_until 15 sh -c "[ \$(ss -Htn state established '( sport = :2299 )' | wc -l) = 0 ]"
+  sleep 2
+  tap_text "Start service" || { echo "FAIL ssh lifecycle: no Start button: $(screen_text | cut -c1-200)"; fail=1; return; }
+  local got=no i
+  if wait_until 30 tun_up; then
+    for i in 1 2 3 4; do
+      sleep 3
+      adb shell "printf 'GET /smoke-ssh-restart HTTP/1.0\r\n\r\n' | nc -w 8 93.184.215.14 80" >/dev/null 2>&1
+      grep -qx /smoke-ssh-restart web.log && { got=yes; break; }
+    done
+  fi
+  check "ssh start again: the request crosses the tunnel" sh -c "[ $got = yes ]"
+  sleep 3
+  echo "  ssh sessions after start again: $(ssh_sessions)"
+  check "ssh start again: exactly one SSH session (no tunnel left from before)" sh -c "[ \$(ss -Htn state established '( sport = :2299 )' | wc -l) = 1 ]"
+  # stop while the login may still be running: Stop, Start, Stop with no pause
+  tap_text "Stop service"; wait_until 20 sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+'"
+  sleep 2; tap_text "Start service"; sleep 1; tap_text "Stop service"
+  sleep 3; shot ssh-stop-during-start
+  check "ssh stop during start: VPN down and no SSH session left" wait_until 20 sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+' && [ \$(ss -Htn state established '( sport = :2299 )' | wc -l) = 0 ]"
 }
 ssh_failure_case(){
   ssh_ready || return

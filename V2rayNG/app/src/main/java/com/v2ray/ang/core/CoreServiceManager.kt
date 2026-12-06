@@ -133,6 +133,8 @@ object CoreServiceManager {
         } catch (e: Exception) {
             val message = e.message?.takeUnless { it.isBlank() } ?: e.javaClass.simpleName
             LogUtil.e(AppConfig.TAG, "StartCore-Manager: $message", e)
+            // TIM3Ray SSH: a start that failed after the tunnel was prepared must not leave it running.
+            SshTunnelManager.stop()
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)
             NotificationManager.cancelNotification()
             return false
@@ -210,7 +212,7 @@ object CoreServiceManager {
             else -> {}
         }
 
-        if (!isReload && !isSsh) {
+        if (SshStartReport.successWhenCoreStarts(isReload, isSsh)) {
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_SUCCESS, "")
         }
         NotificationManager.startSpeedNotification()
@@ -226,17 +228,20 @@ object CoreServiceManager {
      */
     private fun sshEvents(service: Service, isReload: Boolean) = object : SshTunnelManager.Events {
         override fun onReady() {
-            if (!isReload) MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_SUCCESS, "")
+            if (SshStartReport.successWhenLoggedIn(isReload)) {
+                MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_SUCCESS, "")
+            }
         }
 
         override fun onFailed(message: String) {
             if (isReload) return
+            val mode = SshStartReport.runMode(currentVpnInterface != null, SettingsManager.isRootMode())
             LogUtil.e(
                 AppConfig.TAG,
-                "StartCore-Manager: SSH login failed (phase=start, guid=${MmkvManager.getSelectServer()}): $message"
+                "StartCore-Manager: SSH login failed (mode=$mode, phase=start, guid=${MmkvManager.getSelectServer()}): $message"
             )
             mainHandler.post {
-                if (!serviceActive) return@post
+                if (!SshStartReport.failWhenLoginFails(isReload, serviceActive)) return@post
                 MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)
                 serviceControl?.get()?.stopService()
             }
