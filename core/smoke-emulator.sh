@@ -274,8 +274,8 @@ ssh_lifecycle_case(){
   tap_text "Stop service"; wait_until 20 sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+'"
 }
 # Stop while the SSH login is still running. The main button shows Start until the login succeeds
-# (a second Start is ignored as "start already in progress"), so stop from the notification, as a
-# user would. The profile goes through the CONNECT proxy with [delay_split]s, so the login takes ~4 s.
+# (a second Start is ignored as "start already in progress"), so stop the way the notification's
+# Stop action does. The profile goes through the CONNECT proxy with [delay_split]s, so the login takes ~4 s.
 ssh_stop_during_login_case(){
   local pl; pl=$(urlq 'CONNECT [host_port] HTTP/1.1[crlf][delay_split]Host: [host][crlf][delay_split]X-A: 1[crlf][delay_split]X-B: 2[crlf][delay_split][crlf]')
   # SSH host 127.0.0.1: the proxy on the runner opens the CONNECT target, i.e. its own sshd
@@ -283,11 +283,10 @@ ssh_stop_during_login_case(){
   adb shell am force-stop $PKG; sleep 1
   adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$enc&connect=1' $PKG" >/dev/null 2>&1
   wait_until 15 tun_up
-  adb shell cmd statusbar expand-notifications; sleep 1
-  local text; text=$(screen_text); shot ssh-stop-during-login
-  echo "  notification shade: $(echo "$text" | cut -c1-200)"
-  tap_text "Stop" || echo "  (no Stop action found in the notification shade)"
-  sleep 1; adb shell cmd statusbar collapse
+  # The notification's Stop action sends exactly this broadcast (key 4 = MSG_STATE_STOP). Sent directly,
+  # because Android may show a new foreground-service notification only after a delay.
+  adb shell am broadcast -a $PKG.action.service -p $PKG --ei key 4 >/dev/null 2>&1
+  sleep 1; shot ssh-stop-during-login
   check "ssh stop during login: the VPN goes down" wait_until 20 sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+'"
   check "ssh stop during login: nothing left open to the proxy or the SSH server" \
     wait_until 20 sh -c "[ \$(ss -Htn state established '( sport = :2299 or sport = :18880 )' | wc -l) = 0 ]"
