@@ -81,6 +81,15 @@ jobs:
         echo "93.184.215.14 smoke-ssh.tim3.org doubleclick.net googleadservices.com" | sudo tee -a /etc/hosts
         for i in $(seq 1 25); do (exec 3<>/dev/tcp/127.0.0.1/7301) 2>/dev/null && break; sleep 0.2; done
 
+    # The emulator needs ~7.4 GB for userdata; the runner image from Dec 2026 left only 7.3 GB free.
+    # Toolchains the smoke test never uses are removed (the runner is thrown away after the job).
+    - name: Free disk space for the emulator
+      run: |
+        df -h / | tail -1
+        sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+          /usr/local/lib/android/sdk/ndk /usr/share/swift /usr/local/julia* 2>/dev/null || true
+        df -h / | tail -1
+
     - name: Enable KVM
       run: |
         echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
