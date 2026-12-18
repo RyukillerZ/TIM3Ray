@@ -31,6 +31,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import org.connectbot.sshlib.PingResult
 import org.connectbot.sshlib.SshClient
 import org.connectbot.sshlib.transport.Transport
 import java.net.DatagramPacket
@@ -51,7 +52,12 @@ import kotlin.concurrent.thread
  *
  * - TCP: each SOCKS CONNECT becomes an SSH direct-tcpip channel. Flow control is per channel, so a
  *   paused download never stalls the other connections.
- * - UDP: SOCKS UDP ASSOCIATE goes to badvpn-udpgw on the server, when [SshSettings.udpgwPort] is set.
+ * - DNS (UDP port 53): sent as DNS over TCP through the session, so names resolve with or without
+ *   udpgw. Only when the server's udpgw is confirmed does DNS go through it like other UDP.
+ * - Other UDP: SOCKS UDP ASSOCIATE goes to badvpn-udpgw on the server, when [SshSettings.udpgwPort]
+ *   is set; without it the datagrams are dropped and apps fall back to TCP.
+ * - A destination the server cannot reach in time fails on its own: the session is dropped only
+ *   when it also stops answering a ping (or, on servers without ping, a channel request).
  * - Battery: no polling. After a drop the session is rebuilt only when a new connection needs it,
  *   with a growing pause after failures. The udpgw keep-alive runs only while UDP is in use.
  *
@@ -68,6 +74,9 @@ class SshTunnel(
 
         /** The first login failed. Later drops are retried on demand and not reported here. */
         fun onFirstConnectFailed(error: SshTunnelException)
+
+        /** After the first login: the server refused a channel to its udpgw [port] (none running). */
+        fun onUdpgwMissing(port: Int) {}
     }
 
     val socksUser: String = randomToken()
@@ -97,7 +106,12 @@ class SshTunnel(
     private var retryAt = 0L
     private val activeChannels = AtomicInteger()
     private val udpgw = UdpgwMux()
+    private val dns = DnsOverTcp()
     private val associationIds = AtomicInteger()
+
+    /** Whether the server runs udpgw on [SshSettings.udpgwPort]: null until checked or unknown. */
+    @Volatile
+    private var udpgwPresent: Boolean? = null
 
     /** Binds the loopback SOCKS server (fast, local) and starts the first login in the background. */
     fun start(): Int {
@@ -123,6 +137,7 @@ class SshTunnel(
         }
         transport?.closeNow()
         udpgw.closeNow()
+        dns.closeNow()
         val last = client
         client = null
         try {
@@ -144,8 +159,18 @@ class SshTunnel(
 
     private suspend fun firstConnect() {
         try {
-            connectMutex.withLock { connectLocked() }
+            val c = connectMutex.withLock { connectLocked() }
             if (!stopped) listener.onConnected()
+            // Separate, so a problem with the check can never count as a failed login.
+            scope.launch {
+                try {
+                    checkUdpgw(c)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log("SSH: udpgw check failed: ${e.message}", e)
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -179,6 +204,7 @@ class SshTunnel(
         if (client !== c) return
         client = null
         udpgw.reset()
+        dns.reset()
         log("SSH: connection dropped (${cause?.message ?: "closed by the server"}); reconnects on next use", null)
         scope.launch { withTimeoutOrNull(2_000L) { c.disconnect() } }
     }
@@ -209,9 +235,54 @@ class SshTunnel(
         if (client !== c) return
         client = null
         udpgw.reset()
+        dns.reset()
         transport?.closeNow()
         log("SSH: session not answering; reconnecting", null)
         scope.launch { withTimeoutOrNull(2_000L) { c.disconnect() } }
+    }
+
+    /**
+     * Whether the session still answers. OpenSSH 9+ answers ping@openssh.com; other servers
+     * (dropbear) answer a channel request to a closed local port at once, with a refusal. A
+     * server waits for its own connect before answering a channel, so one slow destination
+     * says nothing about the session (measured: OpenSSH served other channels at once while
+     * one open hung for 20 s).
+     */
+    private suspend fun sessionAnswers(c: SshClient): Boolean {
+        when (withTimeoutOrNull(LIVENESS_TIMEOUT_MS) { c.ping() }) {
+            is PingResult.Success -> return true
+            PingResult.NotSupported -> Unit
+            else -> return false
+        }
+        var answered = false
+        val probe = withTimeoutOrNull(LIVENESS_TIMEOUT_MS) {
+            c.forwardStream(ByteReadChannel(ByteArray(0)), ByteChannel(), "127.0.0.1", LIVENESS_PORT).also { answered = true }
+        }
+        probe?.stop()
+        return answered
+    }
+
+    /** One channel to the server's udpgw port after login; warns when the server refuses it. */
+    private suspend fun checkUdpgw(c: SshClient) {
+        val port = settings.udpgwPort
+        if (port !in 1..65535 || stopped) return
+        var answered = false
+        val probe = withTimeoutOrNull(UDPGW_CHECK_TIMEOUT_MS) {
+            c.forwardStream(ByteReadChannel(ByteArray(0)), ByteChannel(), "127.0.0.1", port).also { answered = true }
+        }
+        when {
+            probe != null -> {
+                probe.stop()
+                udpgwPresent = true
+                log("SSH: udpgw found on server port $port", null)
+            }
+            answered -> {
+                udpgwPresent = false
+                log("SSH: no udpgw on server port $port; DNS goes over TCP, other UDP is dropped", null)
+                if (!stopped) listener.onUdpgwMissing(port)
+            }
+            else -> log("SSH: udpgw check on port $port got no answer", null)
+        }
     }
 
     private fun backoffMs(failures: Int): Long = minOf(30_000L, 2_000L shl (failures - 1).coerceIn(0, 4))
@@ -304,13 +375,19 @@ class SshTunnel(
                 c.forwardStream(input, fromServer, target.host, target.port).also { answered = true }
             }
             if (forwarder == null) {
-                if (!answered && !retried) {
-                    // No answer at all: the session is likely dead (e.g. after a network change).
+                if (answered) {
+                    output.writeFully(Socks5.reply(Socks5.REPLY_REFUSED))
+                    return
+                }
+                // No answer in time. Only a session that also stops answering is dead (e.g. after
+                // a network change); otherwise just this destination is slow or blocked.
+                if (!retried && !sessionAnswers(c)) {
                     invalidate(c)
                     retried = true
                     continue
                 }
-                output.writeFully(Socks5.reply(if (answered) Socks5.REPLY_REFUSED else Socks5.REPLY_HOST_UNREACHABLE))
+                log("SSH: no answer for ${target.host}:${target.port} in ${OPEN_TIMEOUT_MS / 1000} s; session is fine", null)
+                output.writeFully(Socks5.reply(Socks5.REPLY_HOST_UNREACHABLE))
                 return
             }
             activeChannels.incrementAndGet()
@@ -328,10 +405,7 @@ class SshTunnel(
     // ── UDP via udpgw ──────────────────────────────────────────────────────────
 
     private suspend fun handleUdpAssociate(input: ByteReadChannel, output: ByteWriteChannel) {
-        if (settings.udpgwPort !in 1..65535) {
-            output.writeFully(Socks5.reply(Socks5.REPLY_COMMAND_NOT_SUPPORTED))
-            return
-        }
+        // Always accepted: DNS works without udpgw (over TCP); other UDP needs udpgw.
         val loopback = InetAddress.getByName("127.0.0.1")
         val socket = withContext(dispatcher) { DatagramSocket(InetSocketAddress(loopback, 0)) }
         val association = UdpAssociation(associationIds.incrementAndGet(), socket)
@@ -361,6 +435,12 @@ class SshTunnel(
             }
             val request = Socks5.parseUdp(buf, packet.length) ?: continue
             val target = request.target
+            val dnsOverTcp = target.port == DNS_PORT && target.address != null && udpgwPresent != true
+            if (dnsOverTcp) {
+                dns.send(association, packet.socketAddress, target.address!!, buf.copyOfRange(request.dataOffset, packet.length))
+                continue
+            }
+            if (settings.udpgwPort !in 1..65535 || udpgwPresent == false) continue
             val address = target.address ?: target.domain?.let { domain ->
                 resolved[domain] ?: try {
                     withContext(dispatcher) { InetAddress.getByName(domain) }.also { resolved[domain] = it }
@@ -429,7 +509,16 @@ class SshTunnel(
             channel?.let { if (owner === c && it.isConnected) return it }
             closeLocked()
             val factory = c.openDirectTcpipTransport("127.0.0.1", settings.udpgwPort) ?: return null
-            val ch = withTimeoutOrNull(OPEN_TIMEOUT_MS) { factory.create() } ?: run {
+            val ch = try {
+                withTimeoutOrNull(OPEN_TIMEOUT_MS) { factory.create() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The server refused the channel: nothing listens on that port.
+                udpgwPresent = false
+                log("SSH: udpgw on server port ${settings.udpgwPort} refused: ${e.message}", null)
+                return null
+            } ?: run {
                 log("SSH: udpgw on server port ${settings.udpgwPort} did not open", null)
                 return null
             }
@@ -524,8 +613,148 @@ class SshTunnel(
         }
     }
 
+    /**
+     * DNS over TCP through the session: one channel per DNS server, shared by every app and
+     * association, with transaction ids rewritten so replies find their sender. The channel
+     * closes after [IDLE_DNS_MS] without queries (no wake-ups while idle).
+     */
+    private inner class DnsOverTcp {
+        private val mutex = Mutex()
+        private val conns = HashMap<String, Conn>()
+
+        private inner class Pending(
+            val association: UdpAssociation,
+            val replyTo: SocketAddress,
+            val originalId: Int,
+            val at: Long,
+        )
+
+        private inner class Conn(val key: String, val server: InetAddress, val ch: Transport, val owner: SshClient) {
+            val writeMutex = Mutex()
+            val pending = HashMap<Int, Pending>()
+            var nextId = 1
+
+            @Volatile
+            var lastUse = System.currentTimeMillis()
+        }
+
+        suspend fun send(association: UdpAssociation, from: SocketAddress, server: InetAddress, query: ByteArray) {
+            val originalId = DnsTcpCodec.id(query)
+            if (originalId < 0 || query.size > 0xFFFF) return
+            val c = ensureClient() ?: return
+            val key = server.hostAddress ?: return
+            val (conn, id) = mutex.withLock {
+                val conn = conns[key]?.takeIf { it.owner === c && it.ch.isConnected } ?: openLocked(c, key, server) ?: return
+                val now = System.currentTimeMillis()
+                conn.pending.entries.removeAll { now - it.value.at > PENDING_DNS_MS }
+                if (conn.pending.size >= MAX_PENDING_DNS) return
+                var id = conn.nextId
+                while (conn.pending.containsKey(id)) id = (id % 0xFFFF) + 1
+                conn.nextId = (id % 0xFFFF) + 1
+                conn.pending[id] = Pending(association, from, originalId, now)
+                conn.lastUse = now
+                conn to id
+            }
+            try {
+                conn.writeMutex.withLock { conn.ch.write(DnsTcpCodec.frame(DnsTcpCodec.withId(query, id))) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                drop(conn)
+            }
+        }
+
+        private suspend fun openLocked(c: SshClient, key: String, server: InetAddress): Conn? {
+            conns.remove(key)?.let { closeConn(it) }
+            val factory = c.openDirectTcpipTransport(key, DNS_PORT) ?: return null
+            val ch = try {
+                withTimeoutOrNull(OPEN_TIMEOUT_MS) { factory.create() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("SSH: DNS over TCP to $key refused: ${e.message}", null)
+                null
+            } ?: return null
+            val conn = Conn(key, server, ch, c)
+            conns[key] = conn
+            scope.launch { readReplies(conn) }
+            scope.launch { closeWhenIdle(conn) }
+            log("SSH: DNS over TCP channel to $key open", null)
+            return conn
+        }
+
+        private suspend fun readReplies(conn: Conn) {
+            try {
+                while (true) {
+                    val reply = conn.ch.read(DnsTcpCodec.length(conn.ch.read(2)))
+                    val id = DnsTcpCodec.id(reply)
+                    val pending = mutex.withLock { conn.pending.remove(id) } ?: continue
+                    conn.lastUse = System.currentTimeMillis()
+                    val packet = Socks5.udpPacket(conn.server, DNS_PORT, DnsTcpCodec.withId(reply, pending.originalId))
+                    try {
+                        withContext(dispatcher) {
+                            pending.association.socket.send(DatagramPacket(packet, packet.size, pending.replyTo))
+                        }
+                    } catch (_: Exception) {
+                        // That association has ended; the others continue.
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                drop(conn)
+            }
+        }
+
+        private suspend fun closeWhenIdle(conn: Conn) {
+            while (scope.isActive) {
+                delay(IDLE_DNS_MS)
+                val idle = mutex.withLock {
+                    if (conns[conn.key] !== conn) return
+                    conn.pending.isEmpty() && System.currentTimeMillis() - conn.lastUse >= IDLE_DNS_MS
+                }
+                if (idle) {
+                    drop(conn)
+                    return
+                }
+            }
+        }
+
+        private suspend fun drop(conn: Conn) {
+            mutex.withLock {
+                if (conns[conn.key] === conn) conns.remove(conn.key)
+            }
+            closeConn(conn)
+        }
+
+        private fun closeConn(conn: Conn) {
+            scope.launch { withTimeoutOrNull(2_000L) { conn.ch.close() } }
+        }
+
+        /** Session dropped: its channels died with it. */
+        fun reset() {
+            scope.launch {
+                val all = mutex.withLock { conns.values.toList().also { conns.clear() } }
+                all.forEach { closeConn(it) }
+            }
+        }
+
+        fun closeNow() {
+            conns.clear()
+        }
+    }
+
     companion object {
         const val OPEN_TIMEOUT_MS = 15_000L
+        const val LIVENESS_TIMEOUT_MS = 5_000L
+
+        /** A port nothing listens on at the server, for the channel-request liveness check. */
+        const val LIVENESS_PORT = 1
+        const val UDPGW_CHECK_TIMEOUT_MS = 10_000L
+        const val DNS_PORT = 53
+        const val IDLE_DNS_MS = 30_000L
+        const val PENDING_DNS_MS = 10_000L
+        const val MAX_PENDING_DNS = 512
         const val KEEPALIVE_UDPGW_MS = 10_000L
         const val IDLE_UDPGW_MS = 60_000L
 

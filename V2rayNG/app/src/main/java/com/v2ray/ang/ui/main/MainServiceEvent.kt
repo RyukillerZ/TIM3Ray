@@ -9,6 +9,9 @@ sealed class MainServiceEvent {
     data object StateStartSuccess : MainServiceEvent()
     data class StateStartFailure(val message: String? = null) : MainServiceEvent()
     data object StateStopSuccess : MainServiceEvent()
+
+    /** TIM3Ray auto-switch: the core moved to another config; the list re-reads the selection. */
+    data object ServerSwitched : MainServiceEvent()
     data class MeasureDelayResult(val result: ConnectionTestResult, val requestId: String) : MainServiceEvent()
     data class MeasureDelayCancelled(val requestId: String) : MainServiceEvent()
     data class MeasureConfigSuccess(val result: RealPingResult, val requestId: String) : MainServiceEvent()

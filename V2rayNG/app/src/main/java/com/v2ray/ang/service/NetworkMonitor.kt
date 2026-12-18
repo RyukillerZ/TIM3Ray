@@ -38,6 +38,7 @@ class NetworkMonitor(
         const val HANDOVER_DEBOUNCE_MS = 1000L
     }
 
+    @Volatile
     private var upstream: Network? = null
     private var handoverJob: Job? = null
     private var registered = false
@@ -48,6 +49,10 @@ class NetworkMonitor(
     /** TIM3Ray: set when onLost reports the upstream, cleared when a network is available again. */
     @Volatile
     private var lostSinceAvailable = false
+
+    /** TIM3Ray: the upstream network the tunnel runs over, null before the first one or after it is lost. */
+    val upstreamNetwork: Network?
+        get() = upstream.takeIf { hasUpstream }
 
     /** TIM3Ray: whether Android currently reports an upstream network for the tunnel. */
     @Volatile

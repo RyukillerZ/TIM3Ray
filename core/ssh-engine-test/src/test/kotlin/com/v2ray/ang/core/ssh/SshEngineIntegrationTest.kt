@@ -39,7 +39,13 @@ class SshEngineIntegrationTest {
         tunnels.clear()
     }
 
-    private class Result(val connected: CompletableFuture<Unit>, val failed: CompletableFuture<SshTunnelException>)
+    private class Result(
+        val connected: CompletableFuture<Unit>,
+        val failed: CompletableFuture<SshTunnelException>,
+        val udpgwMissing: CompletableFuture<Int> = CompletableFuture(),
+    )
+
+    private val results = HashMap<SshTunnel, Result>()
 
     private fun start(settings: SshSettings): Pair<SshTunnel, Result> {
         val r = Result(CompletableFuture(), CompletableFuture())
@@ -51,7 +57,12 @@ class SshEngineIntegrationTest {
             override fun onFirstConnectFailed(error: SshTunnelException) {
                 r.failed.complete(error)
             }
+
+            override fun onUdpgwMissing(port: Int) {
+                r.udpgwMissing.complete(port)
+            }
         })
+        results[t] = r
         tunnels += t
         t.start()
         return t to r
@@ -102,6 +113,69 @@ class SshEngineIntegrationTest {
         return s
     }
 
+    /** SOCKS CONNECT that returns the reply code instead of asserting success. */
+    private fun socksConnectReply(t: SshTunnel, host: String, port: Int): Int {
+        val (s, i) = socksHandshake(t)!!
+        s.use {
+            val h = host.toByteArray()
+            s.getOutputStream().write(byteArrayOf(5, 1, 0, 3, h.size.toByte()) + h + byteArrayOf((port shr 8).toByte(), port.toByte()))
+            val reply = ByteArray(10)
+            i.readFully(reply)
+            return reply[1].toInt()
+        }
+    }
+
+    /** UDP ASSOCIATE: the control connection (keep it open) and the relay port. */
+    private fun udpAssociate(t: SshTunnel): Pair<Socket, Int> {
+        val (control, i) = socksHandshake(t)!!
+        control.getOutputStream().write(byteArrayOf(5, 3, 0, 1, 0, 0, 0, 0, 0, 0))
+        val reply = ByteArray(10)
+        i.readFully(reply)
+        assertEquals(0, reply[1].toInt(), "UDP ASSOCIATE reply")
+        return control to (((reply[8].toInt() and 0xFF) shl 8) or (reply[9].toInt() and 0xFF))
+    }
+
+    /** A DNS query for [name] (type A) with id 0xbeef. */
+    private fun dnsQuery(name: String): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        out.write(byteArrayOf(0xbe.toByte(), 0xef.toByte(), 1, 0, 0, 1, 0, 0, 0, 0, 0, 0))
+        name.split('.').forEach { label ->
+            out.write(label.length)
+            out.write(label.toByteArray())
+        }
+        out.write(byteArrayOf(0, 0, 1, 0, 1))
+        return out.toByteArray()
+    }
+
+    /** Sends [query] through the relay to [server]:53 and returns the DNS answer (null on timeout). */
+    private fun dnsThroughRelay(relayPort: Int, server: String, query: ByteArray, timeoutMs: Int = 20_000): ByteArray? {
+        DatagramSocket().use { udp ->
+            udp.soTimeout = timeoutMs
+            val out = Socks5.udpPacket(InetAddress.getByName(server), 53, query)
+            udp.send(DatagramPacket(out, out.size, InetSocketAddress("127.0.0.1", relayPort)))
+            val buf = ByteArray(4096)
+            val p = DatagramPacket(buf, buf.size)
+            return try {
+                udp.receive(p)
+                val parsed = Socks5.parseUdp(buf, p.length)!!
+                assertEquals(53, parsed.target.port)
+                assertEquals(server, parsed.target.address?.hostAddress)
+                buf.copyOfRange(parsed.dataOffset, p.length)
+            } catch (_: java.net.SocketTimeoutException) {
+                null
+            }
+        }
+    }
+
+    private fun assertDnsAnswer(answer: ByteArray?) {
+        assertTrue(answer != null, "no DNS answer")
+        answer!!
+        assertEquals(0xbeef, DnsTcpCodec.id(answer), "the app's own transaction id comes back")
+        assertTrue((answer[2].toInt() and 0x80) != 0, "QR bit: a response")
+        val answers = ((answer[6].toInt() and 0xFF) shl 8) or (answer[7].toInt() and 0xFF)
+        assertTrue(answers > 0, "at least one answer record (rcode=${answer[3].toInt() and 0x0F})")
+    }
+
     private fun httpGet(t: SshTunnel, path: String): ByteArray = httpBody(sendGet(t, path))
 
     private fun sendGet(t: SshTunnel, path: String): Socket {
@@ -122,6 +196,11 @@ class SshEngineIntegrationTest {
     private fun assertSmall(t: SshTunnel) = assertEquals("tim3-ssh-ok\n", String(httpGet(t, "/small")))
 
     private fun direct(port: Int = 2299) = SshSettings("127.0.0.1", port, user, pass)
+
+    companion object {
+        /** systemd-resolved's stub on the Ubuntu runner; answers DNS over TCP too. */
+        const val DNS_SERVER = "127.0.0.53"
+    }
 
     // ── tests ──────────────────────────────────────────────────────────────────
 
@@ -265,15 +344,80 @@ class SshEngineIntegrationTest {
         control.close()
     }
 
+    /** 1.0.1 bug: with UDPGW blank, apps' DNS (UDP) failed, so YouTube/Shopee/anime apps never loaded. */
     @Test
-    fun udp_refusedWhenUdpgwOff() {
-        val t = startOk(direct())
-        val (control, i) = socksHandshake(t)!!
-        control.getOutputStream().write(byteArrayOf(5, 3, 0, 1, 0, 0, 0, 0, 0, 0))
-        val reply = ByteArray(10)
-        i.readFully(reply)
-        assertEquals(Socks5.REPLY_COMMAND_NOT_SUPPORTED, reply[1].toInt())
-        control.close()
+    fun udpgwOff_dnsStillResolvesOverTcp_otherUdpIsDropped() {
+        val t = startOk(direct().copy(udpgwPort = 0))
+        val (control, relayPort) = udpAssociate(t)
+        control.use {
+            for (n in 1..3) assertDnsAnswer(dnsThroughRelay(relayPort, DNS_SERVER, dnsQuery("example.org")))
+            DatagramSocket().use { udp ->
+                udp.soTimeout = 3_000
+                val out = Socks5.udpPacket(InetAddress.getByName("127.0.0.1"), 19999, "ping".toByteArray())
+                udp.send(DatagramPacket(out, out.size, InetSocketAddress("127.0.0.1", relayPort)))
+                val got = try {
+                    udp.receive(DatagramPacket(ByteArray(64), 64))
+                    true
+                } catch (_: java.net.SocketTimeoutException) {
+                    false
+                }
+                assertTrue(!got, "non-DNS UDP must not get through without udpgw")
+            }
+        }
+        assertSmall(t)
+    }
+
+    /** UDPGW port set (the 7300 default) but nothing runs there: the user is told, DNS still works. */
+    @Test
+    fun missingUdpgw_isReported_andDnsStillWorks() {
+        val t = startOk(direct().copy(udpgwPort = 7399))
+        assertEquals(7399, results[t]!!.udpgwMissing.get(20, TimeUnit.SECONDS))
+        val (control, relayPort) = udpAssociate(t)
+        control.use { assertDnsAnswer(dnsThroughRelay(relayPort, DNS_SERVER, dnsQuery("example.org"))) }
+    }
+
+    @Test
+    fun presentUdpgw_isNotReported_andCarriesDns() {
+        val t = startOk(direct().copy(udpgwPort = 7300))
+        Thread.sleep(3_000)
+        assertTrue(!results[t]!!.udpgwMissing.isDone, "udpgw 7300 runs on the test server")
+        val (control, relayPort) = udpAssociate(t)
+        control.use { assertDnsAnswer(dnsThroughRelay(relayPort, DNS_SERVER, dnsQuery("example.org"))) }
+    }
+
+    /**
+     * 1.0.1 bug: a destination the server could not reach in 15 s made the tunnel drop the whole
+     * session, cutting every app's connections. Now only that connection fails.
+     */
+    @Test
+    fun slowDestination_failsAlone_openSsh() = slowDestinationFailsAlone(2299)
+
+    /** dropbear has no ping@openssh.com: the liveness check falls back to a channel request. */
+    @Test
+    fun slowDestination_failsAlone_dropbear() = slowDestinationFailsAlone(2297)
+
+    private fun slowDestinationFailsAlone(sshPort: Int) {
+        val t = startOk(direct(sshPort))
+        val big = sendGet(t, "/big")
+        val bigIn = big.getInputStream()
+        val head = ByteArray(1 shl 20)
+        var got = 0
+        while (got < head.size) {
+            val n = bigIn.read(head, got, head.size - got)
+            assertTrue(n > 0, "big download started")
+            got += n
+        }
+        val hang = CompletableFuture.supplyAsync { socksConnectReply(t, "127.0.0.1", 18092) }
+        Thread.sleep(3_000)
+        assertSmall(t) // other connections keep working while one hangs
+        val code = hang.get(40, TimeUnit.SECONDS)
+        assertEquals(Socks5.REPLY_HOST_UNREACHABLE, code)
+        // The session survived: the download that was already running finishes intact.
+        val rest = bigIn.readBytes()
+        big.close()
+        val total = got + rest.size
+        assertTrue(total > 20 * 1024 * 1024, "big download completed after the hang, got $total bytes")
+        assertSmall(t)
     }
 
     @Test

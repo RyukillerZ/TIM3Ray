@@ -70,6 +70,16 @@ object AppConfig {
     const val DEFAULT_TIM3_AUTO_RECONNECT = true
     const val PREF_TIM3_HIDE_NOTIFICATION = "pref_tim3_hide_notification"
     const val DEFAULT_TIM3_HIDE_NOTIFICATION = false
+
+    // TIM3Ray: auto-switch to the next chosen config when one carries no traffic
+    const val PREF_TIM3_AUTO_SWITCH = "pref_tim3_auto_switch"
+    const val PREF_TIM3_AUTO_SWITCH_TIMEOUT = "pref_tim3_auto_switch_timeout"
+
+    /** JSON array of config fingerprints (AutoSwitchPolicy.fingerprint), in the user's order. */
+    const val PREF_TIM3_AUTO_SWITCH_LIST = "pref_tim3_auto_switch_list"
+
+    /** Prefix of one key per network: the fingerprint of the last config that worked there. */
+    const val PREF_TIM3_AUTO_SWITCH_LAST_PREFIX = "pref_tim3_auto_switch_last:"
     const val PREF_IPV6_ENABLED = "pref_ipv6_enabled"
     const val PREF_PREFER_IPV6 = "pref_prefer_ipv6"
     const val PREF_PROXY_SHARING = "pref_proxy_sharing_enabled"
@@ -217,6 +227,9 @@ object AppConfig {
 
     /** TIM3Ray: the UI changed auto-reconnect or notification settings; the daemon re-reads them. */
     const val MSG_TIM3_SETTINGS_CHANGED = 91
+
+    /** TIM3Ray auto-switch: the core moved to another config (content: its GUID). */
+    const val MSG_TIM3_SERVER_SWITCHED = 92
 
     /** Notification channel IDs and names. */
     // Use a new ID because Android does not let an app raise an existing channel's importance.

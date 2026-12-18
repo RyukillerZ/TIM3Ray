@@ -7,20 +7,26 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.system.OsConstants
+import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.R
 import com.v2ray.ang.contracts.IDialerService
 import com.v2ray.ang.contracts.ServiceControl
 import com.v2ray.ang.dto.ConnectionTestResult
 import com.v2ray.ang.dto.OutboundTrafficStat
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.BrowserDialerMode
+import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.delay
 import com.v2ray.ang.extension.isNotNullEmpty
 import com.v2ray.ang.handler.HotspotShareServer
@@ -39,11 +45,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import libv2ray.CoreCallbackHandler
 import libv2ray.CoreController
 import libv2ray.ProcessFinder
@@ -80,6 +88,24 @@ object CoreServiceManager {
 
     @Volatile
     private var watchdogFailures = 0
+
+    /** TIM3Ray auto-switch: one round of trying configs at a time, in [watchdogScope]. */
+    private var switchJob: Job? = null
+
+    /** TIM3Ray auto-switch: decided once per session at start, see [AutoSwitchPolicy.isActive]. */
+    @Volatile
+    private var autoSwitchActive = false
+
+    /** TIM3Ray: START_SUCCESS was sent in this session (auto-switch sends it when a later config works). */
+    @Volatile
+    private var startReported = false
+
+    /** TIM3Ray auto-switch: fingerprint -> time until which a failed config is tried last. Switch job only. */
+    private val switchCooldown = HashMap<String, Long>()
+
+    /** TIM3Ray auto-switch: the "all configs failed" notice is shown once per session. */
+    @Volatile
+    private var allFailedNoticeShown = false
 
     @Volatile
     private var screenOn = true
@@ -150,11 +176,15 @@ object CoreServiceManager {
         ContextCompat.registerReceiver(service, mMsgReceive, mFilter, Utils.receiverFlags())
 
         currentVpnInterface = vpnInterface
+        startReported = false
+        allFailedNoticeShown = false
+        autoSwitchActive = decideAutoSwitch()
         launchCore(service, vpnInterface)
         // Before the monitor registers, so an early handover is not refused by reloadCore().
         serviceActive = true
         startNetworkMonitor(service)
         startWatchdog(service)
+        if (autoSwitchActive) beginAutoSwitch(service, initial = true)
     }
 
     @Throws(Exception::class)
@@ -213,6 +243,7 @@ object CoreServiceManager {
         }
 
         if (SshStartReport.successWhenCoreStarts(isReload, isSsh)) {
+            startReported = true
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_SUCCESS, "")
         }
         NotificationManager.startSpeedNotification()
@@ -229,6 +260,7 @@ object CoreServiceManager {
     private fun sshEvents(service: Service, isReload: Boolean) = object : SshTunnelManager.Events {
         override fun onReady() {
             if (SshStartReport.successWhenLoggedIn(isReload)) {
+                startReported = true
                 MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_SUCCESS, "")
             }
         }
@@ -236,6 +268,14 @@ object CoreServiceManager {
         override fun onFailed(message: String) {
             if (isReload) return
             val mode = SshStartReport.runMode(currentVpnInterface != null, SettingsManager.isRootMode())
+            if (autoSwitchActive) {
+                // The auto-switch round awaits this login and moves on to the next config.
+                LogUtil.w(
+                    AppConfig.TAG,
+                    "StartCore-Manager: SSH login failed, auto-switch continues (mode=$mode, phase=start, guid=${MmkvManager.getSelectServer()}): $message"
+                )
+                return
+            }
             LogUtil.e(
                 AppConfig.TAG,
                 "StartCore-Manager: SSH login failed (mode=$mode, phase=start, guid=${MmkvManager.getSelectServer()}): $message"
@@ -245,6 +285,21 @@ object CoreServiceManager {
                 MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)
                 serviceControl?.get()?.stopService()
             }
+        }
+
+        override fun onNotice(message: String) {
+            LogUtil.w(
+                AppConfig.TAG,
+                "StartCore-Manager: SSH notice (phase=${if (isReload) "reload" else "start"}, guid=${MmkvManager.getSelectServer()}): $message"
+            )
+            showNotice(service, message)
+        }
+    }
+
+    /** A long toast from the core process, posted to the main thread. */
+    private fun showNotice(service: Service, message: String) {
+        mainHandler.post {
+            if (serviceActive) Toast.makeText(service, message, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -267,6 +322,7 @@ object CoreServiceManager {
         // First, so a probe or reload already in flight sees the session is over and undoes itself.
         serviceActive = false
         cancelWatchdog()
+        cancelAutoSwitch()
         HotspotShareServer.stop()
         SshTunnelManager.stop()
         connectionTestScope.coroutineContext.cancelChildren()
@@ -323,6 +379,7 @@ object CoreServiceManager {
                 // Only the monitor this manager still owns may act; a late callback from a stopped
                 // session must not reload anything.
                 if (networkMonitor === monitor && isRunning()) {
+                    if (autoSwitchActive) preselectForNetwork(service)
                     reloadCore()
                     scheduleProbe(ReconnectPolicy.VERIFY_DELAY_MS)
                 }
@@ -437,7 +494,7 @@ object CoreServiceManager {
      */
     private suspend fun runProbe() {
         if (!serviceActive) return
-        if (reloading.get()) {
+        if (reloading.get() || isSwitching()) {
             scheduleProbe(ReconnectPolicy.VERIFY_DELAY_MS)
             return
         }
@@ -453,7 +510,10 @@ object CoreServiceManager {
             failuresBefore = watchdogFailures,
         )
         watchdogFailures = outcome.failures
-        if (outcome.reload) {
+        if (outcome.reload && autoSwitchActive && AutoSwitchPolicy.shouldSwitch(outcome.failures)) {
+            // The same config already failed after a reload: try the next ones.
+            getService()?.let { beginAutoSwitch(it, initial = false) }
+        } else if (outcome.reload) {
             LogUtil.w(
                 AppConfig.TAG,
                 "StartCore-Manager: Watchdog: no traffic through the tunnel (failures=${outcome.failures}, " +
@@ -464,6 +524,216 @@ object CoreServiceManager {
         }
         ReconnectPolicy.nextProbeDelayMs(watchdogFailures, screenOn)?.let { scheduleProbe(it) }
     }
+
+    // ── TIM3Ray auto-switch ────────────────────────────────────────────────────
+
+    /** Whether this session switches configs: read from settings and the selected config only. */
+    private fun decideAutoSwitch(): Boolean {
+        if (!SettingsManager.isAutoSwitchEnabled()) return false
+        val selected = MmkvManager.getSelectServer()?.let { MmkvManager.decodeServerConfig(it) } ?: return false
+        return AutoSwitchPolicy.isActive(
+            enabled = true,
+            selectedType = selected.configType,
+            selectedFingerprint = AutoSwitchPolicy.fingerprint(selected),
+            order = SettingsManager.getAutoSwitchOrder(),
+        )
+    }
+
+    private fun isSwitching(): Boolean = synchronized(watchdogLock) { switchJob?.isActive == true }
+
+    /** Starts one round of trying configs unless one is running. [initial]: the connect the user just made. */
+    private fun beginAutoSwitch(service: Service, initial: Boolean) {
+        synchronized(watchdogLock) {
+            if (!serviceActive || switchJob?.isActive == true) return
+            switchJob = watchdogScope.launch { runSwitchRound(service, initial) }
+        }
+    }
+
+    private fun cancelAutoSwitch() {
+        synchronized(watchdogLock) {
+            switchJob?.cancel()
+            switchJob = null
+        }
+        autoSwitchActive = false
+    }
+
+    /**
+     * Checks the running config and, while it carries no traffic, moves through the user's list:
+     * select the next config, reload the core (the watchdog's path, so every run mode and the
+     * hotspot proxy carry on), check again. Ends at the first config that works or once every
+     * config was tried.
+     */
+    private suspend fun runSwitchRound(service: Service, initial: Boolean) {
+        val tried = HashSet<String>()
+        val roundStartGuid = MmkvManager.getSelectServer()
+        if (initial) {
+            switchCooldown.clear()
+            if (preselectForNetwork(service) != null) reloadCore(allowStopped = true)
+        }
+        while (serviceActive) {
+            val guid = MmkvManager.getSelectServer() ?: return
+            val selected = MmkvManager.decodeServerConfig(guid)
+            val fingerprint = selected?.let { AutoSwitchPolicy.fingerprint(it) }
+            val works = verifyRunningConfig(selected)
+            currentCoroutineContext().ensureActive()
+            if (!serviceActive) return
+            if (works) {
+                onSwitchConfigWorks(service, fingerprint, switchedTo = selected?.remarks?.takeIf { guid != roundStartGuid })
+                return
+            }
+            val now = System.currentTimeMillis()
+            fingerprint?.let {
+                tried += it
+                switchCooldown[it] = now + AutoSwitchPolicy.COOLDOWN_MS
+            }
+            if (networkMonitor?.hasUpstream == false) {
+                // No network: a failure says nothing about the configs. The watchdog resumes later.
+                LogUtil.i(AppConfig.TAG, "StartCore-Manager: Auto-switch paused, no upstream network (guid=$guid)")
+                return
+            }
+            val next = AutoSwitchPolicy.next(resolvedSwitchOrder(), fingerprint, tried, switchCooldown, now) ?: break
+            LogUtil.w(
+                AppConfig.TAG,
+                "StartCore-Manager: Auto-switch: config carried no traffic, trying the next one (from=$guid, to=${next.guid})"
+            )
+            MmkvManager.setSelectServer(next.guid)
+            MessageHelper.sendMsg2UI(service, AppConfig.MSG_TIM3_SERVER_SWITCHED, next.guid)
+            reloadCore(allowStopped = true)
+            currentCoroutineContext().ensureActive()
+        }
+        if (serviceActive) onSwitchRoundFailed(service, initial)
+    }
+
+    /** The running config carries a request in time; an SSH config first has to log in. */
+    private suspend fun verifyRunningConfig(selected: ProfileItem?): Boolean {
+        if (selected?.configType == EConfigType.SSH) {
+            if (SshTunnelManager.awaitLogin(AutoSwitchPolicy.SSH_LOGIN_CAP_MS) != true) return false
+        }
+        return probeWithin(AutoSwitchPolicy.timeoutMs(SettingsManager.getAutoSwitchTimeoutS()))
+    }
+
+    /**
+     * One test request through the core within [budgetMs]. The native test has its own fixed
+     * 12 s timeout and ignores cancellation, so a late result is simply dropped here.
+     */
+    private suspend fun probeWithin(budgetMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + budgetMs
+        for (second in booleanArrayOf(false, true)) {
+            val left = deadline - System.currentTimeMillis()
+            if (left <= 0) return false
+            val url = SettingsManager.getDelayTestUrl(second)
+            val attempt = watchdogScope.async {
+                try {
+                    coreController.measureDelay(url)
+                } catch (e: Exception) {
+                    -1L
+                }
+            }
+            val delayMs = withTimeoutOrNull(left) { attempt.await() } ?: return false
+            if (delayMs >= 0) return true
+        }
+        return false
+    }
+
+    /** [switchedTo]: name of the config the round moved to, null when the starting config works. */
+    private fun onSwitchConfigWorks(service: Service, fingerprint: String?, switchedTo: String?) {
+        fingerprint?.let {
+            switchCooldown.remove(it)
+            SettingsManager.setAutoSwitchLastSuccess(currentNetworkKey(service), it)
+        }
+        watchdogFailures = 0
+        if (!startReported) {
+            startReported = true
+            MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_SUCCESS, "")
+        }
+        LogUtil.i(AppConfig.TAG, "StartCore-Manager: Auto-switch: running config works (guid=${MmkvManager.getSelectServer()})")
+        if (switchedTo != null) showNotice(service, service.getString(R.string.tim3_auto_switch_now_using, switchedTo))
+        ReconnectPolicy.nextProbeDelayMs(0, screenOn)?.let { scheduleProbe(it) }
+    }
+
+    /**
+     * Every config failed once. At the connect the user just made, stop with the start-error
+     * dialog so they know at once. Later in a session, keep it up: the watchdog retries with its
+     * back-off, and stops retrying with the screen off after its limit.
+     */
+    private fun onSwitchRoundFailed(service: Service, initial: Boolean) {
+        val mode = SshStartReport.runMode(currentVpnInterface != null, SettingsManager.isRootMode())
+        LogUtil.e(
+            AppConfig.TAG,
+            "StartCore-Manager: Auto-switch: no config carried traffic (mode=$mode, phase=${if (initial) "start" else "watchdog"}, guid=${MmkvManager.getSelectServer()})"
+        )
+        if (initial) {
+            val message = service.getString(R.string.tim3_auto_switch_all_failed)
+            mainHandler.post {
+                if (!serviceActive) return@post
+                MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)
+                serviceControl?.get()?.stopService()
+            }
+            return
+        }
+        if (!allFailedNoticeShown) {
+            allFailedNoticeShown = true
+            showNotice(service, service.getString(R.string.tim3_auto_switch_all_failed_retry))
+        }
+        watchdogFailures = maxOf(watchdogFailures, AutoSwitchPolicy.SWITCH_AFTER_FAILURES)
+        ReconnectPolicy.nextProbeDelayMs(watchdogFailures, screenOn)?.let { scheduleProbe(it) }
+    }
+
+    /** The user's list resolved to the configs saved now (GUIDs change when a subscription updates). */
+    private fun resolvedSwitchOrder(): List<AutoSwitchPolicy.Entry> {
+        val profiles = MmkvManager.decodeAllServerList().mapNotNull { guid ->
+            MmkvManager.decodeServerConfig(guid)?.let { guid to it }
+        }
+        return AutoSwitchPolicy.resolve(SettingsManager.getAutoSwitchOrder(), profiles).entries
+    }
+
+    /**
+     * Selects the config that last worked on the current network, when the running config is in
+     * the list and another one worked there before. Returns its GUID when the selection changed.
+     */
+    private fun preselectForNetwork(service: Service): String? {
+        val guid = MmkvManager.getSelectServer() ?: return null
+        val selectedFp = MmkvManager.decodeServerConfig(guid)?.let { AutoSwitchPolicy.fingerprint(it) }
+        val last = SettingsManager.getAutoSwitchLastSuccess(currentNetworkKey(service))
+        val target = AutoSwitchPolicy.startGuid(selectedFp, resolvedSwitchOrder(), last) ?: return null
+        if (target == guid) return null
+        LogUtil.i(AppConfig.TAG, "StartCore-Manager: Auto-switch: using the config that last worked on this network (guid=$target)")
+        MmkvManager.setSelectServer(target)
+        MessageHelper.sendMsg2UI(service, AppConfig.MSG_TIM3_SERVER_SWITCHED, target)
+        return target
+    }
+
+    /** Network kind plus, for mobile data, the data SIM's operator; see [AutoSwitchPolicy.networkKey]. */
+    private fun currentNetworkKey(service: Service): String {
+        val connectivity = service.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val caps = networkMonitor?.upstreamNetwork?.let { connectivity?.getNetworkCapabilities(it) }
+        val transport = when {
+            caps == null -> "unknown"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cell"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+            else -> "other"
+        }
+        val operator = if (transport == "cell") {
+            try {
+                val telephony = service.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+                val dataSub = SubscriptionManager.getDefaultDataSubscriptionId()
+                val forData = if (dataSub != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                    telephony?.createForSubscriptionId(dataSub)
+                } else {
+                    telephony
+                }
+                forData?.networkOperatorName
+            } catch (e: Exception) {
+                LogUtil.w(AppConfig.TAG, "StartCore-Manager: Auto-switch: operator name unavailable", e)
+                null
+            }
+        } else {
+            null
+        }
+        return AutoSwitchPolicy.networkKey(transport, operator)
+    }
+
 
     /** A request through the tunnel, with the same primary and fallback test URLs as the UI test. */
     private fun probeTunnel(): Boolean {
@@ -494,6 +764,8 @@ object CoreServiceManager {
     /** TIM3Ray: re-reads the auto-reconnect and notification options after the UI changed them. */
     private fun applyTim3Settings() {
         if (!serviceActive) return
+        // Auto-switch on/off or its list changed: takes effect for this session too.
+        autoSwitchActive = decideAutoSwitch()
         NotificationManager.showNotification(currentConfig)
         NotificationManager.startSpeedNotification()
         if (SettingsManager.isAutoReconnectEnabled()) {

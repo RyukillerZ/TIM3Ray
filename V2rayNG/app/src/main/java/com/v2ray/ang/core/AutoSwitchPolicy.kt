@@ -1,0 +1,166 @@
+package com.v2ray.ang.core
+
+import com.v2ray.ang.dto.entities.ProfileItem
+import com.v2ray.ang.enums.EConfigType
+import java.security.MessageDigest
+
+/**
+ * TIM3Ray auto-switch decisions: which saved configs take part, in what order, and which one to
+ * try next when the current one carries no traffic. Free of Android and native types so every
+ * decision has a JVM test; CoreServiceManager runs the probes and the reloads.
+ *
+ * The user's list is stored as config fingerprints, not GUIDs: a subscription update gives every
+ * config a new GUID, while a fingerprint (type, server, port and transport, without the name or
+ * credentials) survives it, so the list still finds the configs after an update or a renewal.
+ */
+object AutoSwitchPolicy {
+
+    /** Probe budgets the user can choose, in seconds. */
+    val TIMEOUT_CHOICES_S = intArrayOf(5, 8, 10)
+    const val DEFAULT_TIMEOUT_S = 8
+
+    /** An SSH config first has to log in (payload, TLS, [delay_split]); this caps that wait. */
+    const val SSH_LOGIN_CAP_MS = 20_000L
+
+    /** A config that just failed is tried last for this long, so two flaky configs do not flap. */
+    const val COOLDOWN_MS = 10 * 60_000L
+
+    /**
+     * Watchdog failures before switching config. The watchdog reloads the same config at 2
+     * ([ReconnectPolicy.FAILURES_BEFORE_RELOAD]); a failure after that reload moves on.
+     */
+    const val SWITCH_AFTER_FAILURES = ReconnectPolicy.FAILURES_BEFORE_RELOAD + 1
+
+    /** Configs that can take part. SOCKS and HTTP are left out: on a TIM3Ray phone they are the
+     *  other phone's hotspot proxy, which only works while joined to that hotspot. Composite and
+     *  raw-JSON types have no single server to fingerprint. */
+    private val ELIGIBLE = setOf(
+        EConfigType.VMESS,
+        EConfigType.SHADOWSOCKS,
+        EConfigType.VLESS,
+        EConfigType.TROJAN,
+        EConfigType.WIREGUARD,
+        EConfigType.HYSTERIA2,
+        EConfigType.HYSTERIA,
+        EConfigType.MASQUE,
+        EConfigType.SSH,
+    )
+
+    fun isEligible(type: EConfigType): Boolean = type in ELIGIBLE
+
+    /** A config in the user's order, resolved to the GUID it has now. */
+    data class Entry(val guid: String, val fingerprint: String)
+
+    data class Resolved(
+        val entries: List<Entry>,
+        /** Fingerprints in the user's list that match no saved config any more. */
+        val missing: Int,
+    )
+
+    /**
+     * Stable identity of a config: type, server, port and transport settings. Leaves out the
+     * name (sellers rename configs) and credentials (renewals change them). Null for a type that
+     * cannot take part or a config without a server.
+     */
+    fun fingerprint(p: ProfileItem): String? {
+        if (!isEligible(p.configType)) return null
+        val server = p.server?.trim()?.lowercase().orEmpty()
+        if (server.isEmpty()) return null
+        val parts = listOf(
+            p.configType.value.toString(),
+            server,
+            p.serverPort?.trim().orEmpty(),
+            p.network.orEmpty(),
+            p.headerType.orEmpty(),
+            p.host?.trim()?.lowercase().orEmpty(),
+            p.path.orEmpty(),
+            p.serviceName.orEmpty(),
+            p.security.orEmpty(),
+            p.sni?.trim()?.lowercase().orEmpty(),
+            p.sshProxy?.trim()?.lowercase().orEmpty(),
+            p.sshTls.orEmpty(),
+            p.sshSni?.trim()?.lowercase().orEmpty(),
+            p.sshPayload.orEmpty(),
+        )
+        val digest = MessageDigest.getInstance("SHA-256").digest(parts.joinToString("\u0000").toByteArray())
+        return digest.take(12).joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * The user's [order] (fingerprints) matched against the saved configs in [profiles] (GUID and
+     * profile, in list order). The same fingerprint twice takes two different configs.
+     */
+    fun resolve(order: List<String>, profiles: List<Pair<String, ProfileItem>>): Resolved {
+        val byFingerprint = LinkedHashMap<String, MutableList<String>>()
+        profiles.forEach { (guid, profile) ->
+            fingerprint(profile)?.let { byFingerprint.getOrPut(it) { ArrayList() }.add(guid) }
+        }
+        val used = HashSet<String>()
+        val entries = ArrayList<Entry>()
+        var missing = 0
+        order.forEach { fp ->
+            val guid = byFingerprint[fp]?.firstOrNull { it !in used }
+            if (guid == null) {
+                missing++
+            } else {
+                used += guid
+                entries += Entry(guid, fp)
+            }
+        }
+        return Resolved(entries, missing)
+    }
+
+    /**
+     * Whether auto-switch runs for a session that starts on a config of [selectedType] with
+     * [selectedFingerprint]: switched on, the config can take part (a hotspot SOCKS/HTTP config
+     * chosen by hand turns it off), and the list offers at least one other config.
+     */
+    fun isActive(enabled: Boolean, selectedType: EConfigType?, selectedFingerprint: String?, order: List<String>): Boolean =
+        enabled && selectedType != null && isEligible(selectedType) &&
+            order.any { it != selectedFingerprint }
+
+    /**
+     * The config to start with: the last one that worked on this network when the selected
+     * config is part of the list, otherwise the selected one (a config picked from outside the
+     * list is the user's explicit choice). Returns the GUID to select, or null to keep it.
+     */
+    fun startGuid(selectedFingerprint: String?, order: List<Entry>, lastSuccessFingerprint: String?): String? {
+        if (selectedFingerprint == null || order.none { it.fingerprint == selectedFingerprint }) return null
+        if (lastSuccessFingerprint == null || lastSuccessFingerprint == selectedFingerprint) return null
+        return order.firstOrNull { it.fingerprint == lastSuccessFingerprint }?.guid
+    }
+
+    /**
+     * The next config to try after [currentFingerprint], in the user's order with wrap-around,
+     * skipping the current one and those already [tried] this round. A config still in its
+     * [cooldownUntil] time is tried only when nothing else is left. Null when the round is over.
+     */
+    fun next(
+        order: List<Entry>,
+        currentFingerprint: String?,
+        tried: Set<String>,
+        cooldownUntil: Map<String, Long>,
+        nowMs: Long,
+    ): Entry? {
+        if (order.isEmpty()) return null
+        val start = order.indexOfFirst { it.fingerprint == currentFingerprint }
+        val rotated = (1..order.size).map { order[(start + it).mod(order.size)] }
+        val candidates = rotated.filter { it.fingerprint != currentFingerprint && it.fingerprint !in tried }
+        return candidates.firstOrNull { (cooldownUntil[it.fingerprint] ?: 0L) <= nowMs } ?: candidates.firstOrNull()
+    }
+
+    /** Whether a watchdog failure count means: switch to the next config. */
+    fun shouldSwitch(watchdogFailures: Int): Boolean = watchdogFailures >= SWITCH_AFTER_FAILURES
+
+    /** The chosen probe budget in ms, falling back to the default for an unknown value. */
+    fun timeoutMs(seconds: Int?): Long =
+        (seconds?.takeIf { it in TIMEOUT_CHOICES_S } ?: DEFAULT_TIMEOUT_S) * 1_000L
+
+    /**
+     * Key for "the last config that worked here": the kind of network and, for mobile data, the
+     * operator, since a payload config usually works on one operator only. Wi-Fi networks are not
+     * told apart (their names need the location permission).
+     */
+    fun networkKey(transport: String, operator: String?): String =
+        if (transport == "cell") "cell:" + operator.orEmpty().trim().lowercase() else transport
+}

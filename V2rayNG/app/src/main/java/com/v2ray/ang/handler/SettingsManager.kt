@@ -11,6 +11,7 @@ import com.v2ray.ang.AppConfig.GEOIP_PRIVATE
 import com.v2ray.ang.AppConfig.GEOSITE_PRIVATE
 import com.v2ray.ang.AppConfig.TAG_DIRECT
 import com.v2ray.ang.AppConfig.VPN
+import com.v2ray.ang.core.AutoSwitchPolicy
 import com.v2ray.ang.dto.V2rayConfig
 import com.v2ray.ang.dto.entities.ProfileEntry
 import com.v2ray.ang.dto.entities.RulesetItem
@@ -311,6 +312,40 @@ object SettingsManager {
 
     fun setAutoReconnectEnabled(enabled: Boolean) {
         MmkvManager.encodeSettings(AppConfig.PREF_TIM3_AUTO_RECONNECT, enabled)
+    }
+
+    /** TIM3Ray: whether auto-switch moves to the next chosen config when one carries no traffic. */
+    fun isAutoSwitchEnabled(): Boolean = MmkvManager.decodeSettingsBool(AppConfig.PREF_TIM3_AUTO_SWITCH, false)
+
+    fun setAutoSwitchEnabled(enabled: Boolean) {
+        MmkvManager.encodeSettings(AppConfig.PREF_TIM3_AUTO_SWITCH, enabled)
+    }
+
+    /** TIM3Ray: seconds a config gets to carry a test request before auto-switch moves on. */
+    fun getAutoSwitchTimeoutS(): Int =
+        MmkvManager.decodeSettingsInt(AppConfig.PREF_TIM3_AUTO_SWITCH_TIMEOUT, AutoSwitchPolicy.DEFAULT_TIMEOUT_S)
+
+    fun setAutoSwitchTimeoutS(seconds: Int) {
+        MmkvManager.encodeSettings(AppConfig.PREF_TIM3_AUTO_SWITCH_TIMEOUT, seconds)
+    }
+
+    /** TIM3Ray: the auto-switch list as config fingerprints, in the user's order. */
+    fun getAutoSwitchOrder(): List<String> {
+        val json = MmkvManager.decodeSettingsString(AppConfig.PREF_TIM3_AUTO_SWITCH_LIST).orEmpty()
+        if (json.isBlank()) return emptyList()
+        return JsonUtil.fromJsonSafe(json, Array<String>::class.java)?.filter { it.isNotBlank() }.orEmpty()
+    }
+
+    fun setAutoSwitchOrder(fingerprints: List<String>) {
+        MmkvManager.encodeSettings(AppConfig.PREF_TIM3_AUTO_SWITCH_LIST, JsonUtil.toJson(fingerprints))
+    }
+
+    /** TIM3Ray: fingerprint of the last config that carried traffic on [networkKey], if any. */
+    fun getAutoSwitchLastSuccess(networkKey: String): String? =
+        MmkvManager.decodeSettingsString(AppConfig.PREF_TIM3_AUTO_SWITCH_LAST_PREFIX + networkKey)?.ifBlank { null }
+
+    fun setAutoSwitchLastSuccess(networkKey: String, fingerprint: String) {
+        MmkvManager.encodeSettings(AppConfig.PREF_TIM3_AUTO_SWITCH_LAST_PREFIX + networkKey, fingerprint)
     }
 
     /** TIM3Ray: whether the VPN notification is posted on the channel the user switched off. */

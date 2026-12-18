@@ -31,7 +31,8 @@ object SshFmt {
             sshProxy = if (settings.hasProxy) "${settings.proxyHost}:${settings.proxyPort}" else null
             sshTls = settings.tls.takeIf { it != SshTlsMode.OFF }?.value
             sshSni = settings.sni.ifBlank { null }
-            sshUdpgw = settings.udpgwPort.takeIf { it > 0 }
+            // null = the default port (7300); 0 = UDP off.
+            sshUdpgw = settings.udpgwPort.takeIf { it != SshSettings.DEFAULT_UDPGW_PORT }
         }
 
     /** The tunnel settings of an SSH profile; null when it is not one or is incomplete. */
@@ -54,7 +55,8 @@ object SshFmt {
             payload = config.sshPayload.orEmpty(),
             tls = SshTlsMode.from(config.sshTls),
             sni = config.sshSni.orEmpty(),
-            udpgwPort = config.sshUdpgw?.takeIf { it in 1..65535 } ?: 0,
+            // 1.0.1 stored null for a blank field (UDP off); since 1.0.2 null means port 7300.
+            udpgwPort = SshSettings.resolveUdpgw(config.sshUdpgw),
         )
     }
 }

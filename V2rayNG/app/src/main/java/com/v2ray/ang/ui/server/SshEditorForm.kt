@@ -1,6 +1,7 @@
 package com.v2ray.ang.ui.server
 
 import com.v2ray.ang.core.ssh.SshLink
+import com.v2ray.ang.core.ssh.SshSettings
 import com.v2ray.ang.core.ssh.SshTlsMode
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
@@ -31,7 +32,7 @@ data class SshEditorForm(
         if (username.isBlank()) e += Field.USERNAME
         if (password.isEmpty()) e += Field.PASSWORD
         if (proxy.isNotBlank() && proxyParts(proxy) == null) e += Field.PROXY
-        if (udpgw.isNotBlank() && !isPort(udpgw)) e += Field.UDPGW
+        if (udpgw.isNotBlank() && !isPortOrOff(udpgw)) e += Field.UDPGW
         return e
     }
 
@@ -47,7 +48,8 @@ data class SshEditorForm(
         sshProxy = proxyParts(proxy)?.let { (h, p) -> "$h:$p" },
         sshTls = SshTlsMode.from(tls).takeIf { it != SshTlsMode.OFF }?.value,
         sshSni = sni.trim().ifEmpty { null },
-        sshUdpgw = udpgw.trim().toIntOrNull()?.takeIf { it in 1..65535 },
+        // Blank = the default port (7300), stored as null; 0 = UDP off.
+        sshUdpgw = udpgw.trim().toIntOrNull()?.takeIf { it in 0..65535 && it != SshSettings.DEFAULT_UDPGW_PORT },
     )
 
     /**
@@ -67,7 +69,7 @@ data class SshEditorForm(
                 proxy = if (s.hasProxy) "${s.proxyHost}:${s.proxyPort}" else "",
                 tls = s.tls.value,
                 sni = s.sni,
-                udpgw = if (s.udpgwPort > 0) s.udpgwPort.toString() else "",
+                udpgw = if (s.udpgwPort == SshSettings.DEFAULT_UDPGW_PORT) "" else s.udpgwPort.toString(),
             )
         }
         val parts = SshLink.parseAccountText(text) ?: return null
@@ -95,6 +97,8 @@ data class SshEditorForm(
         )
 
         private fun isPort(s: String): Boolean = s.trim().toIntOrNull()?.let { it in 1..65535 } == true
+
+        private fun isPortOrOff(s: String): Boolean = s.trim().toIntOrNull()?.let { it in 0..65535 } == true
 
         private fun proxyParts(s: String): Pair<String, Int>? {
             val v = s.trim()

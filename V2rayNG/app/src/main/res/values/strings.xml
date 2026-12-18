@@ -248,8 +248,29 @@
     <string name="tim3_ssh_tls">SSL/TLS</string>
     <string name="tim3_ssh_sni">SNI (optional)</string>
     <string name="tim3_ssh_sni_help">Server name sent in SSL/TLS. Blank = the SSH server.</string>
-    <string name="tim3_ssh_udpgw">UDPGW port (optional)</string>
-    <string name="tim3_ssh_udpgw_help">badvpn-udpgw port on the server, often 7300, for calls and games. Blank if the server has none.</string>
+    <string name="tim3_ssh_udpgw">UDPGW port</string>
+    <string name="tim3_ssh_udpgw_help">badvpn-udpgw port on the server, for calls and games. Blank uses 7300. Enter 0 to turn UDP off.</string>
+    <string name="tim3_title_auto_switch">Auto-switch config</string>
+    <string name="tim3_summary_auto_switch">When a config carries no traffic, connect with the next one in your list.</string>
+    <string name="tim3_summary_auto_switch_needs_two">Add at least 2 configs to the list below.</string>
+    <string name="tim3_summary_auto_switch_menu">Try your chosen configs in order when one does not work</string>
+    <string name="tim3_auto_switch_timeout_title">Time each config gets</string>
+    <string name="tim3_auto_switch_timeout_choice">%1$d s</string>
+    <string name="tim3_auto_switch_list_title">Configs, in the order they are tried</string>
+    <string name="tim3_auto_switch_list_empty">No configs yet. SOCKS and HTTP configs (hotspot) cannot be added.</string>
+    <string name="tim3_auto_switch_item">%1$d. %2$s</string>
+    <string name="tim3_auto_switch_add">Add configs</string>
+    <string name="tim3_auto_switch_add_confirm">Add</string>
+    <string name="tim3_auto_switch_pick_title">Add to auto-switch</string>
+    <string name="tim3_auto_switch_pick_none">Every config that can be used is already in the list.</string>
+    <string name="tim3_auto_switch_remove_missing">Remove</string>
+    <string name="tim3_auto_switch_move_up">Move %1$s up</string>
+    <string name="tim3_auto_switch_move_down">Move %1$s down</string>
+    <string name="tim3_auto_switch_remove">Remove %1$s from auto-switch</string>
+    <string name="tim3_auto_switch_all_failed">None of your auto-switch configs carried traffic. Check your internet and the configs, then connect again.</string>
+    <string name="tim3_auto_switch_all_failed_retry">Auto-switch: none of your configs works right now. TIM3Ray keeps trying.</string>
+    <string name="tim3_auto_switch_now_using">Auto-switch: now using %1$s</string>
+    <string name="tim3_ssh_udpgw_missing">This SSH server has no UDPGW on port %1$d. Calls and games may not work. Ask your seller for the UDPGW port and enter it in the profile.</string>
     <string name="tim3_ssh_field_required">Required</string>
     <string name="tim3_ssh_port_invalid">Use a port from 1 to 65535</string>
     <string name="tim3_ssh_error_incomplete">This SSH profile is incomplete. Open it and fill in the server, port, username and password.</string>
@@ -649,4 +670,8 @@
     <string name="sub_info_traffic" translatable="false">%1$s / %2$s</string>
     <string name="sub_info_unlimited">Unlimited</string>
 
+    <plurals name="tim3_auto_switch_missing">
+        <item quantity="one">%1$d config in the list is no longer saved</item>
+        <item quantity="other">%1$d configs in the list are no longer saved</item>
+    </plurals>
 </resources>

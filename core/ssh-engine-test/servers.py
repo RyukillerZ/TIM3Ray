@@ -3,6 +3,8 @@
 
   127.0.0.1:18080  HTTP: /small, /big (20 MiB, byte i = i % 251)
   127.0.0.1:19999  UDP echo
+  127.0.0.1:18092  black hole: a listener whose accept queue is full, so new SYNs are dropped and a
+                   connect hangs (a destination the SSH server cannot reach in time)
   127.0.0.1:18880  payload proxy: CONNECT host:port -> 200 + relay; GET with Upgrade -> 101 + relay
                    to sshd 2299; any other request -> 200 OK and wait for the next request block
   127.0.0.1:18443  TLS (self-signed) -> relay to 18880   (TLS then payload)
@@ -147,11 +149,28 @@ def udp_echo():
         s.sendto(b"echo:" + d, a)
 
 
+BLACK_HOLE = []
+
+
+def black_hole(port):
+    s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind(("127.0.0.1", port))
+    s.listen(0)
+    for _ in range(4):  # fill the accept queue; never accept
+        c = socket.socket()
+        c.setblocking(False)
+        c.connect_ex(("127.0.0.1", port))
+        BLACK_HOLE.append(c)
+    BLACK_HOLE.append(s)
+
+
 if __name__ == "__main__":
     threading.Thread(target=lambda: ThreadingHTTPServer(("127.0.0.1", 18080), Http).serve_forever(), daemon=True).start()
     threading.Thread(target=udp_echo, daemon=True).start()
     threading.Thread(target=serve_tcp, args=(18880, proxy_conn), daemon=True).start()
     threading.Thread(target=serve_tls, args=(18443, ("127.0.0.1", 18880)), daemon=True).start()
     threading.Thread(target=serve_tls, args=(18444, ("127.0.0.1", 2299)), daemon=True).start()
+    black_hole(18092)
     print("servers ready", flush=True)
     threading.Event().wait()

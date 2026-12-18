@@ -5,6 +5,7 @@ import com.v2ray.ang.core.ssh.SshSettings
 import com.v2ray.ang.core.ssh.SshTlsMode
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
+import com.v2ray.ang.util.JsonUtil
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
@@ -35,8 +36,23 @@ class SshFmtTest {
         assertNull(p.sshProxy)
         assertNull(p.sshTls)
         assertNull(p.sshSni)
-        assertNull(p.sshUdpgw)
+        assertEquals(0, p.sshUdpgw) // SshSettings' own default is UDP off, stored as 0
         assertEquals(SshSettings("h", 22, "u", "p"), SshFmt.toSettings(p))
+    }
+
+    /** Regression: a profile as 1.0.1 stored it (blank UDPGW field = no sshUdpgw key). */
+    @Test
+    fun profileSavedBy101_withoutUdpgw_readsAsDefaultPort() {
+        val stored101 = """{"configVersion":4,"configType":"SSH","subscriptionId":"","remarks":"SG",""" +
+            """"server":"sg.example.net","serverPort":"443","username":"u","password":"p","sshTls":"tls"}"""
+        val profile = JsonUtil.fromJson(stored101, ProfileItem::class.java)!!
+        assertNull(profile.sshUdpgw)
+        val settings = SshFmt.toSettings(profile)!!
+        assertEquals(SshSettings.DEFAULT_UDPGW_PORT, settings.udpgwPort)
+        assertEquals(SshTlsMode.BEFORE_PAYLOAD, settings.tls)
+
+        val with7200 = JsonUtil.fromJson(stored101.replace("}", ""","sshUdpgw":7200}"""), ProfileItem::class.java)!!
+        assertEquals(7200, SshFmt.toSettings(with7200)!!.udpgwPort)
     }
 
     @Test

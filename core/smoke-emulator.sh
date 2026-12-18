@@ -76,6 +76,22 @@ PY
 ) || return 1
   adb shell input tap $xy
 }
+tap_exact(){ # like tap_text, but the whole text (or content-desc) must equal $1
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > "$W/ui.xml" 2>/dev/null
+  local xy; xy=$(python3 - "$W/ui.xml" "$1" <<'PY'
+import sys, re, xml.etree.ElementTree as ET
+try: root = ET.parse(sys.argv[1]).getroot()
+except Exception: sys.exit(1)
+want = sys.argv[2]
+for n in root.iter("node"):
+    if (n.get("text") or "") == want or (n.get("content-desc") or "") == want:
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
+        print((x1 + x2) // 2, (y1 + y2) // 2); sys.exit(0)
+sys.exit(1)
+PY
+) || return 1
+  adb shell input tap $xy
+}
 shot(){ adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null; }
 screen_text(){ adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml 2>/dev/null | grep -o 'text="[^"]\+"' | sed 's/^text=//' | tr '\n' ' '; }
 
@@ -242,6 +258,17 @@ ssh_cases(){
   tail -n +$((before + 1)) "$SSH_LOG/proxy.log" > "$W/proxy-sshws.log" 2>/dev/null; cp "$W/proxy-sshws.log" "$OUT/" 2>/dev/null
   check "ssh-ws: TLS reached the bug host with SNI bug.example.com" grep -q '"name": "bug.example.com"' "$W/proxy-sshws.log"
   check "ssh-ws: the WebSocket payload was sent (Upgrade: websocket)" grep -qi 'upgrade: websocket' "$W/proxy-sshws.log"
+  # 3) (1.0.2) UDPGW port with nothing behind it: names still resolve (DNS over TCP through SSH),
+  #    and the user is told. 1.0.1 lost all DNS here, which broke YouTube, Shopee and anime apps.
+  if run_link sshnoudp "$(ssh_link sshnoudp "udpgw=7399")" /smoke-sshnoudp; then
+    local dns2; dns2=$(timeout 20 adb shell ping -c 1 -W 3 example.org 2>&1 | tr -d '\r' | head -1)
+    echo "  dns over SSH without udpgw: $dns2"
+    check "ssh no-udpgw: names resolve (DNS over TCP through SSH)" sh -c "echo '$dns2' | grep -q '^PING example.org ('"
+    sleep 3; adb logcat -d > "$OUT/logcat-sshnoudp-notice.txt" 2>/dev/null
+    check "ssh no-udpgw: the missing UDPGW is reported to the user" grep -q "no UDPGW on port 7399" "$OUT/logcat-sshnoudp-notice.txt"
+  else
+    echo "FAIL ssh no-udpgw: no SSH connection, DNS without udpgw not checked"
+  fi
 }
 ssh_sessions(){ ss -Htn state established '( sport = :2299 )' 2>/dev/null | wc -l; }
 tun_up(){ adb shell ip -o link 2>/dev/null | grep -qE "^[0-9]+: tun[0-9]+"; }
@@ -315,6 +342,92 @@ ssh_failure_case(){
 ssh_cases
 ssh_ready && ssh_stop_during_login_case
 ssh_failure_case
+
+# ---- 1.0.2 auto-switch, set up on its screen like a user would. Three configs in this order:
+# an SSH account with a wrong password, a VLESS on a closed port, the working VLESS. Connecting on
+# the first must end on the third with no error dialog; then hotspot sharing and battery on it;
+# then, with the working one removed, every config fails and the start-error dialog says so. ----
+as_name(){ echo "smoke-as$1"; }
+auto_switch_case(){
+  if ! ssh_ready; then echo "SKIP auto-switch: needs the SSH test servers"; return; fi
+  adb shell am force-stop $PKG
+  adb shell pm clear $PKG >/dev/null 2>&1
+  adb shell appops set $PKG ACTIVATE_VPN allow; adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
+  local q="path=%2Fxvlessntls&security=none&encryption=none&host=my.tim3.org&type=ws"
+  local links; links=$(printf '%s\n%s\n%s' \
+    "ssh://$SSH_USER:wrong-password@$ADDR:2299#$(as_name 1-badssh)" \
+    "vless://$U@$ADDR:1?$q#$(as_name 2-closed)" \
+    "vless://$U@$ADDR:$PA?$q#$(as_name 3-good)")
+  adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$(urlq "$links")' $PKG" >/dev/null 2>&1
+  sleep 4; adb shell am force-stop $PKG; sleep 1
+
+  adb shell am start -W -n $PKG/com.v2ray.ang.ui.settings.AutoSwitchActivity >/dev/null 2>&1; sleep 3
+  shot autoswitch-1-empty
+  tap_exact "Add configs" || echo "  (no Add configs button: $(screen_text | cut -c1-200))"; sleep 2
+  local n; for n in 1-badssh 2-closed 3-good; do tap_text "$(as_name $n)" || echo "  (could not tick $(as_name $n))"; sleep 1; done
+  shot autoswitch-2-picker
+  tap_exact "Add" || echo "  (no Add button in the dialog)"; sleep 2
+  tap_text "When a config carries no traffic" || echo "  (could not switch auto-switch on)"; sleep 2
+  shot autoswitch-3-set
+  # persisted: close the screen, open it again, read it back
+  adb shell am force-stop $PKG; sleep 1
+  adb shell am start -W -n $PKG/com.v2ray.ang.ui.settings.AutoSwitchActivity >/dev/null 2>&1; sleep 3
+  local text; text=$(screen_text); shot autoswitch-4-reopened
+  echo "  auto-switch screen: $(echo "$text" | cut -c1-300)"
+  check "auto-switch: list kept in the user's order after reopening" sh -c "echo \"\$1\" | grep -q '1. $(as_name 1-badssh).*2. $(as_name 2-closed).*3. $(as_name 3-good)'" _ "$text"
+  # screen_text above dumped this screen to /sdcard/ui.xml; the only checkable control on it is the switch
+  check "auto-switch: switch still on after reopening" sh -c "adb shell cat /sdcard/ui.xml | grep -q 'checked=\"true\"'"
+
+  # connect on the wrong-password SSH, from the main screen
+  adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 3
+  adb logcat -c
+  tap_text "$(as_name 1-badssh)"; sleep 1
+  local t0; t0=$(date +%s)
+  tap_text "Start service" || echo "  (no Start button: $(screen_text | cut -c1-200))"
+  local got=no i
+  for i in $(seq 1 20); do
+    sleep 3
+    tun_up || continue
+    adb shell "printf 'GET /smoke-autoswitch HTTP/1.0\r\n\r\n' | nc -w 6 93.184.215.14 80" >/dev/null 2>&1
+    grep -qx /smoke-autoswitch web.log && { got=yes; break; }
+  done
+  local took=$(( $(date +%s) - t0 ))
+  text=$(screen_text); shot autoswitch-5-connected
+  adb logcat -d > "$OUT/logcat-autoswitch.txt" 2>/dev/null
+  echo "  auto-switch: traffic flowed after ${took}s; screen: $(echo "$text" | cut -c1-200)"
+  grep -E "Auto-switch|SSH login failed" "$OUT/logcat-autoswitch.txt" | cut -c1-220 | sed 's/^/    /' | head -8
+  check "auto-switch: from a wrong-password SSH it reaches the working config" sh -c "[ $got = yes ]"
+  check "auto-switch: it moved on twice (SSH, then the closed port)" sh -c "[ \$(grep -c 'Auto-switch: config carried no traffic' '$OUT/logcat-autoswitch.txt') -ge 2 ]"
+  check "auto-switch: the SSH login failure did not open the error dialog" sh -c "! echo \"\$1\" | grep -q 'Could not connect'" _ "$text"
+
+  # hotspot sharing on the config it switched to (sharing was cleared with the app data)
+  adb shell am start -W -n $PKG/com.v2ray.ang.ui.HotspotActivity >/dev/null 2>&1; sleep 2
+  tap_text "Share VPN with hotspot devices" || echo "  (no hotspot switch)"
+  sleep 4; wait_until 40 tun_up; sleep 5
+  text=$(screen_text); shot autoswitch-6-hotspot
+  local port; port=$(echo "$text" | grep -o 'Port: [0-9]*' | head -1 | grep -o '[0-9]*')
+  if [ -n "$port" ]; then hotspot_checks "$port" "-switch" example.org
+  else echo "FAIL hotspot-switch: no port on the hotspot screen: $(echo "$text" | cut -c1-200)"; fail=1; fi
+  battery_gate auto-switch
+
+  # every config fails: remove the working one, start again on the first
+  adb shell am broadcast -a $PKG.action.service -p $PKG --ei key 4 >/dev/null 2>&1
+  wait_until 20 sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+'"
+  adb shell am start -W -n $PKG/com.v2ray.ang.ui.settings.AutoSwitchActivity >/dev/null 2>&1; sleep 3
+  tap_text "Remove $(as_name 3-good) from auto-switch" || echo "  (could not remove the working config)"; sleep 2
+  adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 3
+  tap_text "$(as_name 1-badssh)"; sleep 1
+  tap_text "Start service"
+  text=""
+  for i in $(seq 1 20); do sleep 3; text=$(screen_text); echo "$text" | grep -q "None of your auto-switch configs" && break; done
+  shot autoswitch-7-all-failed
+  echo "$text" > "$W/dialog.txt"
+  echo "  dialog: $(cut -c1-300 "$W/dialog.txt")"
+  check "auto-switch all failed: the error dialog says so" grep -q "None of your auto-switch configs carried traffic" "$W/dialog.txt"
+  check "auto-switch all failed: the VPN is stopped" wait_until 20 sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+'"
+  tap_text "Close"; sleep 1
+}
+auto_switch_case
 
 # ---- promo flow with the LIVE promo (the runner has internet; the test tunnel cannot carry HTTPS, so the
 # app falls back to direct after the tunnel attempt): nothing may pop before connecting, it must pop after,

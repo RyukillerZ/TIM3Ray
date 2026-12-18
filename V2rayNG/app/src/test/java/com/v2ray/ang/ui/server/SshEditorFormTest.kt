@@ -29,7 +29,9 @@ class SshEditorFormTest {
         assertTrue(ok.errors().isEmpty())
         assertEquals(setOf(SshEditorForm.Field.PROXY), ok.copy(proxy = "1.2.3.4").errors())
         assertEquals(setOf(SshEditorForm.Field.PROXY), ok.copy(proxy = ":80").errors())
-        assertEquals(setOf(SshEditorForm.Field.UDPGW), ok.copy(udpgw = "0").errors())
+        assertTrue(ok.copy(udpgw = "0").errors().isEmpty()) // 0 = UDP off
+        assertEquals(setOf(SshEditorForm.Field.UDPGW), ok.copy(udpgw = "70000").errors())
+        assertEquals(setOf(SshEditorForm.Field.UDPGW), ok.copy(udpgw = "-1").errors())
     }
 
     @Test
@@ -37,7 +39,7 @@ class SshEditorFormTest {
         val base = ProfileItem.create(EConfigType.SSH).apply { subscriptionId = "sub1" }
         val p = SshEditorForm(
             remarks = " SG ", host = " h.example ", port = " 443 ", username = " u ", password = " p ",
-            proxy = " 1.2.3.4 : 80 ", tls = SshTlsMode.BEFORE_PAYLOAD.value, sni = " s ", udpgw = "7300",
+            proxy = " 1.2.3.4 : 80 ", tls = SshTlsMode.BEFORE_PAYLOAD.value, sni = " s ", udpgw = "7200",
         ).toProfile(base)
         assertEquals("sub1", p.subscriptionId)
         assertEquals("SG", p.remarks)
@@ -48,9 +50,23 @@ class SshEditorFormTest {
         assertEquals("1.2.3.4:80", p.sshProxy)
         assertEquals("tls", p.sshTls)
         assertEquals("s", p.sshSni)
-        assertEquals(7300, p.sshUdpgw)
+        assertEquals(7200, p.sshUdpgw)
         assertNull(p.sshPayload)
         assertEquals(SshEditorForm.from(p).toProfile(base), p)
+    }
+
+    @Test
+    fun udpgw_blankIsDefault_zeroIsOff() {
+        val base = ProfileItem.create(EConfigType.SSH)
+        val blank = SshEditorForm("r", "h", "22", "u", "p", udpgw = "").toProfile(base)
+        assertNull(blank.sshUdpgw)
+        assertEquals(7300, SshFmt.toSettings(blank)!!.udpgwPort)
+        assertEquals(7300, SshFmt.toSettings(SshEditorForm("r", "h", "22", "u", "p", udpgw = "7300").toProfile(base))!!.udpgwPort)
+        val off = SshEditorForm("r", "h", "22", "u", "p", udpgw = " 0 ").toProfile(base)
+        assertEquals(0, off.sshUdpgw)
+        assertEquals(0, SshFmt.toSettings(off)!!.udpgwPort)
+        assertEquals("0", SshEditorForm.from(off).udpgw)
+        assertEquals("", SshEditorForm.from(blank).udpgw)
     }
 
     @Test
@@ -67,7 +83,10 @@ class SshEditorFormTest {
         )
         val b = SshEditorForm(remarks = "old").fill(link)!!
         assertEquals("Mine", b.remarks)
-        assertEquals("7300", b.udpgw)
+        assertEquals("", b.udpgw) // 7300 is the default, shown as blank
+
+        val off = SshEditorForm(remarks = "x").fill("ssh://u:p@h:22?udpgw=0")!!
+        assertEquals("0", off.udpgw)
 
         assertNull(SshEditorForm().fill("hello world"))
     }

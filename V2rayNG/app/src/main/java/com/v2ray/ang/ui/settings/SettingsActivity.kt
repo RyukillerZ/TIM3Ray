@@ -116,7 +116,8 @@ class SettingsActivity : BaseComponentActivity() {
             onBackClick = { finish() },
             onModeHelpClicked = { Utils.openUri(this, AppConfig.APP_WIKI_MODE) },
             onSystemVpnSettingsClicked = ::openSystemVpnSettings,
-            onHiddenChannelSettingsClicked = ::openHiddenChannelSettings
+            onHiddenChannelSettingsClicked = ::openHiddenChannelSettings,
+            onAutoSwitchClicked = { startActivity(Intent(this, AutoSwitchActivity::class.java)) }
         )
     }
 }
@@ -128,7 +129,8 @@ fun SettingsScreen(
     onBackClick: () -> Unit,
     onModeHelpClicked: () -> Unit,
     onSystemVpnSettingsClicked: () -> Unit,
-    onHiddenChannelSettingsClicked: () -> Unit
+    onHiddenChannelSettingsClicked: () -> Unit,
+    onAutoSwitchClicked: () -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
@@ -350,6 +352,11 @@ fun SettingsScreen(
                             if (!viewModel.setAutoReconnect(it)) viewModel.toastError(R.string.tim3_toast_setting_not_saved)
                         }
                     }
+                )
+                SettingsMenuItem(
+                    title = stringResource(R.string.tim3_title_auto_switch),
+                    subtitle = stringResource(R.string.tim3_summary_auto_switch_menu),
+                    onClick = onAutoSwitchClicked
                 )
                 SettingsSwitchItem(
                     title = stringResource(R.string.tim3_title_hide_notification),

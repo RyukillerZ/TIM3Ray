@@ -25,7 +25,8 @@ class SshLinkTest {
     @Test
     fun minimalLink_andIpv6() {
         val p = SshLink.parse("ssh://u:p@1.2.3.4:22")!!
-        assertEquals(SshSettings("1.2.3.4", 22, "u", "p"), p.settings)
+        // No udpgw in the link: the default port (since 1.0.2).
+        assertEquals(SshSettings("1.2.3.4", 22, "u", "p", udpgwPort = SshSettings.DEFAULT_UDPGW_PORT), p.settings)
         assertEquals("", p.remarks)
 
         val v6 = SshSettings("2001:db8::5", 2222, "u", "p", proxyHost = "2001:db8::9", proxyPort = 8080)
@@ -40,9 +41,26 @@ class SshLinkTest {
         assertNull(SshLink.parse("ssh://u:p@h:0"))
         assertNull(SshLink.parse("ssh://up@h:22"))
         val p = SshLink.parse("ssh://u:p@h:22?udpgw=99999&tls=weird&proxy=nope#n")!!
-        assertEquals(0, p.settings.udpgwPort)
+        assertEquals(SshSettings.DEFAULT_UDPGW_PORT, p.settings.udpgwPort)
         assertEquals(SshTlsMode.OFF, p.settings.tls)
         assertEquals(false, p.settings.hasProxy)
+    }
+
+    @Test
+    fun udpgw_defaultIs7300_zeroIsOff_otherPortsKept() {
+        val off = SshSettings("h", 22, "u", "p", udpgwPort = 0)
+        val offLink = SshLink.format(off, "n")
+        assertTrue(offLink.contains("udpgw=0"))
+        assertEquals(0, SshLink.parse(offLink)!!.settings.udpgwPort)
+
+        val default = SshSettings("h", 22, "u", "p", udpgwPort = 7300)
+        val defaultLink = SshLink.format(default, "n")
+        assertEquals(false, defaultLink.contains("udpgw"))
+        assertEquals(7300, SshLink.parse(defaultLink)!!.settings.udpgwPort)
+
+        assertEquals(7200, SshLink.parse("ssh://u:p@h:22?udpgw=7200")!!.settings.udpgwPort)
+        // A 1.0.1 link written without udpgw now gets the default port.
+        assertEquals(7300, SshLink.parse("ssh://u:p@h:22?tls=tls#old")!!.settings.udpgwPort)
     }
 
     @Test

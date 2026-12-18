@@ -36,7 +36,10 @@ data class SshSettings(
     val tls: SshTlsMode = SshTlsMode.OFF,
     /** TLS server name; blank = the SSH host. */
     val sni: String = "",
-    /** badvpn-udpgw port on the SSH server (UDP for calls and games); 0 = UDP off. */
+    /**
+     * badvpn-udpgw port on the SSH server (UDP for calls and games); 0 = UDP off. Profiles and
+     * links without a port use [DEFAULT_UDPGW_PORT] (see SshFmt and SshLink).
+     */
     val udpgwPort: Int = 0,
 ) {
     val hasProxy: Boolean get() = proxyHost.isNotBlank() && proxyPort in 1..65535
@@ -50,6 +53,19 @@ data class SshSettings(
 
     /** TLS server name actually sent. */
     fun effectiveSni(): String = sni.trim().ifEmpty { host }
+
+    companion object {
+        /** The usual badvpn-udpgw port that SSH sellers run; used when a profile or link names none. */
+        const val DEFAULT_UDPGW_PORT = 7300
+
+        /** A stored or linked udpgw value: null (none given) = [DEFAULT_UDPGW_PORT], 0 = off. */
+        fun resolveUdpgw(value: Int?): Int = when {
+            value == null -> DEFAULT_UDPGW_PORT
+            value == 0 -> 0
+            value in 1..65535 -> value
+            else -> DEFAULT_UDPGW_PORT
+        }
+    }
 
     override fun toString(): String =
         "SshSettings(host=$host, port=$port, user=$username, proxy=${if (hasProxy) "$proxyHost:$proxyPort" else "none"}, " +

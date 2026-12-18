@@ -8,6 +8,7 @@ import java.net.URLEncoder
  *
  * Link: `ssh://user:pass@host:port?payload=..&proxy=host:port&tls=tls|payload-tls&sni=..&udpgw=7300#name`
  * (every value URL-encoded; IPv6 hosts in brackets). Pure JVM so it is unit-tested directly.
+ * Since 1.0.2 a link without `udpgw` means port 7300 and `udpgw=0` means UDP off.
  */
 object SshLink {
     const val SCHEME = "ssh://"
@@ -20,7 +21,7 @@ object SshLink {
         if (settings.hasProxy) query += "proxy=${enc(SshPayload.hostPort(settings.proxyHost, settings.proxyPort))}"
         if (settings.tls != SshTlsMode.OFF) query += "tls=${settings.tls.value}"
         if (settings.sni.isNotBlank()) query += "sni=${enc(settings.sni)}"
-        if (settings.udpgwPort in 1..65535) query += "udpgw=${settings.udpgwPort}"
+        if (settings.udpgwPort != SshSettings.DEFAULT_UDPGW_PORT) query += "udpgw=${settings.udpgwPort.coerceIn(0, 65535)}"
         val auth = "${enc(settings.username)}:${enc(settings.password)}"
         val host = if (settings.host.contains(':')) "[${settings.host}]" else settings.host
         val q = if (query.isEmpty()) "" else "?" + query.joinToString("&")
@@ -64,7 +65,7 @@ object SshLink {
             payload = params["payload"].orEmpty(),
             tls = SshTlsMode.from(params["tls"]),
             sni = params["sni"].orEmpty(),
-            udpgwPort = params["udpgw"]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: 0,
+            udpgwPort = SshSettings.resolveUdpgw(params["udpgw"]?.trim()?.toIntOrNull()),
         )
         return Parsed(settings, remarks)
     }
