@@ -28,19 +28,22 @@ PY
 python3 web.py $WEB & PIDS=$!
 
 # server: port-80 layout of TIM3VPN (VLESS TCP, path fallbacks to WS and HTTPUpgrade with PROXY v2);
-# every proxied connection is sent to the web target, so the test needs no internet.
+# every proxied connection is sent to the web target, except the app's connectivity probe hosts
+# (www.gstatic.com, www.google.com generate_204), which go to the internet as on the real VPS: the
+# watchdog and auto-switch decide by that probe.
 cat > server.json <<J
 {"log":{"loglevel":"info"},
  "inbounds":[
-  {"listen":"0.0.0.0","port":$PA,"protocol":"vless",
+  {"listen":"0.0.0.0","port":$PA,"protocol":"vless","sniffing":{"enabled":true,"destOverride":["tls","http"],"routeOnly":true},
    "settings":{"clients":[{"id":"$U"}],"decryption":"none",
      "fallbacks":[{"path":"/xvlessntls","dest":"@t3s-ws","xver":2},{"path":"/xvless-hup","dest":"@t3s-hup","xver":2}]},
    "streamSettings":{"network":"tcp","security":"none"}},
-  {"listen":"@t3s-ws","protocol":"vless","settings":{"clients":[{"id":"$U"}],"decryption":"none"},
+  {"listen":"@t3s-ws","protocol":"vless","sniffing":{"enabled":true,"destOverride":["tls","http"],"routeOnly":true},"settings":{"clients":[{"id":"$U"}],"decryption":"none"},
    "streamSettings":{"network":"ws","security":"none","wsSettings":{"path":"/xvlessntls","acceptProxyProtocol":true}}},
-  {"listen":"@t3s-hup","protocol":"vless","settings":{"clients":[{"id":"$U"}],"decryption":"none"},
+  {"listen":"@t3s-hup","protocol":"vless","sniffing":{"enabled":true,"destOverride":["tls","http"],"routeOnly":true},"settings":{"clients":[{"id":"$U"}],"decryption":"none"},
    "streamSettings":{"network":"httpupgrade","security":"none","httpupgradeSettings":{"path":"/xvless-hup","acceptProxyProtocol":true}}}],
- "outbounds":[{"protocol":"freedom","settings":{"redirect":"127.0.0.1:$WEB"}}]}
+ "outbounds":[{"protocol":"freedom","settings":{"redirect":"127.0.0.1:$WEB"}},{"tag":"internet","protocol":"freedom"}],
+ "routing":{"rules":[{"domain":["full:www.gstatic.com","full:www.google.com"],"outboundTag":"internet"}]}}
 J
 "$SERVER" run -c server.json > server.log 2>&1 & PIDS="$PIDS $!"
 cleanup(){ kill $PIDS 2>/dev/null; cp "$W"/server.log "$W"/web.log "$OUT"/ 2>/dev/null; }; trap cleanup EXIT
@@ -397,7 +400,9 @@ auto_switch_case(){
   echo "  auto-switch: traffic flowed after ${took}s; screen: $(echo "$text" | cut -c1-200)"
   grep -E "Auto-switch|SSH login failed" "$OUT/logcat-autoswitch.txt" | cut -c1-220 | sed 's/^/    /' | head -8
   check "auto-switch: from a wrong-password SSH it reaches the working config" sh -c "[ $got = yes ]"
-  check "auto-switch: it moved on twice (SSH, then the closed port)" sh -c "[ \$(grep -c 'Auto-switch: config carried no traffic' '$OUT/logcat-autoswitch.txt') -ge 2 ]"
+  # release builds log errors only, so the switches are counted as core starts (one per config tried)
+  echo "  auto-switch: core starts: $(grep -c 'Starting core successfully' "$OUT/logcat-autoswitch.txt")"
+  check "auto-switch: it moved on twice (SSH, then the closed port)" sh -c "[ \$(grep -c 'Starting core successfully' '$OUT/logcat-autoswitch.txt') -ge 3 ]"
   check "auto-switch: the SSH login failure did not open the error dialog" sh -c "! echo \"\$1\" | grep -q 'Could not connect'" _ "$text"
 
   # hotspot sharing on the config it switched to (sharing was cleared with the app data)

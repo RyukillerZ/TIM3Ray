@@ -70,6 +70,9 @@ object SshTunnelManager {
 
                 override fun onUdpgwMissing(port: Int) {
                     if (holder[0] != null && tunnel === holder[0]) {
+                        // Error level: release builds log errors only, and this server setting breaks
+                        // calls and games, so it has to show in the app's log for support.
+                        LogUtil.e(AppConfig.TAG, "SSH: no UDPGW on port $port; calls and games will not work (component=tim3-ssh)")
                         events.onNotice(context.getString(R.string.tim3_ssh_udpgw_missing, port))
                     }
                 }
