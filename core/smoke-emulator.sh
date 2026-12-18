@@ -419,6 +419,8 @@ auto_switch_case(){
   adb shell am broadcast -a $PKG.action.service -p $PKG --ei key 4 >/dev/null 2>&1
   if wait_until 20 sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+'"; then echo "  auto-switch: VPN stopped before the all-fail run"
   else echo "  auto-switch: VPN still up after Stop"; fi
+  # the hotspot screen is on top of the app's task: a fresh start opens the auto-switch screen in front
+  adb shell am force-stop $PKG; sleep 1
   adb shell am start -W -n $PKG/com.v2ray.ang.ui.settings.AutoSwitchActivity >/dev/null 2>&1; sleep 3
   local removed=no
   for i in 1 2 3 4 5; do
@@ -428,7 +430,7 @@ auto_switch_case(){
   sleep 2; text=$(screen_text); shot autoswitch-6b-removed
   cp "$W/ui.xml" "$OUT/autoswitch-remove-ui.xml" 2>/dev/null
   echo "  auto-switch list after remove ($removed): $(echo "$text" | cut -c1-300)"
-  check "auto-switch: the working config was removed from the list" sh -c "! echo \"\$1\" | grep -q '$(as_name 3-good)'" _ "$text"
+  check "auto-switch: the working config was removed from the list" sh -c "[ $removed = yes ] && echo \"\$1\" | grep -q 'Configs, in the order' && ! echo \"\$1\" | grep -q '$(as_name 3-good)'" _ "$text"
   adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 3
   tap_text "$(as_name 1-badssh)"; sleep 1
   tap_text "Start service"
