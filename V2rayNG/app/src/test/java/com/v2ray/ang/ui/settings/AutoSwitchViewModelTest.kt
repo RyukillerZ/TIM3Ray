@@ -15,7 +15,7 @@ import org.mockito.kotlin.mock
 class AutoSwitchViewModelTest {
 
     private class FakeStore(
-        var enabled: Boolean = false,
+        var switchedOn: Boolean = false,
         var timeout: Int = 8,
         var list: List<String> = emptyList(),
         var saved: List<Pair<String, ProfileItem>> = emptyList(),
@@ -31,12 +31,12 @@ class AutoSwitchViewModelTest {
 
         override fun isEnabled(): Boolean {
             if (failReads) throw IllegalStateException("broken")
-            return enabled
+            return switchedOn
         }
 
         override fun setEnabled(enabled: Boolean) {
             write()
-            this.enabled = enabled
+            switchedOn = enabled
         }
 
         override fun timeoutS() = timeout
@@ -90,7 +90,7 @@ class AutoSwitchViewModelTest {
 
     @Test
     fun refresh_resolvesTheList_countsMissing_andOffersOnlyEligibleConfigs() = runBlocking(Dispatchers.IO) {
-        val store = FakeStore(enabled = true, timeout = 5, list = listOf(fb, "gone", fa), saved = profiles)
+        val store = FakeStore(switchedOn = true, timeout = 5, list = listOf(fb, "gone", fa), saved = profiles)
         val model = vm(store)
         model.refresh()
         val s = model.state.value
@@ -133,7 +133,7 @@ class AutoSwitchViewModelTest {
         val model = vm(store)
         model.refresh()
         assertTrue(model.setEnabled(true))
-        assertTrue(store.enabled)
+        assertTrue(store.switchedOn)
         assertTrue(model.state.value.enabled)
         assertEquals(1, store.notified)
 
