@@ -386,8 +386,10 @@ class SshEngineIntegrationTest {
     }
 
     /**
-     * 1.0.1 bug: a destination the server could not reach in 15 s made the tunnel drop the whole
-     * session, cutting every app's connections. Now only that connection fails.
+     * A destination the server cannot reach in 15 s fails alone ("host unreachable") after the
+     * session answered a liveness check; the session and its other connections carry on.
+     * (1.0.1 meant to drop the session here, but sshlib swallows the timeout's cancellation, so
+     * it answered "refused" and never checked the session.)
      */
     @Test
     fun slowDestination_failsAlone_openSsh() = slowDestinationFailsAlone(2299)

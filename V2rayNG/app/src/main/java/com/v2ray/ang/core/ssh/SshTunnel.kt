@@ -256,7 +256,7 @@ class SshTunnel(
         }
         var answered = false
         val probe = withTimeoutOrNull(LIVENESS_TIMEOUT_MS) {
-            c.forwardStream(ByteReadChannel(ByteArray(0)), ByteChannel(), "127.0.0.1", LIVENESS_PORT).also { answered = true }
+            c.forwardStream(ByteReadChannel(ByteArray(0)), ByteChannel(), "127.0.0.1", LIVENESS_PORT).also { answered = isActive }
         }
         probe?.stop()
         return answered
@@ -268,7 +268,7 @@ class SshTunnel(
         if (port !in 1..65535 || stopped) return
         var answered = false
         val probe = withTimeoutOrNull(UDPGW_CHECK_TIMEOUT_MS) {
-            c.forwardStream(ByteReadChannel(ByteArray(0)), ByteChannel(), "127.0.0.1", port).also { answered = true }
+            c.forwardStream(ByteReadChannel(ByteArray(0)), ByteChannel(), "127.0.0.1", port).also { answered = isActive }
         }
         when {
             probe != null -> {
@@ -370,9 +370,11 @@ class SshTunnel(
                 return
             }
             val fromServer = ByteChannel(autoFlush = true)
+            // sshlib's forwardStream catches every Exception, the timeout's cancellation too, and
+            // returns null: only a result that came back before the timeout is an answer.
             var answered = false
             val forwarder = withTimeoutOrNull(OPEN_TIMEOUT_MS) {
-                c.forwardStream(input, fromServer, target.host, target.port).also { answered = true }
+                c.forwardStream(input, fromServer, target.host, target.port).also { answered = isActive }
             }
             if (forwarder == null) {
                 if (answered) {
