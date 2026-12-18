@@ -38,6 +38,8 @@ jobs:
       uses: actions/checkout@v7
 
     - name: Download the x86_64 APK of the build run
+      id: dl_art
+      continue-on-error: true   # missing when the build hit the artifact storage quota
       uses: actions/download-artifact@v7
       with:
         pattern: TIM3Ray-emulator-x86_64-*
@@ -45,6 +47,17 @@ jobs:
         path: apk
         run-id: ${{ inputs.run_id }}
         github-token: ${{ github.token }}
+
+    - name: Fallback - x86_64 APK from the ci-apk pre-release
+      if: ${{ steps.dl_art.outcome == 'failure' || hashFiles('apk/*.apk') == '' }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RUN: ${{ inputs.run_id }}
+      run: |
+        set -euo pipefail
+        rm -rf apk && mkdir -p apk
+        gh release download ci-apk --repo "$GITHUB_REPOSITORY" --pattern "run$RUN-emulator-x86_64-*.apk" --dir apk
+        ls -la apk
 
     - name: Server binary (the Xray release the VPS runs)
       run: |
@@ -91,7 +104,9 @@ jobs:
         sudo chmod a+r smoke-out/*.log 2>/dev/null || true
 
     - name: Upload screenshots and logs
+      id: up_smoke
       if: always()
+      continue-on-error: true
       uses: actions/upload-artifact@v7
       with:
         name: smoke-api${{ matrix.api-level }}-x86_64
@@ -110,3 +125,12 @@ jobs:
             --title "Emulator smoke test screenshots" \
             --notes "Screenshots from the latest emulator smoke test (CI). Not an app release." || true
         gh release upload smoke-shots api*.png --clobber --repo "$GITHUB_REPOSITORY"
+
+    - name: Fallback - logs to the smoke-shots pre-release
+      if: ${{ always() && steps.up_smoke.outcome == 'failure' }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        [ -d smoke-out ] || exit 0
+        tar czf "api${{ matrix.api-level }}-smoke-logs.tar.gz" --exclude='*.png' smoke-out
+        gh release upload smoke-shots "api${{ matrix.api-level }}-smoke-logs.tar.gz" --clobber --repo "$GITHUB_REPOSITORY"

@@ -24,6 +24,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # only for the ci-apk fallback when artifact storage is full
 
     steps:
     - name: Checkout code
@@ -252,35 +254,71 @@ jobs:
         done
 
     - name: Upload phone APK (one APK for every phone)
+      id: up_phone
+      continue-on-error: true   # artifact storage quota: the fallback step below keeps the APK reachable
       uses: actions/upload-artifact@v7
       with:
         name: TIM3Ray-apk-${{ env.SIGNING }}
         path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/release/TIM3Ray-*.apk
 
     - name: Upload x86_64 APK (emulator smoke test only, not for phones)
+      id: up_emu
+      continue-on-error: true
       uses: actions/upload-artifact@v7
       with:
         name: TIM3Ray-emulator-x86_64-${{ env.SIGNING }}
         path: ${{ runner.temp }}/emu/*x86_64*.apk
 
     - name: Upload core test binary (linux-amd64, for sandbox tests)
+      continue-on-error: true
       uses: actions/upload-artifact@v7
       with:
         name: xray-tim3-linux-amd64
         path: ${{ runner.temp }}/bin/xray-tim3
 
     - name: Upload router core (linux-arm64)
+      continue-on-error: true
       uses: actions/upload-artifact@v7
       with:
         name: xray-tim3-linux-arm64
         path: ${{ runner.temp }}/router/xray
 
     - name: Upload R8 mapping (needed to read crash stack traces)
+      id: up_map
       if: ${{ github.event.inputs.minify != 'false' }}
+      continue-on-error: true
       uses: actions/upload-artifact@v7
       with:
         name: TIM3Ray-r8-mapping
         path: ${{ github.workspace }}/V2rayNG/app/build/outputs/mapping/playstoreRelease/mapping.txt
+
+    # When the account's artifact storage quota is full, uploads fail. Release assets do not count against
+    # that quota, so the APKs (and mapping) of this run go to the "ci-apk" pre-release instead, named with
+    # the run ID; the smoke test reads them from there. Older runs' assets are removed. Not an app release.
+    - name: Fallback - APKs to the ci-apk pre-release
+      if: ${{ steps.up_phone.outcome == 'failure' || steps.up_emu.outcome == 'failure' || steps.up_map.outcome == 'failure' }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RUN: ${{ github.run_id }}
+      run: |
+        set -euo pipefail
+        mkdir -p "$RUNNER_TEMP/ci" && cd "$RUNNER_TEMP/ci"
+        for f in $GITHUB_WORKSPACE/V2rayNG/app/build/outputs/apk/playstore/release/TIM3Ray-*.apk; do
+          cp "$f" "run$RUN-$SIGNING-$(basename "$f")"
+        done
+        for f in $RUNNER_TEMP/emu/*x86_64*.apk; do cp "$f" "run$RUN-emulator-x86_64-$SIGNING.apk"; done
+        m=$GITHUB_WORKSPACE/V2rayNG/app/build/outputs/mapping/playstoreRelease/mapping.txt
+        [ -f "$m" ] && cp "$m" "run$RUN-mapping.txt"
+        ls -la
+        gh release view ci-apk --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+          gh release create ci-apk --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+            --title "CI build output (fallback)" \
+            --notes "APKs from CI builds, used when GitHub artifact storage is full. Not an app release; users update from the app's own update check."
+        gh release upload ci-apk run$RUN-* --clobber --repo "$GITHUB_REPOSITORY"
+        for a in $(gh release view ci-apk --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name'); do
+          case "$a" in run$RUN-*) ;; *) gh release delete-asset ci-apk "$a" --yes --repo "$GITHUB_REPOSITORY" || true;; esac
+        done
+        echo "APKs of run $RUN are in the ci-apk pre-release"
 
   smoke:
     needs: build
