@@ -13,10 +13,11 @@ import java.security.MessageDigest
  * config a new GUID, while a fingerprint (type, server, port and transport, without the name or
  * credentials) survives it, so the list still finds the configs after an update or a renewal.
  *
- * Since 1.0.3 the main config is the one selected on the main screen and the list holds one
- * backup. A 1.0.2 list of several configs still works: its first entry that still matches a
- * saved config and is not the main config is the backup ([pair]). While the backup runs, the main config is tested
- * outside the tunnel and taken back once it works again ([Recovery]).
+ * Since 1.0.3 the main config is the one selected on the main screen; the list holds the backups,
+ * one or more, tried in the user's order after the main config ([chain]). Lists saved by 1.0.2
+ * (which could include the main config) and 1.0.3 (one entry) are read as they are. While a backup
+ * runs, the main config is tested outside the tunnel and taken back once it works again
+ * ([Recovery]); the other backups are not tested in the background.
  */
 object AutoSwitchPolicy {
 
@@ -162,13 +163,14 @@ object AutoSwitchPolicy {
         (seconds?.takeIf { it in TIMEOUT_CHOICES_S } ?: DEFAULT_TIMEOUT_S) * 1_000L
 
     /**
-     * The configs a session switches between: the main one first, then the backup, which is the
-     * first saved entry still matching a config ([resolve]) that is not the main config.
+     * The configs a session switches between: the main config first, then every backup still
+     * matching a saved config ([resolve]) in the user's order, without the main config and
+     * without a second entry for the same config. Empty without a main config.
      */
-    fun pair(primary: Entry?, order: List<Entry>): List<Entry> {
+    fun chain(primary: Entry?, order: List<Entry>): List<Entry> {
         if (primary == null) return emptyList()
-        val backup = order.firstOrNull { it.fingerprint != primary.fingerprint } ?: return listOf(primary)
-        return listOf(primary, backup)
+        val seen = hashSetOf(primary.fingerprint)
+        return listOf(primary) + order.filter { seen.add(it.fingerprint) }
     }
 
     // ── Going back to the main config ──────────────────────────────────────────

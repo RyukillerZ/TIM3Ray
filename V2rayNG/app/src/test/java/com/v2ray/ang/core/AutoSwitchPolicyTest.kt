@@ -156,19 +156,35 @@ class AutoSwitchPolicyTest {
         assertEquals("cell:", AutoSwitchPolicy.networkKey("cell", null))
     }
 
-    // ── 1.0.3: one backup, going back to the main config ──
+    // ── 1.0.3/1.0.4: main config plus backups, going back to the main config ──
 
     @Test
-    fun pair_isMainThenBackup_andEmptyWithoutAMainConfig() {
+    fun chain_isMainThenEveryBackupInOrder_withoutMainOrRepeats() {
         val main = AutoSwitchPolicy.Entry("gm", "m")
-        assertEquals(listOf(main, AutoSwitchPolicy.Entry("g1", "b")), AutoSwitchPolicy.pair(main, entries("m", "b", "c")))
-        assertEquals(listOf(main), AutoSwitchPolicy.pair(main, entries("m")))
-        assertEquals(emptyList<AutoSwitchPolicy.Entry>(), AutoSwitchPolicy.pair(null, entries("b")))
-        // A 1.0.2 list of several: the first one that is not the main config.
-        assertEquals("c", AutoSwitchPolicy.pair(main, entries("m", "c", "d"))[1].fingerprint)
-        // From the backup the round moves to the main config.
-        val pair = AutoSwitchPolicy.pair(main, entries("b"))
-        assertEquals("m", AutoSwitchPolicy.next(pair, "b", setOf("b"), emptyMap(), 0L)?.fingerprint)
+        // 1.0.4: several backups, in the user's order
+        assertEquals(listOf("m", "b", "c", "d"), AutoSwitchPolicy.chain(main, entries("b", "c", "d")).map { it.fingerprint })
+        // 1.0.3 saved one backup
+        assertEquals(listOf(main, AutoSwitchPolicy.Entry("g0", "b")), AutoSwitchPolicy.chain(main, entries("b")))
+        // 1.0.2 lists could hold the main config itself; it is not tried twice, nor is a repeated entry
+        assertEquals(listOf("m", "c", "d"), AutoSwitchPolicy.chain(main, entries("m", "c", "d", "c")).map { it.fingerprint })
+        assertEquals(listOf(main), AutoSwitchPolicy.chain(main, entries("m")))
+        assertEquals(listOf(main), AutoSwitchPolicy.chain(main, emptyList()))
+        assertEquals(emptyList<AutoSwitchPolicy.Entry>(), AutoSwitchPolicy.chain(null, entries("b")))
+    }
+
+    @Test
+    fun chain_roundOrder_mainFirstThenBackups_andFromALaterBackupItWrapsToMain() {
+        val main = AutoSwitchPolicy.Entry("gm", "m")
+        val chain = AutoSwitchPolicy.chain(main, entries("b", "c", "d"))
+        // connecting on the main config: b, then c, then d
+        assertEquals("b", AutoSwitchPolicy.next(chain, "m", setOf("m"), emptyMap(), 0L)?.fingerprint)
+        assertEquals("c", AutoSwitchPolicy.next(chain, "b", setOf("m", "b"), emptyMap(), 0L)?.fingerprint)
+        assertEquals("d", AutoSwitchPolicy.next(chain, "c", setOf("m", "b", "c"), emptyMap(), 0L)?.fingerprint)
+        assertNull(AutoSwitchPolicy.next(chain, "d", setOf("m", "b", "c", "d"), emptyMap(), 0L))
+        // backup c fails mid-session: d, then the main config, then b
+        assertEquals("d", AutoSwitchPolicy.next(chain, "c", setOf("c"), emptyMap(), 0L)?.fingerprint)
+        assertEquals("m", AutoSwitchPolicy.next(chain, "d", setOf("c", "d"), emptyMap(), 0L)?.fingerprint)
+        assertEquals("b", AutoSwitchPolicy.next(chain, "m", setOf("c", "d", "m"), emptyMap(), 0L)?.fingerprint)
     }
 
     @Test

@@ -19,7 +19,7 @@ interface AutoSwitchStore {
     fun timeoutS(): Int
     fun setTimeoutS(seconds: Int)
 
-    /** The saved list as config fingerprints; since 1.0.3 it holds the backup only (see [AutoSwitchPolicy.pair]). */
+    /** The saved list as config fingerprints: the backups, in the order they are tried (see [AutoSwitchPolicy.chain]). */
     fun order(): List<String>
     fun setOrder(fingerprints: List<String>)
 

@@ -11,16 +11,20 @@ import kotlinx.coroutines.withContext
 
 /**
  * TIM3Ray auto-switch screen: the on/off switch, the probe time, the main config (the one selected
- * on the main screen, shown only) and one backup. The backup is stored by its config fingerprint
- * (see [AutoSwitchPolicy]); a picked config is identified by its GUID until it is saved.
+ * on the main screen, shown only) and the backups, one or more, in the order they are tried.
+ * Backups are stored by config fingerprint (see [AutoSwitchPolicy]); a picked config is identified
+ * by its GUID until it is saved.
  */
 class AutoSwitchViewModel @JvmOverloads constructor(
     application: Application,
     private val store: AutoSwitchStore = DefaultAutoSwitchStore(application),
 ) : AndroidViewModel(application) {
 
-    /** A saved config: [fingerprint] identifies it across subscription updates. */
-    data class Item(val guid: String, val fingerprint: String, val name: String, val type: String)
+    /** A backup entry; [guid] is null when no saved config matches it any more. */
+    data class Item(val fingerprint: String, val guid: String?, val name: String, val type: String)
+
+    /** A saved config that can be added as a backup; [inList] when it already is one. */
+    data class Candidate(val guid: String, val fingerprint: String, val name: String, val type: String, val inList: Boolean)
 
     data class UiState(
         val loading: Boolean = true,
@@ -28,15 +32,21 @@ class AutoSwitchViewModel @JvmOverloads constructor(
         val timeoutS: Int = AutoSwitchPolicy.DEFAULT_TIMEOUT_S,
         /** The config selected on the main screen; null when none is selected or it cannot take part. */
         val primary: Item? = null,
-        /** The saved backup, resolved to a saved config. */
-        val backup: Item? = null,
-        /** A backup was saved but no config matches it any more (a seller changed the server). */
-        val backupMissing: Boolean = false,
-        /** Configs that can be chosen as the backup (not the main one; no SOCKS/HTTP). */
-        val candidates: List<Item> = emptyList(),
+        /** Backup entries in order, without the main config; missing ones included. */
+        val items: List<Item> = emptyList(),
+        /** Configs that can be added (not the main config; no SOCKS/HTTP). */
+        val candidates: List<Candidate> = emptyList(),
+        /** Saved list entries for the main config (1.0.2 lists could hold it); kept, not shown. */
+        val hidden: List<String> = emptyList(),
     ) {
+        /** Backups that still match a saved config, in order. */
+        val backups: List<Item> get() = items.filter { it.guid != null }
+
+        /** Entries whose config is no longer saved (a seller changed the server). */
+        val missing: Int get() = items.count { it.guid == null }
+
         /** Auto-switch has something to switch between. */
-        val ready: Boolean get() = primary != null && backup != null
+        val ready: Boolean get() = primary != null && backups.isNotEmpty()
     }
 
     private val _state = MutableStateFlow(UiState())
@@ -69,19 +79,52 @@ class AutoSwitchViewModel @JvmOverloads constructor(
         }
     }
 
-    /** Makes the offered config [guid] the backup, replacing any earlier list. */
-    suspend fun setBackup(guid: String): Boolean {
-        val pick = _state.value.candidates.firstOrNull { it.guid == guid } ?: return false
-        return saveBackup(listOf(pick.fingerprint), "choose the auto-switch backup")
+    /** Appends the offered configs [guids] as backups, in the given order, skipping ones already listed. */
+    suspend fun add(guids: List<String>): Boolean {
+        val current = _state.value
+        val byGuid = current.candidates.associateBy { it.guid }
+        val picks = guids.mapNotNull { byGuid[it]?.fingerprint }
+        if (picks.isEmpty()) return guids.isEmpty()
+        val order = current.items.map { it.fingerprint }.toMutableList()
+        picks.forEach { if (it !in order) order += it }
+        if (order.size == current.items.size) return true
+        return saveOrder(order, "add auto-switch backups")
     }
 
-    /** Removes the backup (auto-switch then has nothing to switch to). */
-    suspend fun clearBackup(): Boolean = saveBackup(emptyList(), "remove the auto-switch backup")
+    /** Moves the backup [fingerprint] one place up ([up]) or down among the shown ones; no-op at either end. */
+    suspend fun move(fingerprint: String, up: Boolean): Boolean {
+        val order = _state.value.items.map { it.fingerprint }.toMutableList()
+        val from = order.indexOf(fingerprint)
+        if (from < 0) return false
+        val to = if (up) from - 1 else from + 1
+        if (to !in order.indices) return true
+        order.add(to, order.removeAt(from))
+        return saveOrder(order, "reorder auto-switch backups")
+    }
 
-    private suspend fun saveBackup(order: List<String>, operation: String): Boolean = save(operation) {
-        store.setOrder(order)
+    /** Removes the backup [fingerprint]. */
+    suspend fun remove(fingerprint: String): Boolean {
+        val order = _state.value.items.map { it.fingerprint }
+        if (fingerprint !in order) return false
+        return saveOrder(order - fingerprint, "remove an auto-switch backup")
+    }
+
+    /** Drops every backup whose config is no longer saved. */
+    suspend fun removeMissing(): Boolean {
+        val items = _state.value.items
+        if (items.none { it.guid == null }) return true
+        return saveOrder(items.filter { it.guid != null }.map { it.fingerprint }, "remove missing auto-switch backups")
+    }
+
+    /**
+     * Saves the shown backups [order]. Entries for the current main config are hidden on screen;
+     * they are kept at the end, so selecting another main config later finds them again.
+     */
+    private suspend fun saveOrder(order: List<String>, operation: String): Boolean = save(operation) {
+        val full = order + _state.value.hidden.filter { it !in order }
+        store.setOrder(full)
         val s = _state.value
-        _state.value = build(s.enabled, s.timeoutS, order, store.selectedGuid(), store.profiles())
+        _state.value = build(s.enabled, s.timeoutS, full, store.selectedGuid(), store.profiles())
     }
 
     private suspend fun save(operation: String, block: () -> Unit): Boolean = withContext(Dispatchers.IO) {
@@ -96,7 +139,11 @@ class AutoSwitchViewModel @JvmOverloads constructor(
     }
 
     companion object {
-        /** Builds the screen state from the saved list, the selected config and the saved configs. */
+        /**
+         * Builds the screen state: the saved list resolved against the saved configs the same way
+         * the VPN does it (one config per entry, repeats dropped, the main config left out), and
+         * what can be added.
+         */
         fun build(
             enabled: Boolean,
             timeoutS: Int,
@@ -104,23 +151,27 @@ class AutoSwitchViewModel @JvmOverloads constructor(
             selectedGuid: String?,
             profiles: List<Pair<String, ProfileItem>>,
         ): UiState {
-            val items = profiles.mapNotNull { (guid, p) ->
-                AutoSwitchPolicy.fingerprint(p)?.let { Item(guid, it, p.remarks, p.configType.name) }
+            val withFp = profiles.mapNotNull { (guid, p) -> AutoSwitchPolicy.fingerprint(p)?.let { Triple(guid, p, it) } }
+            val primary = withFp.firstOrNull { it.first == selectedGuid }
+                ?.let { (guid, p, fp) -> Item(fp, guid, p.remarks, p.configType.name) }
+            val distinct = order.distinct()
+            val hidden = distinct.filter { it == primary?.fingerprint }
+            val items = distinct.filter { it != primary?.fingerprint }.map { fp ->
+                val match = withFp.firstOrNull { it.third == fp }
+                if (match == null) Item(fp, null, "", "") else Item(fp, match.first, match.second.remarks, match.second.configType.name)
             }
-            val primary = items.firstOrNull { it.guid == selectedGuid }
-            // The same choice the VPN makes (AutoSwitchPolicy.pair): the first saved entry still
-            // matching a config that is not the main one; a 1.0.2 list of several works too.
-            val backupGuid = AutoSwitchPolicy.resolve(order, profiles).entries
-                .firstOrNull { it.fingerprint != primary?.fingerprint }?.guid
-            val backup = items.firstOrNull { it.guid == backupGuid }
+            val listed = items.map { it.fingerprint }.toSet()
+            val candidates = withFp
+                .filter { it.third != primary?.fingerprint }
+                .map { (guid, p, fp) -> Candidate(guid, fp, p.remarks, p.configType.name, fp in listed) }
             return UiState(
                 loading = false,
                 enabled = enabled,
                 timeoutS = timeoutS.takeIf { it in AutoSwitchPolicy.TIMEOUT_CHOICES_S } ?: AutoSwitchPolicy.DEFAULT_TIMEOUT_S,
                 primary = primary,
-                backup = backup,
-                backupMissing = backup == null && order.any { it != primary?.fingerprint },
-                candidates = items.filter { it.fingerprint != primary?.fingerprint },
+                items = items,
+                candidates = candidates,
+                hidden = hidden,
             )
         }
     }

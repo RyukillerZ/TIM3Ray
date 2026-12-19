@@ -108,7 +108,7 @@ object CoreServiceManager {
     @Volatile
     private var allFailedNoticeShown = false
 
-    /** TIM3Ray auto-switch: the session's main config (selected at connect); the backup runs while the selection differs. */
+    /** TIM3Ray auto-switch: the session's main config (selected at connect); a backup runs while the selection differs. */
     @Volatile
     private var primaryGuid: String? = null
 
@@ -116,7 +116,7 @@ object CoreServiceManager {
     @Volatile
     private var autoSelectedGuid: String? = null
 
-    /** TIM3Ray auto-switch: tests of the main config while the backup runs; null while the main one runs. */
+    /** TIM3Ray auto-switch: tests of the main config while a backup runs; null while the main one runs. */
     @Volatile
     private var recovery: AutoSwitchPolicy.Recovery? = null
 
@@ -549,7 +549,7 @@ object CoreServiceManager {
             reloadCore(allowStopped = true)
             currentCoroutineContext().ensureActive()
         } else if (probeOk && autoSwitchActive) {
-            // The backup carries traffic: see whether the main config works again.
+            // A backup carries traffic: see whether the main config works again.
             getService()?.let { runRecoveryStep(it) }
             currentCoroutineContext().ensureActive()
         }
@@ -710,8 +710,8 @@ object CoreServiceManager {
     }
 
     /**
-     * The session's main config and its backup, resolved to the configs saved now (GUIDs change
-     * when a subscription updates); see [AutoSwitchPolicy.pair].
+     * The session's main config and its backups in order, resolved to the configs saved now (GUIDs
+     * change when a subscription updates); see [AutoSwitchPolicy.chain].
      */
     private fun resolvedSwitchOrder(): List<AutoSwitchPolicy.Entry> {
         val primary = primaryGuid?.let { guid ->
@@ -720,7 +720,7 @@ object CoreServiceManager {
         val profiles = MmkvManager.decodeAllServerList().mapNotNull { guid ->
             MmkvManager.decodeServerConfig(guid)?.let { guid to it }
         }
-        return AutoSwitchPolicy.pair(primary, AutoSwitchPolicy.resolve(SettingsManager.getAutoSwitchOrder(), profiles).entries)
+        return AutoSwitchPolicy.chain(primary, AutoSwitchPolicy.resolve(SettingsManager.getAutoSwitchOrder(), profiles).entries)
     }
 
     /** Selects [guid] for the next core start and tells the UI; the stop path undoes it (see [restoreMainConfigSelection]). */
@@ -732,8 +732,8 @@ object CoreServiceManager {
     }
 
     /**
-     * After a config was confirmed: while the backup runs, keep (or start) testing the main
-     * config; when the backup took over soon after going back, hold it for a while first.
+     * After a config was confirmed: while a backup runs, keep (or start) testing the main
+     * config; when a backup took over soon after going back, hold it for a while first.
      */
     private fun trackRecovery() {
         val selected = MmkvManager.getSelectServer()
@@ -753,7 +753,7 @@ object CoreServiceManager {
     }
 
     /**
-     * One step of going back to the main config, run after a healthy probe of the backup:
+     * One step of going back to the main config, run after a healthy probe of a backup:
      * test the main config outside the tunnel when due, and once it passed enough times,
      * switch back while the tunnel is quiet (or after the wait limit).
      */
@@ -803,7 +803,7 @@ object CoreServiceManager {
         return AutoSwitchPolicy.isQuiet(before, total())
     }
 
-    /** Selects the main config again and confirms it like any switch; the backup takes over if it fails. */
+    /** Selects the main config again and confirms it like any switch; the backups take over if it fails. */
     private fun beginSwitchBack(service: Service, primary: String) {
         synchronized(watchdogLock) {
             if (!serviceActive || switchJob?.isActive == true) return
@@ -821,7 +821,7 @@ object CoreServiceManager {
     }
 
     /**
-     * At stop: when auto-switch left the backup selected, select the main config again so the
+     * At stop: when auto-switch left a backup selected, select the main config again so the
      * next connect starts from the user's choice. A config the user picked meanwhile is kept.
      */
     private fun restoreMainConfigSelection(service: Service) {

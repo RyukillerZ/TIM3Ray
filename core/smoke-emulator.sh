@@ -346,13 +346,15 @@ ssh_cases
 ssh_ready && ssh_stop_during_login_case
 ssh_failure_case
 
-# ---- auto-switch (1.0.3: the config selected on the main screen plus one backup) ----
-# A) main = SSH with a wrong password, backup = the working VLESS: connecting ends on the backup with
-#    no error dialog; hotspot and battery on it; Stop puts the main config back as the selection.
-# B) main = a VLESS on a port nothing listens on yet, backup = the working VLESS: it starts on the
-#    backup; then the port opens (a forwarder to the server) and, with the screen on, the app tests
-#    the main config outside the tunnel and goes back to it (two passed tests, ~6 min).
-# C) main = the wrong-password SSH, backup = the closed port: the start-error dialog says both failed.
+# ---- auto-switch (1.0.4: the config selected on the main screen plus backups, tried in order) ----
+# A) main = SSH with a wrong password, backups = 1. a VLESS on a closed port, 2. the working VLESS
+#    (the order is changed and changed back on screen first): connecting passes the main config and
+#    backup 1 and ends on backup 2 with no error dialog; hotspot and battery on it; Stop puts the main
+#    config back as the selection.
+# B) main = a VLESS on a port nothing listens on yet, same backups: it starts on a backup; then the
+#    port opens (a forwarder to the server) and, with the screen on, the app tests the main config
+#    outside the tunnel and goes back to it (two passed tests, ~6 min).
+# C) main = the wrong-password SSH, one backup = the closed port: the start-error dialog says none worked.
 as_name(){ echo "smoke-as$1"; }
 PR=18811   # the main config's port in B, opened during the test
 cat > fwd.py <<'PY'
@@ -380,9 +382,10 @@ as_select_main(){ # selects config $1 on the main screen (VPN off)
   adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 3
   tap_text "$1" || echo "  (could not select $1)"; sleep 1
 }
-as_choose_backup(){ # on the auto-switch screen: choose config $1 as the backup
-  tap_text "Choose backup" || tap_text "Change backup" || echo "  (no backup button: $(screen_text | cut -c1-200))"; sleep 2
-  tap_text "$1" || echo "  (could not pick $1)"; sleep 2
+as_add_backups(){ # on the auto-switch screen: add these configs as backups, in this order
+  tap_exact "Add backups" || echo "  (no Add backups button: $(screen_text | cut -c1-200))"; sleep 2
+  local n; for n in "$@"; do tap_text "$n" || echo "  (could not tick $n)"; sleep 1; done
+  tap_exact "Add" || echo "  (no Add button in the dialog)"; sleep 2
 }
 as_stop(){
   adb shell am broadcast -a $PKG.action.service -p $PKG --ei key 4 >/dev/null 2>&1
@@ -413,14 +416,20 @@ auto_switch_case(){
   # A) set up: main config on the main screen, backup and the switch on the auto-switch screen
   as_select_main "$(as_name 1-badssh)"
   as_screen; shot autoswitch-1-empty
-  as_choose_backup "$(as_name 3-good)"
+  as_add_backups "$(as_name 2-closed)" "$(as_name 3-good)"
   tap_text "When the main config carries no traffic" || echo "  (could not switch auto-switch on: $(screen_text | cut -c1-200))"; sleep 2
   shot autoswitch-2-set
+  # reorder: backup 2 up (now first), check after reopening, then back down
+  tap_text "Move $(as_name 3-good) up" || echo "  (no move-up button)"; sleep 2
   as_screen
-  local text; text=$(screen_text); shot autoswitch-3-reopened
-  echo "  auto-switch screen: $(echo "$text" | cut -c1-300)"
+  local text; text=$(screen_text)
+  check "auto-switch: moving a backup up is kept after reopening" sh -c "echo \"\$1\" | grep -q '\"1. $(as_name 3-good)\".*\"2. $(as_name 2-closed)\"'" _ "$text"
+  tap_text "Move $(as_name 3-good) down" || echo "  (no move-down button)"; sleep 2
+  as_screen
+  text=$(screen_text); shot autoswitch-3-reopened
+  echo "  auto-switch screen: $(echo "$text" | cut -c1-400)"
   check "auto-switch: main config is the one selected on the main screen" sh -c "echo \"\$1\" | grep -q '\"Main config\" \"$(as_name 1-badssh)\"'" _ "$text"
-  check "auto-switch: backup kept after reopening" sh -c "echo \"\$1\" | grep -q '\"Backup config\" \"$(as_name 3-good)\"'" _ "$text"
+  check "auto-switch: two backups in the user's order after reopening" sh -c "echo \"\$1\" | grep -q '\"1. $(as_name 2-closed)\".*\"2. $(as_name 3-good)\"'" _ "$text"
   # screen_text above dumped this screen to /sdcard/ui.xml; the only checkable control on it is the switch
   check "auto-switch: switch still on after reopening" sh -c "adb shell cat /sdcard/ui.xml | grep -q 'checked=\"true\"'"
 
@@ -433,10 +442,10 @@ auto_switch_case(){
   text=$(screen_text); shot autoswitch-4-connected
   adb logcat -d > "$OUT/logcat-autoswitch.txt" 2>/dev/null
   echo "  auto-switch: traffic flowed after ${took}s; screen: $(echo "$text" | cut -c1-200)"
-  check "auto-switch: from a wrong-password SSH main config it reaches the backup" sh -c "[ $got = yes ]"
-  # release builds log errors only, so the switch is counted as core starts (one per config tried)
+  check "auto-switch: from a wrong-password SSH main config it reaches the working backup" sh -c "[ $got = yes ]"
+  # release builds log errors only, so the switches are counted as core starts (one per config tried)
   echo "  auto-switch: core starts: $(grep -c 'Starting core successfully' "$OUT/logcat-autoswitch.txt")"
-  check "auto-switch: it moved from the main config to the backup" sh -c "[ \$(grep -c 'Starting core successfully' '$OUT/logcat-autoswitch.txt') -ge 2 ]"
+  check "auto-switch: it went main -> backup 1 (closed) -> backup 2" sh -c "[ \$(grep -c 'Starting core successfully' '$OUT/logcat-autoswitch.txt') -ge 3 ]"
   check "auto-switch: the SSH login failure did not open the error dialog" sh -c "! echo \"\$1\" | grep -q 'Could not connect'" _ "$text"
 
   # hotspot sharing on the backup (sharing was cleared with the app data)
@@ -488,20 +497,23 @@ auto_switch_case(){
   kill $FWD 2>/dev/null
   adb shell svc power stayon false
 
-  # C) both fail: backup = the closed port, main = the wrong-password SSH
+  # C) none works: remove the working backup (one backup left, the closed port), main = the wrong-password SSH
   as_select_main "$(as_name 1-badssh)"
-  as_screen; as_choose_backup "$(as_name 2-closed)"
-  text=$(screen_text); shot autoswitch-8-backup-closed
-  check "auto-switch: backup changed to the closed port" sh -c "echo \"\$1\" | grep -q '\"Backup config\" \"$(as_name 2-closed)\"'" _ "$text"
+  as_screen
+  local removed=no
+  for i in 1 2 3; do tap_text "Remove $(as_name 3-good) from the backups" && { removed=yes; break; }; sleep 2; done
+  sleep 2; text=$(screen_text); shot autoswitch-8-one-backup
+  echo "  auto-switch backups after remove ($removed): $(echo "$text" | cut -c1-300)"
+  check "auto-switch: one backup left (the closed port) after removing the working one" sh -c "[ $removed = yes ] && echo \"\$1\" | grep -q '\"1. $(as_name 2-closed)\"' && ! echo \"\$1\" | grep -q '$(as_name 3-good)'" _ "$text"
   as_select_main "$(as_name 1-badssh)"
   tap_text "Start service"
   text=""
-  for i in $(seq 1 20); do sleep 3; text=$(screen_text); echo "$text" | grep -q "Neither the main config nor the backup" && break; done
+  for i in $(seq 1 25); do sleep 3; text=$(screen_text); echo "$text" | grep -q "None of your configs" && break; done
   shot autoswitch-9-all-failed
   echo "$text" > "$W/dialog.txt"
   echo "  dialog: $(cut -c1-300 "$W/dialog.txt")"
-  check "auto-switch both failed: the error dialog says so" grep -q "Neither the main config nor the backup carried traffic" "$W/dialog.txt"
-  check "auto-switch both failed: the VPN is stopped" wait_until 20 sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+'"
+  check "auto-switch none worked: the error dialog says so" grep -q "None of your configs (main or backups) carried traffic" "$W/dialog.txt"
+  check "auto-switch none worked: the VPN is stopped" wait_until 20 sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+'"
   tap_text "Close"; sleep 1
 }
 auto_switch_case
