@@ -243,4 +243,28 @@ class AutoSwitchPolicyTest {
         // A hold pushes the first test of the main config past its end.
         assertEquals(5_000_000L, AutoSwitchPolicy.startRecovery(nowMs = 0L, holdUntil = 5_000_000L).nextCheckAt)
     }
+
+    @Test
+    fun restart_carriesTheSessionOn_onlyWhenAutoSwitchPickedTheConfigInUse() {
+        // on a backup auto-switch picked: carried
+        assertEquals(AutoSwitchPolicy.Carried("main", "b2"), AutoSwitchPolicy.carryOverRestart("main", "b2", "b2"))
+        // the user selected another config before the restart: start afresh with it
+        assertNull(AutoSwitchPolicy.carryOverRestart("main", "b2", "other"))
+        // on the main config, or auto-switch never picked one: nothing to carry
+        assertNull(AutoSwitchPolicy.carryOverRestart("main", "main", "main"))
+        assertNull(AutoSwitchPolicy.carryOverRestart("main", null, "main"))
+        assertNull(AutoSwitchPolicy.carryOverRestart(null, "b2", "b2"))
+    }
+
+    @Test
+    fun start_mainConfigComesFromTheRestart_whileItStillApplies() {
+        val carried = AutoSwitchPolicy.Carried("main", "b2")
+        assertEquals("main", AutoSwitchPolicy.sessionPrimary(carried, "b2", carriedPrimaryExists = true))
+        // the main config was deleted meanwhile, or the selection changed: the selection is the main config
+        assertEquals("b2", AutoSwitchPolicy.sessionPrimary(carried, "b2", carriedPrimaryExists = false))
+        assertEquals("other", AutoSwitchPolicy.sessionPrimary(carried, "other", carriedPrimaryExists = true))
+        // an ordinary start
+        assertEquals("sel", AutoSwitchPolicy.sessionPrimary(null, "sel", carriedPrimaryExists = false))
+        assertNull(AutoSwitchPolicy.sessionPrimary(null, null, carriedPrimaryExists = false))
+    }
 }

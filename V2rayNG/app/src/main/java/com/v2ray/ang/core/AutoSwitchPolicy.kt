@@ -173,6 +173,29 @@ object AutoSwitchPolicy {
         return listOf(primary) + order.filter { seen.add(it.fingerprint) }
     }
 
+    // ── Restarts ───────────────────────────────────────────────────────────────
+    // A restart (a setting or hotspot change, the notification's restart) stops and starts the
+    // service; it carries on with the config in use and the same main config. A real stop selects
+    // the main config again instead.
+
+    /** The main config and the config auto-switch put in use, carried over a restart. */
+    data class Carried(val primaryGuid: String, val inUseGuid: String)
+
+    /**
+     * At a restart's stop: what to carry over, or null to start afresh (auto-switch did not pick
+     * the config in use, or the user selected another config meanwhile).
+     */
+    fun carryOverRestart(primary: String?, autoSelected: String?, selected: String?): Carried? =
+        if (primary != null && autoSelected != null && selected == autoSelected && selected != primary) {
+            Carried(primary, autoSelected)
+        } else {
+            null
+        }
+
+    /** At a start: the session's main config, from a restart's [carried] state when it still applies. */
+    fun sessionPrimary(carried: Carried?, selected: String?, carriedPrimaryExists: Boolean): String? =
+        if (carried != null && carried.inUseGuid == selected && carriedPrimaryExists) carried.primaryGuid else selected
+
     // ── Going back to the main config ──────────────────────────────────────────
     // Checks ride on the watchdog's healthy probe, which runs every 3 min with the screen on and
     // not at all with it off, so these times are reached at the next probe after them.

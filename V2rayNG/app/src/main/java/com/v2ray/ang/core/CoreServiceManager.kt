@@ -128,6 +128,14 @@ object CoreServiceManager {
     @Volatile
     private var flapHoldUntil = 0L
 
+    /** TIM3Ray auto-switch: set while a restart stops the service, so the next start carries on. */
+    @Volatile
+    private var restarting = false
+
+    /** TIM3Ray auto-switch: the main config and the config in use, carried over a restart. */
+    @Volatile
+    private var carried: AutoSwitchPolicy.Carried? = null
+
     @Volatile
     private var screenOn = true
 
@@ -199,8 +207,15 @@ object CoreServiceManager {
         currentVpnInterface = vpnInterface
         startReported = false
         allFailedNoticeShown = false
-        primaryGuid = MmkvManager.getSelectServer()
-        autoSelectedGuid = null
+        val selectedNow = MmkvManager.getSelectServer()
+        restarting = false
+        val carry = carried
+        carried = null
+        primaryGuid = AutoSwitchPolicy.sessionPrimary(
+            carry, selectedNow, carry?.let { MmkvManager.decodeServerConfig(it.primaryGuid) } != null
+        )
+        // After a restart on a backup, the backup in use stays auto-selected, so a later stop selects the main config again.
+        autoSelectedGuid = if (primaryGuid != selectedNow) selectedNow else null
         recovery = null
         switchedBackAt = null
         flapHoldUntil = 0L
@@ -823,6 +838,7 @@ object CoreServiceManager {
     /**
      * At stop: when auto-switch left a backup selected, select the main config again so the
      * next connect starts from the user's choice. A config the user picked meanwhile is kept.
+     * A restart instead carries the session over (see [AutoSwitchPolicy.carryOverRestart]).
      */
     private fun restoreMainConfigSelection(service: Service) {
         val primary = primaryGuid
@@ -830,8 +846,16 @@ object CoreServiceManager {
         primaryGuid = null
         autoSelectedGuid = null
         recovery = null
-        if (primary == null || auto == null) return
         val selected = MmkvManager.getSelectServer()
+        if (restarting) {
+            restarting = false
+            carried = AutoSwitchPolicy.carryOverRestart(primary, auto, selected)
+            return
+        }
+        // A second stop of the same session finds nothing left; it must not drop what a restart carries.
+        if (primary == null) return
+        carried = null
+        if (auto == null) return
         if (selected != auto || selected == primary) return
         if (MmkvManager.decodeServerConfig(primary) == null) return
         MmkvManager.setSelectServer(primary)
@@ -1154,6 +1178,10 @@ object CoreServiceManager {
                     val pendingResult = goAsync()
                     CoroutineScope(Dispatchers.Default).launch {
                         try {
+                            // TIM3Ray auto-switch: the stop keeps the session for the start below. The stop
+                            // consumes the flag (in proxy-only and root mode it runs later, from onDestroy)
+                            // and the next start clears it.
+                            restarting = true
                             serviceControl.stopService()
                             delay(500L)
                             LauncherManager.startService(serviceControl.getService())

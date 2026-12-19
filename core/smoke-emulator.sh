@@ -448,7 +448,9 @@ auto_switch_case(){
   check "auto-switch: it went main -> backup 1 (closed) -> backup 2" sh -c "[ \$(grep -c 'Starting core successfully' '$OUT/logcat-autoswitch.txt') -ge 3 ]"
   check "auto-switch: the SSH login failure did not open the error dialog" sh -c "! echo \"\$1\" | grep -q 'Could not connect'" _ "$text"
 
-  # hotspot sharing on the backup (sharing was cleared with the app data)
+  # hotspot sharing on the backup (sharing was cleared with the app data). Turning it on restarts the
+  # VPN; the restart must carry on with the backup in use, not start again from the main config.
+  local cs_before; cs_before=$(core_starts)
   adb shell am start -W -n $PKG/com.v2ray.ang.ui.HotspotActivity >/dev/null 2>&1; sleep 2
   tap_text "Share VPN with hotspot devices" || echo "  (no hotspot switch)"
   sleep 4; wait_until 40 tun_up; sleep 5
@@ -456,6 +458,9 @@ auto_switch_case(){
   local port; port=$(echo "$text" | grep -o 'Port: [0-9]*' | head -1 | grep -o '[0-9]*')
   if [ -n "$port" ]; then hotspot_checks "$port" "-switch" example.org
   else echo "FAIL hotspot-switch: no port on the hotspot screen: $(echo "$text" | cut -c1-200)"; fail=1; fi
+  local cs_after; cs_after=$(core_starts)
+  echo "  auto-switch: core starts across the hotspot restart: $((cs_after - cs_before))"
+  check "auto-switch: a restart on a backup keeps that backup (one core start, no switching)" sh -c "[ $((cs_after - cs_before)) -eq 1 ]"
   battery_gate auto-switch
 
   # Stop while on the backup: the main config is the selection again
