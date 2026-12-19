@@ -15,8 +15,8 @@ android {
         targetSdk = 37
         // TIM3Ray: versionName restarted at 1.0.0 for the clean release; versionCode keeps rising
         // (after 1.0.8 = 108) so a new build still installs as an update over any earlier one.
-        versionCode = 116
-        versionName = "1.0.2"
+        versionCode = 117
+        versionName = "1.0.3"
 
         val abiFilterList = (properties["ABI_FILTERS"] as? String)?.split(';')
         // TIM3Ray: -PUNIVERSAL_ABIS="arm64-v8a;armeabi-v7a" builds ONE APK for every phone (named

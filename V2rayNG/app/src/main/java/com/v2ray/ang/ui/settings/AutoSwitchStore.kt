@@ -2,6 +2,7 @@ package com.v2ray.ang.ui.settings
 
 import android.app.Application
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.core.AutoSwitchPolicy
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
@@ -18,12 +19,15 @@ interface AutoSwitchStore {
     fun timeoutS(): Int
     fun setTimeoutS(seconds: Int)
 
-    /** The user's list as config fingerprints, in order. */
+    /** The saved list as config fingerprints; since 1.0.3 it holds the backup only (see [AutoSwitchPolicy.pair]). */
     fun order(): List<String>
     fun setOrder(fingerprints: List<String>)
 
     /** Every saved config as (GUID, profile), in the main list's order. */
     fun profiles(): List<Pair<String, ProfileItem>>
+
+    /** GUID of the config selected on the main screen (auto-switch's main config), if any. */
+    fun selectedGuid(): String?
 
     /** Tells a running VPN daemon to re-read the options; nothing happens when the VPN is off. */
     fun notifyDaemon()
@@ -43,6 +47,8 @@ class DefaultAutoSwitchStore(private val application: Application) : AutoSwitchS
 
     override fun profiles(): List<Pair<String, ProfileItem>> =
         MmkvManager.decodeAllServerList().mapNotNull { guid -> MmkvManager.decodeServerConfig(guid)?.let { guid to it } }
+
+    override fun selectedGuid(): String? = MmkvManager.getSelectServer()
 
     override fun notifyDaemon() {
         MessageHelper.sendMsg2Service(application, AppConfig.MSG_TIM3_SETTINGS_CHANGED, "")

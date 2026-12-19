@@ -12,6 +12,11 @@ import java.security.MessageDigest
  * The user's list is stored as config fingerprints, not GUIDs: a subscription update gives every
  * config a new GUID, while a fingerprint (type, server, port and transport, without the name or
  * credentials) survives it, so the list still finds the configs after an update or a renewal.
+ *
+ * Since 1.0.3 the main config is the one selected on the main screen and the list holds one
+ * backup. A 1.0.2 list of several configs still works: its first entry that still matches a
+ * saved config and is not the main config is the backup ([pair]). While the backup runs, the main config is tested
+ * outside the tunnel and taken back once it works again ([Recovery]).
  */
 object AutoSwitchPolicy {
 
@@ -155,6 +160,95 @@ object AutoSwitchPolicy {
     /** The chosen probe budget in ms, falling back to the default for an unknown value. */
     fun timeoutMs(seconds: Int?): Long =
         (seconds?.takeIf { it in TIMEOUT_CHOICES_S } ?: DEFAULT_TIMEOUT_S) * 1_000L
+
+    /**
+     * The configs a session switches between: the main one first, then the backup, which is the
+     * first saved entry still matching a config ([resolve]) that is not the main config.
+     */
+    fun pair(primary: Entry?, order: List<Entry>): List<Entry> {
+        if (primary == null) return emptyList()
+        val backup = order.firstOrNull { it.fingerprint != primary.fingerprint } ?: return listOf(primary)
+        return listOf(primary, backup)
+    }
+
+    // ── Going back to the main config ──────────────────────────────────────────
+    // Checks ride on the watchdog's healthy probe, which runs every 3 min with the screen on and
+    // not at all with it off, so these times are reached at the next probe after them.
+
+    /** First test of the main config after the backup took over. */
+    const val RECOVERY_FIRST_CHECK_MS = 3 * 60_000L
+
+    /** Between tests while the main config still fails. */
+    const val RECOVERY_INTERVAL_MS = 6 * 60_000L
+
+    /** Between tests once it failed [RECOVERY_SLOW_AFTER_FAILS] times in a row. */
+    const val RECOVERY_SLOW_INTERVAL_MS = 15 * 60_000L
+    const val RECOVERY_SLOW_AFTER_FAILS = 3
+
+    /** Passed tests in a row before going back; the second is made at the next probe. */
+    const val RECOVERY_PASSES = 2
+
+    /** Going back waits for a quiet tunnel at most this long, then goes anyway. */
+    const val SWITCH_BACK_DEADLINE_MS = 15 * 60_000L
+
+    /** The main config failing this soon after going back is flapping... */
+    const val FLAP_WINDOW_MS = 10 * 60_000L
+
+    /** ...so the backup is kept this long before the main config is tested again. */
+    const val FLAP_HOLD_MS = 30 * 60_000L
+
+    /** Quiet tunnel: at most [QUIET_MAX_BYTES] in and out over [QUIET_SAMPLE_MS] (about 4 KB/s). */
+    const val QUIET_SAMPLE_MS = 5_000L
+    const val QUIET_MAX_BYTES = 20_000L
+
+    data class Recovery(
+        /** Tests passed in a row. */
+        val passes: Int = 0,
+        /** Tests failed in a row. */
+        val fails: Int = 0,
+        /** Earliest time of the next test. */
+        val nextCheckAt: Long,
+        /** When enough tests passed; going back waits for a quiet tunnel from then on. */
+        val readySince: Long? = null,
+    )
+
+    /** The backup took over at [nowMs]; [holdUntil] is a flapping hold still running, or 0. */
+    fun startRecovery(nowMs: Long, holdUntil: Long = 0L): Recovery =
+        Recovery(nextCheckAt = maxOf(nowMs + RECOVERY_FIRST_CHECK_MS, holdUntil))
+
+    /** Whether to test the main config now. */
+    fun recoveryCheckDue(r: Recovery, nowMs: Long): Boolean = r.readySince == null && nowMs >= r.nextCheckAt
+
+    /** The state after one test of the main config. */
+    fun afterRecoveryCheck(r: Recovery, passed: Boolean, nowMs: Long): Recovery {
+        if (passed) {
+            val passes = r.passes + 1
+            val ready = passes >= RECOVERY_PASSES
+            return Recovery(passes = passes, fails = 0, nextCheckAt = nowMs, readySince = if (ready) nowMs else null)
+        }
+        val fails = r.fails + 1
+        val wait = if (fails >= RECOVERY_SLOW_AFTER_FAILS) RECOVERY_SLOW_INTERVAL_MS else RECOVERY_INTERVAL_MS
+        return Recovery(passes = 0, fails = fails, nextCheckAt = nowMs + wait)
+    }
+
+    /** Go back now: the main config is confirmed and the tunnel is quiet, or waiting took too long. */
+    fun shouldSwitchBack(r: Recovery, tunnelQuiet: Boolean, nowMs: Long): Boolean {
+        val since = r.readySince ?: return false
+        return tunnelQuiet || nowMs - since >= SWITCH_BACK_DEADLINE_MS
+    }
+
+    /** Traffic of the app (the tunnel's sockets) over one sample; unknown counts as busy. */
+    fun isQuiet(bytesBefore: Long, bytesAfter: Long): Boolean {
+        if (bytesBefore < 0 || bytesAfter < 0) return false
+        return bytesAfter - bytesBefore <= QUIET_MAX_BYTES
+    }
+
+    /**
+     * The backup took over again at [nowMs], [sinceSwitchBackMs] after the session went back to
+     * the main config (null if it never did): the end of the hold, or 0 for none.
+     */
+    fun flapHoldUntil(sinceSwitchBackMs: Long?, nowMs: Long): Long =
+        if (sinceSwitchBackMs != null && sinceSwitchBackMs in 0..FLAP_WINDOW_MS) nowMs + FLAP_HOLD_MS else 0L
 
     /**
      * Key for "the last config that worked here": the kind of network and, for mobile data, the

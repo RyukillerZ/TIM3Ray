@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.TrafficStats
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -107,6 +108,26 @@ object CoreServiceManager {
     @Volatile
     private var allFailedNoticeShown = false
 
+    /** TIM3Ray auto-switch: the session's main config (selected at connect); the backup runs while the selection differs. */
+    @Volatile
+    private var primaryGuid: String? = null
+
+    /** TIM3Ray auto-switch: the config auto-switch itself selected last, so a stop can put the main one back. */
+    @Volatile
+    private var autoSelectedGuid: String? = null
+
+    /** TIM3Ray auto-switch: tests of the main config while the backup runs; null while the main one runs. */
+    @Volatile
+    private var recovery: AutoSwitchPolicy.Recovery? = null
+
+    /** TIM3Ray auto-switch: when this session last went back to the main config, for the flapping hold. */
+    @Volatile
+    private var switchedBackAt: Long? = null
+
+    /** TIM3Ray auto-switch: no main-config tests before this time (it flapped). */
+    @Volatile
+    private var flapHoldUntil = 0L
+
     @Volatile
     private var screenOn = true
 
@@ -178,6 +199,11 @@ object CoreServiceManager {
         currentVpnInterface = vpnInterface
         startReported = false
         allFailedNoticeShown = false
+        primaryGuid = MmkvManager.getSelectServer()
+        autoSelectedGuid = null
+        recovery = null
+        switchedBackAt = null
+        flapHoldUntil = 0L
         autoSwitchActive = decideAutoSwitch()
         launchCore(service, vpnInterface)
         // Before the monitor registers, so an early handover is not refused by reloadCore().
@@ -349,6 +375,7 @@ object CoreServiceManager {
             browserDialer = null
         }
 
+        restoreMainConfigSelection(service)
         MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_STOP_SUCCESS, "")
         NotificationManager.cancelNotification()
 
@@ -521,16 +548,20 @@ object CoreServiceManager {
             )
             reloadCore(allowStopped = true)
             currentCoroutineContext().ensureActive()
+        } else if (probeOk && autoSwitchActive) {
+            // The backup carries traffic: see whether the main config works again.
+            getService()?.let { runRecoveryStep(it) }
+            currentCoroutineContext().ensureActive()
         }
         ReconnectPolicy.nextProbeDelayMs(watchdogFailures, screenOn)?.let { scheduleProbe(it) }
     }
 
     // ── TIM3Ray auto-switch ────────────────────────────────────────────────────
 
-    /** Whether this session switches configs: read from settings and the selected config only. */
+    /** Whether this session switches configs: read from settings and the session's main config only. */
     private fun decideAutoSwitch(): Boolean {
         if (!SettingsManager.isAutoSwitchEnabled()) return false
-        val selected = MmkvManager.getSelectServer()?.let { MmkvManager.decodeServerConfig(it) } ?: return false
+        val selected = (primaryGuid ?: MmkvManager.getSelectServer())?.let { MmkvManager.decodeServerConfig(it) } ?: return false
         return AutoSwitchPolicy.isActive(
             enabled = true,
             selectedType = selected.configType,
@@ -561,11 +592,10 @@ object CoreServiceManager {
      * Checks the running config and, while it carries no traffic, moves through the user's list:
      * select the next config, reload the core (the watchdog's path, so every run mode and the
      * hotspot proxy carry on), check again. Ends at the first config that works or once every
-     * config was tried.
+     * config was tried. [roundStartGuid]: the config before the round, for the "now using" notice.
      */
-    private suspend fun runSwitchRound(service: Service, initial: Boolean) {
+    private suspend fun runSwitchRound(service: Service, initial: Boolean, roundStartGuid: String? = MmkvManager.getSelectServer()) {
         val tried = HashSet<String>()
-        val roundStartGuid = MmkvManager.getSelectServer()
         if (initial) {
             switchCooldown.clear()
             if (preselectForNetwork(service) != null) reloadCore(allowStopped = true)
@@ -596,8 +626,7 @@ object CoreServiceManager {
                 AppConfig.TAG,
                 "StartCore-Manager: Auto-switch: config carried no traffic, trying the next one (from=$guid, to=${next.guid})"
             )
-            MmkvManager.setSelectServer(next.guid)
-            MessageHelper.sendMsg2UI(service, AppConfig.MSG_TIM3_SERVER_SWITCHED, next.guid)
+            selectForSwitch(service, next.guid)
             reloadCore(allowStopped = true)
             currentCoroutineContext().ensureActive()
         }
@@ -641,6 +670,7 @@ object CoreServiceManager {
             switchCooldown.remove(it)
             SettingsManager.setAutoSwitchLastSuccess(currentNetworkKey(service), it)
         }
+        trackRecovery()
         watchdogFailures = 0
         if (!startReported) {
             startReported = true
@@ -679,12 +709,133 @@ object CoreServiceManager {
         ReconnectPolicy.nextProbeDelayMs(watchdogFailures, screenOn)?.let { scheduleProbe(it) }
     }
 
-    /** The user's list resolved to the configs saved now (GUIDs change when a subscription updates). */
+    /**
+     * The session's main config and its backup, resolved to the configs saved now (GUIDs change
+     * when a subscription updates); see [AutoSwitchPolicy.pair].
+     */
     private fun resolvedSwitchOrder(): List<AutoSwitchPolicy.Entry> {
+        val primary = primaryGuid?.let { guid ->
+            MmkvManager.decodeServerConfig(guid)?.let { AutoSwitchPolicy.fingerprint(it) }?.let { AutoSwitchPolicy.Entry(guid, it) }
+        }
         val profiles = MmkvManager.decodeAllServerList().mapNotNull { guid ->
             MmkvManager.decodeServerConfig(guid)?.let { guid to it }
         }
-        return AutoSwitchPolicy.resolve(SettingsManager.getAutoSwitchOrder(), profiles).entries
+        return AutoSwitchPolicy.pair(primary, AutoSwitchPolicy.resolve(SettingsManager.getAutoSwitchOrder(), profiles).entries)
+    }
+
+    /** Selects [guid] for the next core start and tells the UI; the stop path undoes it (see [restoreMainConfigSelection]). */
+    private fun selectForSwitch(service: Service, guid: String) {
+        if (!serviceActive) return
+        autoSelectedGuid = guid
+        MmkvManager.setSelectServer(guid)
+        MessageHelper.sendMsg2UI(service, AppConfig.MSG_TIM3_SERVER_SWITCHED, guid)
+    }
+
+    /**
+     * After a config was confirmed: while the backup runs, keep (or start) testing the main
+     * config; when the backup took over soon after going back, hold it for a while first.
+     */
+    private fun trackRecovery() {
+        val selected = MmkvManager.getSelectServer()
+        if (selected == null || selected == primaryGuid) {
+            recovery = null
+            return
+        }
+        if (recovery != null) return
+        val now = System.currentTimeMillis()
+        val hold = AutoSwitchPolicy.flapHoldUntil(switchedBackAt?.let { now - it }, now)
+        if (hold > 0) {
+            flapHoldUntil = hold
+            LogUtil.w(AppConfig.TAG, "StartCore-Manager: Auto-switch: main config failed soon after going back, keeping the backup for 30 min (guid=$primaryGuid)")
+        }
+        switchedBackAt = null
+        recovery = AutoSwitchPolicy.startRecovery(now, flapHoldUntil)
+    }
+
+    /**
+     * One step of going back to the main config, run after a healthy probe of the backup:
+     * test the main config outside the tunnel when due, and once it passed enough times,
+     * switch back while the tunnel is quiet (or after the wait limit).
+     */
+    private suspend fun runRecoveryStep(service: Service) {
+        val primary = primaryGuid ?: return
+        if (MmkvManager.getSelectServer() == primary) {
+            recovery = null
+            return
+        }
+        var state = recovery ?: return
+        if (AutoSwitchPolicy.recoveryCheckDue(state, System.currentTimeMillis())) {
+            val passed = try {
+                SpeedtestManager.realPing(service, primary) >= 0
+            } catch (e: Exception) {
+                LogUtil.w(AppConfig.TAG, "StartCore-Manager: Auto-switch: main config test failed (phase=recovery, guid=$primary)", e)
+                false
+            }
+            currentCoroutineContext().ensureActive()
+            if (!serviceActive || recovery !== state) return
+            state = AutoSwitchPolicy.afterRecoveryCheck(state, passed, System.currentTimeMillis())
+            recovery = state
+            LogUtil.i(
+                AppConfig.TAG,
+                "StartCore-Manager: Auto-switch: main config test passed=$passed (passes=${state.passes}, fails=${state.fails}, guid=$primary)"
+            )
+        }
+        if (state.readySince == null) return
+        val quiet = isTunnelQuiet()
+        currentCoroutineContext().ensureActive()
+        if (!serviceActive || recovery !== state) return
+        if (AutoSwitchPolicy.shouldSwitchBack(state, quiet, System.currentTimeMillis())) beginSwitchBack(service, primary)
+    }
+
+    /**
+     * The app's traffic over a short sample. The tunnel's server connections belong to this app,
+     * so a low count means nothing (a call, a download) would be cut by switching now.
+     */
+    private suspend fun isTunnelQuiet(): Boolean {
+        val uid = android.os.Process.myUid()
+        fun total(): Long {
+            val rx = TrafficStats.getUidRxBytes(uid)
+            val tx = TrafficStats.getUidTxBytes(uid)
+            return if (rx < 0 || tx < 0) -1L else rx + tx
+        }
+        val before = total()
+        delay(AutoSwitchPolicy.QUIET_SAMPLE_MS)
+        return AutoSwitchPolicy.isQuiet(before, total())
+    }
+
+    /** Selects the main config again and confirms it like any switch; the backup takes over if it fails. */
+    private fun beginSwitchBack(service: Service, primary: String) {
+        synchronized(watchdogLock) {
+            if (!serviceActive || switchJob?.isActive == true) return
+            switchJob = watchdogScope.launch {
+                val from = MmkvManager.getSelectServer()
+                LogUtil.w(AppConfig.TAG, "StartCore-Manager: Auto-switch: main config works again, going back (from=$from, to=$primary)")
+                recovery = null
+                switchedBackAt = System.currentTimeMillis()
+                selectForSwitch(service, primary)
+                reloadCore(allowStopped = true)
+                currentCoroutineContext().ensureActive()
+                runSwitchRound(service, initial = false, roundStartGuid = from)
+            }
+        }
+    }
+
+    /**
+     * At stop: when auto-switch left the backup selected, select the main config again so the
+     * next connect starts from the user's choice. A config the user picked meanwhile is kept.
+     */
+    private fun restoreMainConfigSelection(service: Service) {
+        val primary = primaryGuid
+        val auto = autoSelectedGuid
+        primaryGuid = null
+        autoSelectedGuid = null
+        recovery = null
+        if (primary == null || auto == null) return
+        val selected = MmkvManager.getSelectServer()
+        if (selected != auto || selected == primary) return
+        if (MmkvManager.decodeServerConfig(primary) == null) return
+        MmkvManager.setSelectServer(primary)
+        MessageHelper.sendMsg2UI(service, AppConfig.MSG_TIM3_SERVER_SWITCHED, primary)
     }
 
     /**
@@ -698,8 +849,7 @@ object CoreServiceManager {
         val target = AutoSwitchPolicy.startGuid(selectedFp, resolvedSwitchOrder(), last) ?: return null
         if (target == guid) return null
         LogUtil.i(AppConfig.TAG, "StartCore-Manager: Auto-switch: using the config that last worked on this network (guid=$target)")
-        MmkvManager.setSelectServer(target)
-        MessageHelper.sendMsg2UI(service, AppConfig.MSG_TIM3_SERVER_SWITCHED, target)
+        selectForSwitch(service, target)
         return target
     }
 

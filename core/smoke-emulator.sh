@@ -346,101 +346,162 @@ ssh_cases
 ssh_ready && ssh_stop_during_login_case
 ssh_failure_case
 
-# ---- 1.0.2 auto-switch, set up on its screen like a user would. Three configs in this order:
-# an SSH account with a wrong password, a VLESS on a closed port, the working VLESS. Connecting on
-# the first must end on the third with no error dialog; then hotspot sharing and battery on it;
-# then, with the working one removed, every config fails and the start-error dialog says so. ----
+# ---- auto-switch (1.0.3: the config selected on the main screen plus one backup) ----
+# A) main = SSH with a wrong password, backup = the working VLESS: connecting ends on the backup with
+#    no error dialog; hotspot and battery on it; Stop puts the main config back as the selection.
+# B) main = a VLESS on a port nothing listens on yet, backup = the working VLESS: it starts on the
+#    backup; then the port opens (a forwarder to the server) and, with the screen on, the app tests
+#    the main config outside the tunnel and goes back to it (two passed tests, ~6 min).
+# C) main = the wrong-password SSH, backup = the closed port: the start-error dialog says both failed.
 as_name(){ echo "smoke-as$1"; }
+PR=18811   # the main config's port in B, opened during the test
+cat > fwd.py <<'PY'
+import asyncio, sys
+listen, target = int(sys.argv[1]), int(sys.argv[2])
+async def pipe(r, w):
+    try:
+        while (b := await r.read(65536)):
+            w.write(b); await w.drain()
+    except Exception: pass
+    finally: w.close()
+async def handle(r, w):
+    open("fwd.log", "a").write("conn\n")
+    try: tr, tw = await asyncio.open_connection("127.0.0.1", target)
+    except Exception: w.close(); return
+    await asyncio.gather(pipe(r, tw), pipe(tr, w))
+async def main():
+    server = await asyncio.start_server(handle, "0.0.0.0", listen)
+    async with server: await server.serve_forever()
+asyncio.run(main())
+PY
+as_screen(){ adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PKG/com.v2ray.ang.ui.settings.AutoSwitchActivity >/dev/null 2>&1; sleep 3; }
+as_select_main(){ # selects config $1 on the main screen (VPN off)
+  adb shell am force-stop $PKG; sleep 1
+  adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 3
+  tap_text "$1" || echo "  (could not select $1)"; sleep 1
+}
+as_choose_backup(){ # on the auto-switch screen: choose config $1 as the backup
+  tap_text "Choose backup" || tap_text "Change backup" || echo "  (no backup button: $(screen_text | cut -c1-200))"; sleep 2
+  tap_text "$1" || echo "  (could not pick $1)"; sleep 2
+}
+as_stop(){
+  adb shell am broadcast -a $PKG.action.service -p $PKG --ei key 4 >/dev/null 2>&1
+  wait_until 20 sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+'"
+}
+as_request(){ # path: one request through the VPN; true when the web target saw it
+  adb shell "printf 'GET $1 HTTP/1.0\r\n\r\n' | nc -w 6 93.184.215.14 80" >/dev/null 2>&1
+  grep -qx "$1" web.log
+}
+as_wait_traffic(){ # path, tries: the request crosses within tries x 3 s
+  local i; for i in $(seq 1 "$2"); do sleep 3; tun_up || continue; as_request "$1" && return 0; done; return 1
+}
+core_starts(){ adb logcat -d 2>/dev/null | grep -c 'Starting core successfully'; }
 auto_switch_case(){
   if ! ssh_ready; then echo "SKIP auto-switch: needs the SSH test servers"; return; fi
   adb shell am force-stop $PKG
   adb shell pm clear $PKG >/dev/null 2>&1
   adb shell appops set $PKG ACTIVATE_VPN allow; adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
   local q="path=%2Fxvlessntls&security=none&encryption=none&host=my.tim3.org&type=ws"
-  local links; links=$(printf '%s\n%s\n%s' \
+  local links; links=$(printf '%s\n%s\n%s\n%s' \
     "ssh://$SSH_USER:wrong-password@$ADDR:2299#$(as_name 1-badssh)" \
     "vless://$U@$ADDR:1?$q#$(as_name 2-closed)" \
-    "vless://$U@$ADDR:$PA?$q#$(as_name 3-good)")
+    "vless://$U@$ADDR:$PA?$q#$(as_name 3-good)" \
+    "vless://$U@$ADDR:$PR?$q#$(as_name 4-later)")
   adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$(urlq "$links")' $PKG" >/dev/null 2>&1
-  sleep 4; adb shell am force-stop $PKG; sleep 1
+  sleep 4
 
-  adb shell am start -W -n $PKG/com.v2ray.ang.ui.settings.AutoSwitchActivity >/dev/null 2>&1; sleep 3
-  shot autoswitch-1-empty
-  tap_exact "Add configs" || echo "  (no Add configs button: $(screen_text | cut -c1-200))"; sleep 2
-  local n; for n in 1-badssh 2-closed 3-good; do tap_text "$(as_name $n)" || echo "  (could not tick $(as_name $n))"; sleep 1; done
-  shot autoswitch-2-picker
-  tap_exact "Add" || echo "  (no Add button in the dialog)"; sleep 2
-  tap_text "When a config carries no traffic" || echo "  (could not switch auto-switch on)"; sleep 2
-  shot autoswitch-3-set
-  # persisted: close the screen, open it again, read it back
-  adb shell am force-stop $PKG; sleep 1
-  adb shell am start -W -n $PKG/com.v2ray.ang.ui.settings.AutoSwitchActivity >/dev/null 2>&1; sleep 3
-  local text; text=$(screen_text); shot autoswitch-4-reopened
+  # A) set up: main config on the main screen, backup and the switch on the auto-switch screen
+  as_select_main "$(as_name 1-badssh)"
+  as_screen; shot autoswitch-1-empty
+  as_choose_backup "$(as_name 3-good)"
+  tap_text "When the main config carries no traffic" || echo "  (could not switch auto-switch on: $(screen_text | cut -c1-200))"; sleep 2
+  shot autoswitch-2-set
+  as_screen
+  local text; text=$(screen_text); shot autoswitch-3-reopened
   echo "  auto-switch screen: $(echo "$text" | cut -c1-300)"
-  check "auto-switch: list kept in the user's order after reopening" sh -c "echo \"\$1\" | grep -q '1. $(as_name 1-badssh).*2. $(as_name 2-closed).*3. $(as_name 3-good)'" _ "$text"
+  check "auto-switch: main config is the one selected on the main screen" sh -c "echo \"\$1\" | grep -q '\"Main config\" \"$(as_name 1-badssh)\"'" _ "$text"
+  check "auto-switch: backup kept after reopening" sh -c "echo \"\$1\" | grep -q '\"Backup config\" \"$(as_name 3-good)\"'" _ "$text"
   # screen_text above dumped this screen to /sdcard/ui.xml; the only checkable control on it is the switch
   check "auto-switch: switch still on after reopening" sh -c "adb shell cat /sdcard/ui.xml | grep -q 'checked=\"true\"'"
 
-  # connect on the wrong-password SSH, from the main screen
-  adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 3
+  as_select_main "$(as_name 1-badssh)"
   adb logcat -c
-  tap_text "$(as_name 1-badssh)"; sleep 1
   local t0; t0=$(date +%s)
   tap_text "Start service" || echo "  (no Start button: $(screen_text | cut -c1-200))"
-  local got=no i
-  for i in $(seq 1 20); do
-    sleep 3
-    tun_up || continue
-    adb shell "printf 'GET /smoke-autoswitch HTTP/1.0\r\n\r\n' | nc -w 6 93.184.215.14 80" >/dev/null 2>&1
-    grep -qx /smoke-autoswitch web.log && { got=yes; break; }
-  done
+  local got=no; as_wait_traffic /smoke-autoswitch 20 && got=yes
   local took=$(( $(date +%s) - t0 ))
-  text=$(screen_text); shot autoswitch-5-connected
+  text=$(screen_text); shot autoswitch-4-connected
   adb logcat -d > "$OUT/logcat-autoswitch.txt" 2>/dev/null
   echo "  auto-switch: traffic flowed after ${took}s; screen: $(echo "$text" | cut -c1-200)"
-  grep -E "Auto-switch|SSH login failed" "$OUT/logcat-autoswitch.txt" | cut -c1-220 | sed 's/^/    /' | head -8
-  check "auto-switch: from a wrong-password SSH it reaches the working config" sh -c "[ $got = yes ]"
-  # release builds log errors only, so the switches are counted as core starts (one per config tried)
+  check "auto-switch: from a wrong-password SSH main config it reaches the backup" sh -c "[ $got = yes ]"
+  # release builds log errors only, so the switch is counted as core starts (one per config tried)
   echo "  auto-switch: core starts: $(grep -c 'Starting core successfully' "$OUT/logcat-autoswitch.txt")"
-  check "auto-switch: it moved on twice (SSH, then the closed port)" sh -c "[ \$(grep -c 'Starting core successfully' '$OUT/logcat-autoswitch.txt') -ge 3 ]"
+  check "auto-switch: it moved from the main config to the backup" sh -c "[ \$(grep -c 'Starting core successfully' '$OUT/logcat-autoswitch.txt') -ge 2 ]"
   check "auto-switch: the SSH login failure did not open the error dialog" sh -c "! echo \"\$1\" | grep -q 'Could not connect'" _ "$text"
 
-  # hotspot sharing on the config it switched to (sharing was cleared with the app data)
+  # hotspot sharing on the backup (sharing was cleared with the app data)
   adb shell am start -W -n $PKG/com.v2ray.ang.ui.HotspotActivity >/dev/null 2>&1; sleep 2
   tap_text "Share VPN with hotspot devices" || echo "  (no hotspot switch)"
   sleep 4; wait_until 40 tun_up; sleep 5
-  text=$(screen_text); shot autoswitch-6-hotspot
+  text=$(screen_text); shot autoswitch-5-hotspot
   local port; port=$(echo "$text" | grep -o 'Port: [0-9]*' | head -1 | grep -o '[0-9]*')
   if [ -n "$port" ]; then hotspot_checks "$port" "-switch" example.org
   else echo "FAIL hotspot-switch: no port on the hotspot screen: $(echo "$text" | cut -c1-200)"; fail=1; fi
   battery_gate auto-switch
 
-  # every config fails: remove the working one, start again on the first
-  adb shell am broadcast -a $PKG.action.service -p $PKG --ei key 4 >/dev/null 2>&1
-  if wait_until 20 sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+'"; then echo "  auto-switch: VPN stopped before the all-fail run"
-  else echo "  auto-switch: VPN still up after Stop"; fi
-  # the hotspot screen is on top of the app's task: a fresh start opens the auto-switch screen in front
-  adb shell am force-stop $PKG; sleep 1
-  adb shell am start -W -n $PKG/com.v2ray.ang.ui.settings.AutoSwitchActivity >/dev/null 2>&1; sleep 3
-  local removed=no
-  for i in 1 2 3 4 5; do
-    if tap_text "Remove $(as_name 3-good) from auto-switch"; then removed=yes; break; fi
-    sleep 2
+  # Stop while on the backup: the main config is the selection again
+  as_stop || echo "  auto-switch: VPN still up after Stop"
+  as_screen; text=$(screen_text); shot autoswitch-6-after-stop
+  echo "  auto-switch screen after Stop: $(echo "$text" | cut -c1-200)"
+  check "auto-switch: after Stop the main config is selected again (not the backup)" sh -c "echo \"\$1\" | grep -q '\"Main config\" \"$(as_name 1-badssh)\"'" _ "$text"
+
+  # B) going back to the main config once it works; the screen stays on, as checks need it
+  adb shell svc power stayon true; adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard 2>/dev/null
+  : > fwd.log
+  as_select_main "$(as_name 4-later)"
+  adb logcat -c
+  tap_text "Start service" || echo "  (no Start button: $(screen_text | cut -c1-200))"
+  got=no; as_wait_traffic /smoke-sb-backup 20 && got=yes
+  local before; before=$(core_starts)
+  check "switch-back: with the main config down it starts on the backup" sh -c "[ $got = yes ] && [ $before -ge 2 ]"
+  python3 fwd.py $PR $PA & local FWD=$!
+  echo "  switch-back: main config's port opened $(date +%T); core starts so far: $before"
+  local t1 back=no i; t1=$(date +%s)
+  for i in $(seq 1 60); do
+    sleep 10
+    [ "$(core_starts)" -gt "$before" ] && { back=yes; break; }
   done
-  sleep 2; text=$(screen_text); shot autoswitch-6b-removed
-  cp "$W/ui.xml" "$OUT/autoswitch-remove-ui.xml" 2>/dev/null
-  echo "  auto-switch list after remove ($removed): $(echo "$text" | cut -c1-300)"
-  check "auto-switch: the working config was removed from the list" sh -c "[ $removed = yes ] && echo \"\$1\" | grep -q 'Configs, in the order' && ! echo \"\$1\" | grep -q '$(as_name 3-good)'" _ "$text"
-  adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 3
-  tap_text "$(as_name 1-badssh)"; sleep 1
+  local waited=$(( $(date +%s) - t1 )); sleep 5
+  local tests; tests=$(grep -c conn fwd.log)
+  echo "  switch-back: back=$back after ${waited}s; connections to the main config's port so far: $tests (tests outside the tunnel + the reload)"
+  adb logcat -d > "$OUT/logcat-switchback.txt" 2>/dev/null
+  check "switch-back: the app went back to the main config once it worked" sh -c "[ $back = yes ]"
+  check "switch-back: not before two tests and about 6 min with the screen on" sh -c "[ $waited -ge 240 ] && [ $tests -ge 2 ]"
+  local n; n=$(grep -c conn fwd.log)
+  got=no; as_request /smoke-switchback && got=yes
+  sleep 1
+  echo "  switch-back: request crossed=$got, new connections through the main config's port=$(( $(grep -c conn fwd.log) - n ))"
+  check "switch-back: traffic now goes through the main config" sh -c "[ $got = yes ] && [ \$(grep -c conn fwd.log) -gt $n ]"
+  shot autoswitch-7-back-on-main
+  battery_gate switch-back
+  as_stop
+  kill $FWD 2>/dev/null
+  adb shell svc power stayon false
+
+  # C) both fail: backup = the closed port, main = the wrong-password SSH
+  as_select_main "$(as_name 1-badssh)"
+  as_screen; as_choose_backup "$(as_name 2-closed)"
+  text=$(screen_text); shot autoswitch-8-backup-closed
+  check "auto-switch: backup changed to the closed port" sh -c "echo \"\$1\" | grep -q '\"Backup config\" \"$(as_name 2-closed)\"'" _ "$text"
+  as_select_main "$(as_name 1-badssh)"
   tap_text "Start service"
   text=""
-  for i in $(seq 1 20); do sleep 3; text=$(screen_text); echo "$text" | grep -q "None of your auto-switch configs" && break; done
-  shot autoswitch-7-all-failed
+  for i in $(seq 1 20); do sleep 3; text=$(screen_text); echo "$text" | grep -q "Neither the main config nor the backup" && break; done
+  shot autoswitch-9-all-failed
   echo "$text" > "$W/dialog.txt"
   echo "  dialog: $(cut -c1-300 "$W/dialog.txt")"
-  check "auto-switch all failed: the error dialog says so" grep -q "None of your auto-switch configs carried traffic" "$W/dialog.txt"
-  check "auto-switch all failed: the VPN is stopped" wait_until 20 sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+'"
+  check "auto-switch both failed: the error dialog says so" grep -q "Neither the main config nor the backup carried traffic" "$W/dialog.txt"
+  check "auto-switch both failed: the VPN is stopped" wait_until 20 sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+'"
   tap_text "Close"; sleep 1
 }
 auto_switch_case

@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.mock
@@ -19,6 +20,7 @@ class AutoSwitchViewModelTest {
         var timeout: Int = 8,
         var list: List<String> = emptyList(),
         var saved: List<Pair<String, ProfileItem>> = emptyList(),
+        var selected: String? = null,
         var failWrites: Boolean = false,
         var failReads: Boolean = false,
     ) : AutoSwitchStore {
@@ -52,6 +54,7 @@ class AutoSwitchViewModelTest {
         }
 
         override fun profiles() = saved
+        override fun selectedGuid() = selected
         override fun notifyDaemon() {
             notified++
         }
@@ -84,39 +87,81 @@ class AutoSwitchViewModelTest {
         assertTrue(s.loading)
         assertFalse(s.enabled)
         assertEquals(AutoSwitchPolicy.DEFAULT_TIMEOUT_S, s.timeoutS)
-        assertTrue(s.items.isEmpty())
-        assertFalse(s.enoughConfigs)
+        assertNull(s.primary)
+        assertNull(s.backup)
+        assertFalse(s.backupMissing)
+        assertFalse(s.ready)
     }
 
     @Test
-    fun refresh_resolvesTheList_countsMissing_andOffersOnlyEligibleConfigs() = runBlocking(Dispatchers.IO) {
-        val store = FakeStore(switchedOn = true, timeout = 5, list = listOf(fb, "gone", fa), saved = profiles)
+    fun refresh_mainIsTheSelectedConfig_backupFromTheList_candidatesLeaveOutMainAndHotspot() = runBlocking(Dispatchers.IO) {
+        val store = FakeStore(switchedOn = true, timeout = 5, list = listOf(fb), saved = profiles, selected = "ga")
         val model = vm(store)
         model.refresh()
         val s = model.state.value
         assertFalse(s.loading)
         assertTrue(s.enabled)
         assertEquals(5, s.timeoutS)
-        assertEquals(listOf("gb", null, "ga"), s.items.map { it.guid })
-        assertEquals(listOf("B", "", "A"), s.items.map { it.name })
-        assertEquals(1, s.missing)
-        assertTrue(s.enoughConfigs)
-        // The hotspot SOCKS config is never offered; listed ones are marked.
-        assertEquals(listOf("ga" to true, "gb" to true, "gc" to false), s.candidates.map { it.guid to it.inList })
+        assertEquals("A", s.primary?.name)
+        assertEquals("gb", s.backup?.guid)
+        assertEquals("B", s.backup?.name)
+        assertEquals("SSH", s.backup?.type)
+        assertFalse(s.backupMissing)
+        assertTrue(s.ready)
+        assertEquals(listOf("gb", "gc"), s.candidates.map { it.guid })
+    }
+
+    @Test
+    fun refresh_a102ListOfSeveral_usesTheFirstSavedConfigThatIsNotTheMainOne() = runBlocking(Dispatchers.IO) {
+        val model = vm(FakeStore(list = listOf(fa, "gone", fc, fb), saved = profiles, selected = "ga"))
+        model.refresh()
+        assertEquals("gc", model.state.value.backup?.guid)
+        assertFalse(model.state.value.backupMissing)
+    }
+
+    @Test
+    fun refresh_backupGone_isReportedMissing() = runBlocking(Dispatchers.IO) {
+        val model = vm(FakeStore(list = listOf("gone"), saved = profiles, selected = "ga"))
+        model.refresh()
+        assertNull(model.state.value.backup)
+        assertTrue(model.state.value.backupMissing)
+        assertFalse(model.state.value.ready)
+    }
+
+    @Test
+    fun refresh_backupIsTheSelectedConfig_meansNoBackup() = runBlocking(Dispatchers.IO) {
+        val model = vm(FakeStore(list = listOf(fb), saved = profiles, selected = "gb"))
+        model.refresh()
+        assertEquals("B", model.state.value.primary?.name)
+        assertNull(model.state.value.backup)
+        assertFalse(model.state.value.backupMissing)
+        assertFalse(model.state.value.ready)
+    }
+
+    @Test
+    fun refresh_hotspotOrNothingSelected_hasNoMainConfig() = runBlocking(Dispatchers.IO) {
+        for (selected in listOf("gh", null)) {
+            val model = vm(FakeStore(list = listOf(fb), saved = profiles, selected = selected))
+            model.refresh()
+            assertNull(model.state.value.primary)
+            assertEquals("gb", model.state.value.backup?.guid)
+            assertFalse(model.state.value.ready)
+            assertEquals(listOf("ga", "gb", "gc"), model.state.value.candidates.map { it.guid })
+        }
     }
 
     @Test
     fun refresh_emptyList_andReadFailure() = runBlocking(Dispatchers.IO) {
-        val model = vm(FakeStore(saved = profiles))
+        val model = vm(FakeStore(saved = profiles, selected = "ga"))
         model.refresh()
-        assertTrue(model.state.value.items.isEmpty())
-        assertFalse(model.state.value.enoughConfigs)
+        assertNull(model.state.value.backup)
+        assertFalse(model.state.value.backupMissing)
 
         val broken = FakeStore(failReads = true)
         val failed = vm(broken)
         failed.refresh()
         assertFalse(failed.state.value.loading)
-        assertTrue(failed.state.value.items.isEmpty())
+        assertNull(failed.state.value.primary)
         assertEquals(listOf("read the auto-switch options"), broken.failures)
     }
 
@@ -156,59 +201,48 @@ class AutoSwitchViewModelTest {
     }
 
     @Test
-    fun add_appendsInTapOrder_skipsListedAndUnknown() = runBlocking(Dispatchers.IO) {
-        val store = FakeStore(list = listOf(fa), saved = profiles)
+    fun setBackup_replacesTheWholeList_withThatOneConfig() = runBlocking(Dispatchers.IO) {
+        val store = FakeStore(list = listOf(fa, fb, fc), saved = profiles, selected = "ga")
         val model = vm(store)
         model.refresh()
-        assertTrue(model.add(listOf("gc", "ga", "nope", "gb")))
-        assertEquals(listOf(fa, fc, fb), store.list)
-        assertEquals(listOf("ga", "gc", "gb"), model.state.value.items.map { it.guid })
-        val notified = store.notified
-        assertTrue(model.add(listOf("ga"))) // nothing new: no write
-        assertEquals(notified, store.notified)
-        assertTrue(model.add(emptyList()))
+        assertTrue(model.setBackup("gc"))
+        assertEquals(listOf(fc), store.list)
+        assertEquals("gc", model.state.value.backup?.guid)
+        assertEquals(1, store.notified)
     }
 
     @Test
-    fun move_byFingerprint_andStopsAtTheEnds() = runBlocking(Dispatchers.IO) {
-        val store = FakeStore(list = listOf(fa, fb, fc), saved = profiles)
+    fun setBackup_refusesTheMainConfig_hotspotAndUnknown_withoutWriting() = runBlocking(Dispatchers.IO) {
+        val store = FakeStore(list = listOf(fb), saved = profiles, selected = "ga")
         val model = vm(store)
         model.refresh()
-        assertTrue(model.move(fc, up = true))
-        assertEquals(listOf(fa, fc, fb), store.list)
-        assertTrue(model.move(fa, up = false))
-        assertEquals(listOf(fc, fa, fb), store.list)
-        assertTrue(model.move(fc, up = true)) // already first
-        assertEquals(listOf(fc, fa, fb), store.list)
-        assertTrue(model.move(fb, up = false)) // already last
-        assertEquals(listOf(fc, fa, fb), store.list)
-        assertFalse(model.move("unknown", up = true))
-    }
-
-    @Test
-    fun remove_andRemoveMissing() = runBlocking(Dispatchers.IO) {
-        val store = FakeStore(list = listOf(fa, "gone", fb), saved = profiles)
-        val model = vm(store)
-        model.refresh()
-        assertTrue(model.remove(fa))
-        assertEquals(listOf("gone", fb), store.list)
-        assertFalse(model.remove("never-listed"))
-        assertTrue(model.removeMissing())
+        assertFalse(model.setBackup("ga"))
+        assertFalse(model.setBackup("gh"))
+        assertFalse(model.setBackup("nope"))
         assertEquals(listOf(fb), store.list)
-        assertEquals(0, model.state.value.missing)
-        val notified = store.notified
-        assertTrue(model.removeMissing()) // nothing missing: no write
-        assertEquals(notified, store.notified)
+        assertEquals(0, store.notified)
     }
 
     @Test
-    fun listWrites_failing_keepTheShownList() = runBlocking(Dispatchers.IO) {
-        val store = FakeStore(list = listOf(fa, fb), saved = profiles)
+    fun clearBackup_emptiesTheList() = runBlocking(Dispatchers.IO) {
+        val store = FakeStore(list = listOf(fb), saved = profiles, selected = "ga")
+        val model = vm(store)
+        model.refresh()
+        assertTrue(model.clearBackup())
+        assertEquals(emptyList<String>(), store.list)
+        assertNull(model.state.value.backup)
+        assertFalse(model.state.value.ready)
+    }
+
+    @Test
+    fun backupWrites_failing_keepTheShownBackup() = runBlocking(Dispatchers.IO) {
+        val store = FakeStore(list = listOf(fb), saved = profiles, selected = "ga")
         val model = vm(store)
         model.refresh()
         store.failWrites = true
-        assertFalse(model.move(fb, up = true))
-        assertEquals(listOf("ga", "gb"), model.state.value.items.map { it.guid })
-        assertEquals(listOf("reorder auto-switch"), store.failures)
+        assertFalse(model.setBackup("gc"))
+        assertFalse(model.clearBackup())
+        assertEquals("gb", model.state.value.backup?.guid)
+        assertEquals(listOf("choose the auto-switch backup", "remove the auto-switch backup"), store.failures)
     }
 }

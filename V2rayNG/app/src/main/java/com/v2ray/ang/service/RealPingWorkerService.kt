@@ -2,9 +2,6 @@ package com.v2ray.ang.service
 
 import android.content.Context
 import com.v2ray.ang.AppConfig
-import com.v2ray.ang.core.CoreConfigManager
-import com.v2ray.ang.core.CoreNativeManager
-import com.v2ray.ang.core.ssh.SshProbe
 import com.v2ray.ang.dto.RealPingEvent
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.isComplexType
@@ -24,7 +21,6 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.net.URI
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -109,43 +105,7 @@ class RealPingWorkerService(
         }
     }
 
-    private suspend fun startRealPing(guid: String): Long {
-        val retFailure = -1L
-
-        val config = MmkvManager.decodeServerConfig(guid) ?: return retFailure
-        if (config.configType == EConfigType.SSH) {
-            // TIM3Ray SSH: no tunnel runs for a test, so time the SSH path itself (payload, login, one
-            // forwarded connection to the delay-test host) instead of an Xray outbound.
-            val settings = SshFmt.toSettings(config) ?: return retFailure
-            val (host, port) = delayTestTarget()
-            return SshProbe.measure(settings, host, port) { message, error ->
-                if (error != null) LogUtil.w(AppConfig.TAG, "$message (component=tim3-ssh)", error)
-                else LogUtil.i(AppConfig.TAG, "$message (component=tim3-ssh)")
-            }
-        }
-        if (!config.configType.isComplexType()
-            && config.configType != EConfigType.HYSTERIA2
-            && config.configType != EConfigType.WIREGUARD
-            && config.alpn?.startsWith("h3") != true
-            && config.server.isNotNullEmpty()
-            && config.serverPort?.toIntOrNull() != null
-        ) {
-            val url = config.server.orEmpty()
-            val port = config.serverPort.orEmpty().toInt()
-            val tcpTime = SpeedtestManager.socketConnectTime(url, port, 1000)
-            if (tcpTime <= -1L) {
-                return retFailure
-            }
-        }
-
-        val configResult = CoreConfigManager.getV2rayConfig4Speedtest(context, guid)
-        if (!configResult.status) {
-            return retFailure
-        }
-        return RealPingExecutionLimiter.run(config.configType) {
-            CoreNativeManager.measureOutboundDelay(configResult.content, SettingsManager.getDelayTestUrl())
-        }
-    }
+    private suspend fun startRealPing(guid: String): Long = SpeedtestManager.realPing(context, guid)
 
     private fun startTcping(guid: String): Long {
         val retFailure = -1L
@@ -175,17 +135,5 @@ class RealPingWorkerService(
         }
 
         return retFailure
-    }
-
-    /** Host and port of the delay-test URL (default port from its scheme). */
-    private fun delayTestTarget(): Pair<String, Int> {
-        val uri = try {
-            URI(SettingsManager.getDelayTestUrl())
-        } catch (_: Exception) {
-            null
-        }
-        val host = uri?.host ?: "www.gstatic.com"
-        val port = uri?.port?.takeIf { it > 0 } ?: if (uri?.scheme.equals("http", true)) 80 else 443
-        return host to port
     }
 }

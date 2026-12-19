@@ -155,4 +155,76 @@ class AutoSwitchPolicyTest {
         assertEquals("wifi", AutoSwitchPolicy.networkKey("wifi", "Celcom"))
         assertEquals("cell:", AutoSwitchPolicy.networkKey("cell", null))
     }
+
+    // ── 1.0.3: one backup, going back to the main config ──
+
+    @Test
+    fun pair_isMainThenBackup_andEmptyWithoutAMainConfig() {
+        val main = AutoSwitchPolicy.Entry("gm", "m")
+        assertEquals(listOf(main, AutoSwitchPolicy.Entry("g1", "b")), AutoSwitchPolicy.pair(main, entries("m", "b", "c")))
+        assertEquals(listOf(main), AutoSwitchPolicy.pair(main, entries("m")))
+        assertEquals(emptyList<AutoSwitchPolicy.Entry>(), AutoSwitchPolicy.pair(null, entries("b")))
+        // A 1.0.2 list of several: the first one that is not the main config.
+        assertEquals("c", AutoSwitchPolicy.pair(main, entries("m", "c", "d"))[1].fingerprint)
+        // From the backup the round moves to the main config.
+        val pair = AutoSwitchPolicy.pair(main, entries("b"))
+        assertEquals("m", AutoSwitchPolicy.next(pair, "b", setOf("b"), emptyMap(), 0L)?.fingerprint)
+    }
+
+    @Test
+    fun recovery_firstTestAfter3Min_thenEvery6_then15AfterThreeFailures() {
+        var r = AutoSwitchPolicy.startRecovery(nowMs = 0L)
+        assertFalse(AutoSwitchPolicy.recoveryCheckDue(r, 179_999L))
+        assertTrue(AutoSwitchPolicy.recoveryCheckDue(r, 180_000L))
+        r = AutoSwitchPolicy.afterRecoveryCheck(r, passed = false, nowMs = 180_000L)
+        assertEquals(180_000L + 6 * 60_000L, r.nextCheckAt)
+        r = AutoSwitchPolicy.afterRecoveryCheck(r, passed = false, nowMs = r.nextCheckAt)
+        r = AutoSwitchPolicy.afterRecoveryCheck(r, passed = false, nowMs = 1_000_000L)
+        assertEquals(3, r.fails)
+        assertEquals(1_000_000L + 15 * 60_000L, r.nextCheckAt)
+        assertNull(r.readySince)
+    }
+
+    @Test
+    fun recovery_needsTwoPassesInARow_aFailureStartsOver() {
+        var r = AutoSwitchPolicy.startRecovery(0L)
+        r = AutoSwitchPolicy.afterRecoveryCheck(r, passed = true, nowMs = 200_000L)
+        assertNull(r.readySince)
+        // The second test is due at the next probe.
+        assertTrue(AutoSwitchPolicy.recoveryCheckDue(r, 200_000L))
+        val failed = AutoSwitchPolicy.afterRecoveryCheck(r, passed = false, nowMs = 380_000L)
+        assertEquals(0, failed.passes)
+        assertNull(failed.readySince)
+        r = AutoSwitchPolicy.afterRecoveryCheck(r, passed = true, nowMs = 380_000L)
+        assertEquals(380_000L, r.readySince)
+        assertFalse(AutoSwitchPolicy.recoveryCheckDue(r, 999_999L), "no more tests once confirmed")
+    }
+
+    @Test
+    fun switchBack_waitsForAQuietTunnel_atMost15Min() {
+        val waiting = AutoSwitchPolicy.Recovery(passes = 1, nextCheckAt = 0L)
+        assertFalse(AutoSwitchPolicy.shouldSwitchBack(waiting, tunnelQuiet = true, nowMs = 0L))
+        val ready = AutoSwitchPolicy.Recovery(passes = 2, nextCheckAt = 0L, readySince = 1_000L)
+        assertTrue(AutoSwitchPolicy.shouldSwitchBack(ready, tunnelQuiet = true, nowMs = 1_000L))
+        assertFalse(AutoSwitchPolicy.shouldSwitchBack(ready, tunnelQuiet = false, nowMs = 1_000L + 15 * 60_000L - 1))
+        assertTrue(AutoSwitchPolicy.shouldSwitchBack(ready, tunnelQuiet = false, nowMs = 1_000L + 15 * 60_000L))
+    }
+
+    @Test
+    fun quiet_isAtMost20KbInTheSample_unknownCountersAreBusy() {
+        assertTrue(AutoSwitchPolicy.isQuiet(1_000L, 21_000L))
+        assertFalse(AutoSwitchPolicy.isQuiet(1_000L, 21_001L))
+        assertFalse(AutoSwitchPolicy.isQuiet(-1L, 5L))
+        assertFalse(AutoSwitchPolicy.isQuiet(5L, -1L))
+    }
+
+    @Test
+    fun flapping_holdsTheBackup30Min_onlyWhenTheMainConfigFailedWithin10Min() {
+        assertEquals(1_000L + 30 * 60_000L, AutoSwitchPolicy.flapHoldUntil(sinceSwitchBackMs = 60_000L, nowMs = 1_000L))
+        assertEquals(1_000L + 30 * 60_000L, AutoSwitchPolicy.flapHoldUntil(sinceSwitchBackMs = 10 * 60_000L, nowMs = 1_000L))
+        assertEquals(0L, AutoSwitchPolicy.flapHoldUntil(sinceSwitchBackMs = 10 * 60_000L + 1, nowMs = 1_000L))
+        assertEquals(0L, AutoSwitchPolicy.flapHoldUntil(sinceSwitchBackMs = null, nowMs = 1_000L))
+        // A hold pushes the first test of the main config past its end.
+        assertEquals(5_000_000L, AutoSwitchPolicy.startRecovery(nowMs = 0L, holdUntil = 5_000_000L).nextCheckAt)
+    }
 }

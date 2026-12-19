@@ -12,15 +12,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,7 +34,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -51,7 +50,7 @@ import com.v2ray.ang.ui.compose.NavigationBarsSpacer
 import com.v2ray.ang.ui.compose.SettingsSwitchItem
 import kotlinx.coroutines.launch
 
-/** TIM3Ray: choose the configs auto-switch tries, their order and the time each one gets. */
+/** TIM3Ray: turn auto-switch on, choose the backup for the main config and the time each one gets. */
 class AutoSwitchActivity : BaseComponentActivity() {
 
     private val viewModel: AutoSwitchViewModel by viewModels()
@@ -59,7 +58,8 @@ class AutoSwitchActivity : BaseComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         lifecycleScope.launch {
-            // Configs may have been added, edited or replaced by a subscription update meanwhile.
+            // Configs may have been added, edited, replaced by a subscription update, or another
+            // config selected on the main screen meanwhile.
             repeatOnLifecycle(Lifecycle.State.RESUMED) { viewModel.refresh() }
         }
     }
@@ -104,7 +104,7 @@ fun AutoSwitchScreen(viewModel: AutoSwitchViewModel, onBackClick: () -> Unit, on
             SettingsSwitchItem(
                 title = stringResource(R.string.tim3_title_auto_switch),
                 summary = stringResource(
-                    if (state.enoughConfigs) R.string.tim3_summary_auto_switch else R.string.tim3_summary_auto_switch_needs_two
+                    if (state.ready) R.string.tim3_summary_auto_switch else R.string.tim3_summary_auto_switch_needs_backup
                 ),
                 checked = state.enabled,
                 onCheckedChange = { run { viewModel.setEnabled(it) } },
@@ -124,50 +124,45 @@ fun AutoSwitchScreen(viewModel: AutoSwitchViewModel, onBackClick: () -> Unit, on
                 }
             }
 
-            SectionTitle(stringResource(R.string.tim3_auto_switch_list_title))
-            if (state.items.isEmpty() && !state.loading) {
-                Text(
-                    text = stringResource(R.string.tim3_auto_switch_list_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
+            SectionTitle(stringResource(R.string.tim3_auto_switch_primary_title))
+            val primary = state.primary
+            if (primary != null) {
+                ConfigText(primary, modifier = Modifier.padding(horizontal = 16.dp))
             }
-            val present = state.items.filter { it.guid != null }
-            present.forEachIndexed { position, item ->
-                key(item.fingerprint) {
-                    ListEntry(
-                        position = position + 1,
-                        item = item,
-                        canMoveUp = position > 0,
-                        canMoveDown = position < present.lastIndex,
-                        onMove = { up -> run { viewModel.move(item.fingerprint, up) } },
-                        onRemove = { run { viewModel.remove(item.fingerprint) } },
-                    )
-                }
-            }
-            if (state.missing > 0) {
+            BodyText(
+                stringResource(if (primary != null) R.string.tim3_auto_switch_primary_hint else R.string.tim3_auto_switch_primary_none)
+            )
+
+            SectionTitle(stringResource(R.string.tim3_auto_switch_backup_title))
+            val backup = state.backup
+            if (backup != null) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                        .heightIn(min = 56.dp)
+                        .padding(start = 16.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = pluralStringResource(R.plurals.tim3_auto_switch_missing, state.missing, state.missing),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = { run { viewModel.removeMissing() } }) {
-                        Text(stringResource(R.string.tim3_auto_switch_remove_missing))
+                    ConfigText(backup, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { run { viewModel.clearBackup() } }) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_delete_24dp),
+                            contentDescription = stringResource(R.string.tim3_auto_switch_remove, backup.name),
+                        )
                     }
                 }
+            } else if (!state.loading) {
+                BodyText(
+                    stringResource(if (state.backupMissing) R.string.tim3_auto_switch_backup_missing else R.string.tim3_auto_switch_backup_none),
+                    isError = state.backupMissing,
+                )
             }
+            BodyText(stringResource(R.string.tim3_auto_switch_backup_hint))
             Button(
                 onClick = { picking = true },
                 modifier = Modifier.padding(16.dp),
             ) {
-                Text(stringResource(R.string.tim3_auto_switch_add))
+                Text(stringResource(if (backup != null) R.string.tim3_auto_switch_change_backup else R.string.tim3_auto_switch_choose_backup))
             }
             NavigationBarsSpacer()
         }
@@ -175,11 +170,12 @@ fun AutoSwitchScreen(viewModel: AutoSwitchViewModel, onBackClick: () -> Unit, on
 
     if (picking) {
         PickDialog(
-            candidates = state.candidates.filter { !it.inList },
+            candidates = state.candidates,
+            selectedGuid = state.backup?.guid,
             onDismiss = { picking = false },
-            onConfirm = { guids ->
+            onPick = { guid ->
                 picking = false
-                run { viewModel.add(guids) }
+                run { viewModel.setBackup(guid) }
             },
         )
     }
@@ -195,60 +191,33 @@ private fun SectionTitle(text: String) {
     )
 }
 
-/** One config in the list: its name, and three separate actions (up, down, remove), each named. */
 @Composable
-private fun ListEntry(
-    position: Int,
-    item: AutoSwitchViewModel.Item,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
-    onMove: (up: Boolean) -> Unit,
-    onRemove: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .padding(start = 16.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.tim3_auto_switch_item, position, item.name),
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            Text(text = item.type, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        IconButton(onClick = { onMove(true) }, enabled = canMoveUp) {
-            Icon(
-                painter = painterResource(R.drawable.ic_tim3_arrow_up_24dp),
-                contentDescription = stringResource(R.string.tim3_auto_switch_move_up, item.name),
-            )
-        }
-        IconButton(onClick = { onMove(false) }, enabled = canMoveDown) {
-            Icon(
-                painter = painterResource(R.drawable.ic_tim3_arrow_down_24dp),
-                contentDescription = stringResource(R.string.tim3_auto_switch_move_down, item.name),
-            )
-        }
-        IconButton(onClick = onRemove) {
-            Icon(
-                painter = painterResource(R.drawable.ic_delete_24dp),
-                contentDescription = stringResource(R.string.tim3_auto_switch_remove, item.name),
-            )
-        }
+private fun BodyText(text: String, isError: Boolean = false) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+    )
+}
+
+/** A config's name and type. */
+@Composable
+private fun ConfigText(item: AutoSwitchViewModel.Item, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        Text(text = item.name, style = MaterialTheme.typography.bodyLarge)
+        Text(text = item.type, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
-/** Configs not in the list yet; each row is one checkbox toggle. Picks are added in tap order. */
+/** Configs that can be the backup; each row is one radio choice, and choosing it saves at once. */
 @Composable
 private fun PickDialog(
-    candidates: List<AutoSwitchViewModel.Candidate>,
+    candidates: List<AutoSwitchViewModel.Item>,
+    selectedGuid: String?,
     onDismiss: () -> Unit,
-    onConfirm: (List<String>) -> Unit,
+    onPick: (String) -> Unit,
 ) {
-    // Uncommitted picks owned by this dialog (GUIDs); kept across recreation.
-    var picked by rememberSaveable { mutableStateOf(listOf<String>()) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.tim3_auto_switch_pick_title)) },
@@ -259,34 +228,23 @@ private fun PickDialog(
                 }
                 candidates.forEach { c ->
                     key(c.guid) {
-                        val checked = c.guid in picked
+                        val selected = c.guid == selectedGuid
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
-                                .toggleable(
-                                    value = checked,
-                                    role = Role.Checkbox,
-                                    onValueChange = { on -> picked = if (on) picked + c.guid else picked - c.guid },
-                                ),
+                                .selectable(selected = selected, role = Role.RadioButton, onClick = { onPick(c.guid) }),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            // The row carries the toggle; the box only shows its state.
-                            Checkbox(checked = checked, onCheckedChange = null)
-                            Column(modifier = Modifier.padding(start = 8.dp)) {
-                                Text(c.name, style = MaterialTheme.typography.bodyLarge)
-                                Text(c.type, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                            // The row carries the choice; the button only shows its state.
+                            RadioButton(selected = selected, onClick = null)
+                            ConfigText(c, modifier = Modifier.padding(start = 8.dp))
                         }
                     }
                 }
             }
         },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(picked) }, enabled = picked.isNotEmpty()) {
-                Text(stringResource(R.string.tim3_auto_switch_add_confirm))
-            }
-        },
+        confirmButton = {},
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
         },

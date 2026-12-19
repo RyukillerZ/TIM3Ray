@@ -1,14 +1,24 @@
 package com.v2ray.ang.handler
 
+import android.content.Context
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.core.CoreConfigManager
+import com.v2ray.ang.core.CoreNativeManager
+import com.v2ray.ang.core.ssh.SshProbe
 import com.v2ray.ang.dto.IPAPIInfo
 import com.v2ray.ang.dto.UrlContentRequest
+import com.v2ray.ang.enums.EConfigType
+import com.v2ray.ang.extension.isComplexType
+import com.v2ray.ang.extension.isNotNullEmpty
+import com.v2ray.ang.fmt.SshFmt
+import com.v2ray.ang.service.RealPingExecutionLimiter
 import com.v2ray.ang.util.HttpUtil
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.LogUtil
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.URI
 import java.net.UnknownHostException
 
 object SpeedtestManager {
@@ -90,5 +100,63 @@ object SpeedtestManager {
             country = country,
             ipAddress = ip,
         )
+    }
+
+    /**
+     * Real delay of the saved config [guid] through a test core of its own, outside any running
+     * tunnel: the app's own traffic bypasses the VPN, so this measures the phone's network path to
+     * that server. Used by the real-ping list test and by auto-switch while the backup runs.
+     * Blocks on native code (up to its fixed timeout); call it off the main thread.
+     *
+     * @return the delay in ms, or -1 when the config carries no request.
+     */
+    suspend fun realPing(context: Context, guid: String): Long {
+        val retFailure = -1L
+
+        val config = MmkvManager.decodeServerConfig(guid) ?: return retFailure
+        if (config.configType == EConfigType.SSH) {
+            // TIM3Ray SSH: no tunnel runs for a test, so time the SSH path itself (payload, login, one
+            // forwarded connection to the delay-test host) instead of an Xray outbound.
+            val settings = SshFmt.toSettings(config) ?: return retFailure
+            val (host, port) = delayTestTarget()
+            return SshProbe.measure(settings, host, port) { message, error ->
+                if (error != null) LogUtil.w(AppConfig.TAG, "$message (component=tim3-ssh)", error)
+                else LogUtil.i(AppConfig.TAG, "$message (component=tim3-ssh)")
+            }
+        }
+        if (!config.configType.isComplexType()
+            && config.configType != EConfigType.HYSTERIA2
+            && config.configType != EConfigType.WIREGUARD
+            && config.alpn?.startsWith("h3") != true
+            && config.server.isNotNullEmpty()
+            && config.serverPort?.toIntOrNull() != null
+        ) {
+            val url = config.server.orEmpty()
+            val port = config.serverPort.orEmpty().toInt()
+            val tcpTime = SpeedtestManager.socketConnectTime(url, port, 1000)
+            if (tcpTime <= -1L) {
+                return retFailure
+            }
+        }
+
+        val configResult = CoreConfigManager.getV2rayConfig4Speedtest(context, guid)
+        if (!configResult.status) {
+            return retFailure
+        }
+        return RealPingExecutionLimiter.run(config.configType) {
+            CoreNativeManager.measureOutboundDelay(configResult.content, SettingsManager.getDelayTestUrl())
+        }
+    }
+
+    /** Host and port of the delay-test URL (default port from its scheme). */
+    private fun delayTestTarget(): Pair<String, Int> {
+        val uri = try {
+            URI(SettingsManager.getDelayTestUrl())
+        } catch (_: Exception) {
+            null
+        }
+        val host = uri?.host ?: "www.gstatic.com"
+        val port = uri?.port?.takeIf { it > 0 } ?: if (uri?.scheme.equals("http", true)) 80 else 443
+        return host to port
     }
 }
