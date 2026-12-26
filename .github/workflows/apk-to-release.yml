@@ -1,0 +1,48 @@
+name: Copy a build's APK to the ci-apk pre-release
+
+# Copies the phone APK (and R8 mapping) of a finished TIM3Ray build run to the "ci-apk" pre-release,
+# named with the run ID, without building again. For fetching a build from places that can reach
+# GitHub release assets but not the artifact storage. Not an app release; users update in the app.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "TIM3Ray build run ID"
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Download the build's APK and mapping
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RUN: ${{ inputs.run_id }}
+      run: |
+        set -euo pipefail
+        mkdir -p out && cd out
+        gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name TIM3Ray-apk-release --dir apk
+        gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name TIM3Ray-r8-mapping --dir map || true
+        for f in apk/TIM3Ray-*.apk; do cp "$f" "run$RUN-release-$(basename "$f")"; done
+        [ -f map/mapping.txt ] && cp map/mapping.txt "run$RUN-mapping.txt"
+        ls -la
+    - name: Upload to the ci-apk pre-release (older runs' files removed)
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RUN: ${{ inputs.run_id }}
+      run: |
+        set -euo pipefail
+        cd out
+        gh release view ci-apk --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+          gh release create ci-apk --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+            --title "CI build output (fallback)" \
+            --notes "APKs from CI builds. Not an app release; users update from the app's own update check."
+        gh release upload ci-apk run$RUN-* --clobber --repo "$GITHUB_REPOSITORY"
+        for a in $(gh release view ci-apk --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name'); do
+          case "$a" in run$RUN-*) ;; *) gh release delete-asset ci-apk "$a" --yes --repo "$GITHUB_REPOSITORY" || true;; esac
+        done
