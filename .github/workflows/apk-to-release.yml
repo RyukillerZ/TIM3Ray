@@ -10,6 +10,9 @@ on:
       run_id:
         description: "TIM3Ray build run ID"
         required: true
+  # Dispatch needs the file on the default branch; from a feature branch, push a run ID in this file.
+  push:
+    paths: ['.github/ci-apk-request']
 
 permissions:
   contents: write
@@ -19,10 +22,18 @@ jobs:
   copy:
     runs-on: ubuntu-latest
     steps:
+    - uses: actions/checkout@v7
+      with:
+        sparse-checkout: .github
+    - name: Which build
+      run: |
+        RUN="${{ inputs.run_id }}"
+        [ -n "$RUN" ] || RUN=$(tr -dc '0-9' < .github/ci-apk-request)
+        [ -n "$RUN" ] || { echo "no run ID"; exit 1; }
+        echo "RUN=$RUN" >> "$GITHUB_ENV"
     - name: Download the build's APK and mapping
       env:
         GH_TOKEN: ${{ github.token }}
-        RUN: ${{ inputs.run_id }}
       run: |
         set -euo pipefail
         mkdir -p out && cd out
@@ -34,7 +45,6 @@ jobs:
     - name: Upload to the ci-apk pre-release (older runs' files removed)
       env:
         GH_TOKEN: ${{ github.token }}
-        RUN: ${{ inputs.run_id }}
       run: |
         set -euo pipefail
         cd out
