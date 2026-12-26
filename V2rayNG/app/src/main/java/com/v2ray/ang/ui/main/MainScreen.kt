@@ -75,6 +75,10 @@ fun MainScreen(
     }
 
     var shareTarget by remember { mutableStateOf<Triple<String, ProfileItem, Boolean>?>(null) }
+    // TIM3Ray groups: which group dialog is open (by group ID, so it survives recreation).
+    var newGroupOpen by rememberSaveable { mutableStateOf(false) }
+    var optionsGroupId by rememberSaveable { mutableStateOf<String?>(null) }
+    var renameGroupId by rememberSaveable { mutableStateOf<String?>(null) }
     val removeServer: (String, String) -> Unit = { guid, profileName ->
         if (confirmRemove) {
             showRemoveConfirm = ServerDeleteTarget(guid, profileName)
@@ -145,8 +149,57 @@ fun MainScreen(
             onDismiss = { shareTarget = null },
             onAction = onAction,
             onRemove = removeServer,
+            onMoveToGroup = { guid, profile ->
+                onAction(MainAction.RequestMoveToGroup(guid, profile.remarks, profile.subscriptionId))
+            },
         )
     }
+    if (newGroupOpen) {
+        GroupNameDialog(
+            title = stringResource(R.string.tim3_group_new),
+            initial = "",
+            confirmText = stringResource(R.string.tim3_group_create),
+            onConfirm = { name -> newGroupOpen = false; onAction(MainAction.CreateGroup(name)) },
+            onDismiss = { newGroupOpen = false },
+        )
+    }
+    // A group deleted meanwhile simply shows no dialog.
+    optionsGroupId?.let { id -> groups.firstOrNull { it.id == id } }?.let { group ->
+        val id = group.id
+        run {
+            GroupOptionsDialog(
+                groupName = group.remarks,
+                onSelected = { option ->
+                    optionsGroupId = null
+                    when (option) {
+                        GroupOption.Rename -> renameGroupId = id
+                        GroupOption.Delete -> onAction(MainAction.RequestDeleteGroup(id))
+                    }
+                },
+                onDismiss = { optionsGroupId = null },
+            )
+        }
+    }
+    renameGroupId?.let { id -> groups.firstOrNull { it.id == id } }?.let { group ->
+        val id = group.id
+        run {
+            GroupNameDialog(
+                title = stringResource(R.string.tim3_group_rename),
+                initial = group.remarks,
+                confirmText = stringResource(R.string.action_ok),
+                onConfirm = { name -> renameGroupId = null; onAction(MainAction.RenameGroup(id, name)) },
+                onDismiss = { renameGroupId = null },
+            )
+        }
+    }
+    uiState.groupDelete?.let { prompt ->
+        GroupDeleteDialog(
+            prompt = prompt,
+            onConfirm = { onAction(MainAction.DeleteGroup(prompt.groupId)) },
+            onDismiss = { onAction(MainAction.DismissDeleteGroup) },
+        )
+    }
+    uiState.moveToGroup?.let { prompt -> MoveToGroupDialog(prompt, onAction) }
     if (shareQRCodeBitmap != null) {
         QRCodeDialog(bitmap = shareQRCodeBitmap, onDismiss = { onAction(MainAction.DismissQRCodeDialog) })
     }
@@ -207,6 +260,7 @@ fun MainScreen(
                     onAction = onAction,
                     onMoreMenuAction = { action ->
                         when (action) {
+                            MainMoreMenuAction.NewGroup -> newGroupOpen = true
                             MainMoreMenuAction.RestartService -> onAction(MainAction.RestartService)
                             MainMoreMenuAction.DeleteAll -> showDelAllConfirm = true
                             MainMoreMenuAction.DeleteDuplicate -> showDelDuplicateConfirm = true
@@ -250,7 +304,9 @@ fun MainScreen(
                                         animateAdjacentPage = true
                                     )
                                 }
-                            }
+                            },
+                            onTabLongClick = { group -> optionsGroupId = group.id },
+                            onAddGroup = { newGroupOpen = true },
                         )
                     }
 

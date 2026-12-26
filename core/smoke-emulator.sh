@@ -523,6 +523,149 @@ auto_switch_case(){
 }
 auto_switch_case
 
+# ---- groups (1.0.5): create, rename, move a config, a backup from another group, delete ----
+# Uses the configs auto_switch_case imported (all in the Default group) and its auto-switch settings
+# (main = the wrong-password SSH, one backup = the closed port).
+long_press_text(){ # like tap_text, but holds the press
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > "$W/ui.xml" 2>/dev/null
+  local xy; xy=$(python3 - "$W/ui.xml" "$1" <<'PY'
+import sys, re, xml.etree.ElementTree as ET
+try: root = ET.parse(sys.argv[1]).getroot()
+except Exception: sys.exit(1)
+want = sys.argv[2]
+for n in root.iter("node"):
+    if (n.get("text") or "") == want or (n.get("content-desc") or "") == want:
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
+        print((x1 + x2) // 2, (y1 + y2) // 2); sys.exit(0)
+sys.exit(1)
+PY
+) || return 1
+  adb shell input swipe $xy $xy 900
+}
+tap_in_row(){ # taps the button described $2 on the same row as the text $1
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > "$W/ui.xml" 2>/dev/null
+  local xy; xy=$(python3 - "$W/ui.xml" "$1" "$2" <<'PY'
+import sys, re, xml.etree.ElementTree as ET
+try: root = ET.parse(sys.argv[1]).getroot()
+except Exception: sys.exit(1)
+row, desc = sys.argv[2], sys.argv[3]
+def box(n): return list(map(int, re.findall(r"\d+", n.get("bounds"))))
+rows = [box(n) for n in root.iter("node") if (n.get("text") or "") == row]
+buttons = [box(n) for n in root.iter("node") if (n.get("content-desc") or "") == desc]
+if not rows or not buttons: sys.exit(1)
+yc = (rows[0][1] + rows[0][3]) // 2
+b = min(buttons, key=lambda b: abs((b[1] + b[3]) // 2 - yc))
+if abs((b[1] + b[3]) // 2 - yc) > 80: sys.exit(1)
+print((b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
+PY
+) || return 1
+  adb shell input tap $xy
+}
+open_main(){ adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 3; }
+groups_case(){
+  if ! ssh_ready; then echo "SKIP groups: needs the SSH test servers (configs from the auto-switch case)"; return; fi
+  local good; good=$(as_name 3-good)
+  open_main
+  # create a group from the top-bar menu (the tab bar is hidden while only one group exists)
+  tap_exact "More options" || echo "  (no More options button)"; sleep 1
+  tap_text "New group" || echo "  (no New group item)"; sleep 2
+  tap_text "Group name" || true; sleep 1
+  adb shell input text "SmokeA"; sleep 1
+  tap_exact "Create" || echo "  (no Create button)"; sleep 3
+  local text; text=$(screen_text); shot groups-1-created
+  echo "  groups: after create: $(echo "$text" | cut -c1-200)"
+  check "groups: a new group shows as a tab beside Default" sh -c "echo \"\$1\" | grep -q '\"SmokeA\"' && echo \"\$1\" | grep -q '\"Default\"'" _ "$text"
+
+  # rename it from the tab's long-press options
+  long_press_text "SmokeA" || echo "  (could not long-press the tab)"; sleep 2
+  tap_text "Rename group" || echo "  (no Rename item: $(screen_text | cut -c1-200))"; sleep 2
+  tap_exact "SmokeA" || true; sleep 1
+  adb shell input keyevent KEYCODE_MOVE_END
+  for i in $(seq 1 10); do adb shell input keyevent KEYCODE_DEL; done
+  adb shell input text "SmokeB"; sleep 1
+  tap_exact "OK" || echo "  (no OK button)"; sleep 3
+  text=$(screen_text); shot groups-2-renamed
+  check "groups: renamed from the tab's long-press menu" sh -c "echo \"\$1\" | grep -q '\"SmokeB\"' && ! echo \"\$1\" | grep -q '\"SmokeA\"'" _ "$text"
+
+  # move the working config into it, from its share button (the single-column row's menu)
+  tap_exact "Default" || echo "  (no Default tab)"; sleep 2
+  tap_in_row "$good" "Share configuration" || echo "  (no share button on the $good row)"; sleep 2
+  tap_text "Move to group" || echo "  (no Move to group item: $(screen_text | cut -c1-200))"; sleep 2
+  text=$(screen_text)
+  echo "  groups: move dialog: $(echo "$text" | cut -c1-200)"
+  check "groups: the move dialog offers the new group" sh -c "echo \"\$1\" | grep -q '\"SmokeB\"'" _ "$text"
+  tap_exact "SmokeB" || echo "  (could not pick SmokeB)"; sleep 3
+  text=$(screen_text); shot groups-3-moved
+  check "groups: the moved config left the Default group" sh -c "! echo \"\$1\" | grep -q '\"$good\"'" _ "$text"
+  open_main
+  tap_exact "SmokeB" || echo "  (no SmokeB tab after reopening)"; sleep 2
+  text=$(screen_text); shot groups-4-reopened
+  check "groups: after reopening the app the config is in the new group" sh -c "echo \"\$1\" | grep -q '\"$good\"'" _ "$text"
+
+  # auto-switch: a backup from another group, shown under its group's name
+  as_screen
+  tap_exact "Add backups" || echo "  (no Add backups button)"; sleep 2
+  text=$(screen_text); shot groups-5-pick
+  echo "  groups: add-backups dialog: $(echo "$text" | cut -c1-300)"
+  check "groups: the add-backups dialog lists configs under their group" sh -c "echo \"\$1\" | grep -q '\"SmokeB\" \"$good\"'" _ "$text"
+  tap_text "$good" || echo "  (could not tick $good)"; sleep 1
+  tap_exact "Add" || echo "  (no Add button)"; sleep 2
+  as_screen; text=$(screen_text); shot groups-6-backups
+  check "groups: the backup shows its group's name" sh -c "echo \"\$1\" | grep -q '\"2. $good\" \"VLESS · SmokeB\"'" _ "$text"
+  as_select_main "$(as_name 1-badssh)"
+  tap_text "Start service" || echo "  (no Start button)"
+  local got=no; as_wait_traffic /smoke-group-backup 20 && got=yes
+  check "groups: auto-switch reaches a backup kept in another group" sh -c "[ $got = yes ]"
+  as_stop
+
+  # delete the group: the confirmation says it holds an auto-switch backup
+  open_main
+  long_press_text "SmokeB" || echo "  (could not long-press SmokeB)"; sleep 2
+  tap_text "Delete group" || echo "  (no Delete item)"; sleep 3
+  text=$(screen_text); shot groups-7-delete
+  echo "  groups: delete dialog: $(echo "$text" | cut -c1-300)"
+  check "groups: deleting warns that the group holds an auto-switch backup" sh -c "echo \"\$1\" | grep -q 'auto-switch backup'" _ "$text"
+  tap_exact "Delete" || echo "  (no Delete button)"; sleep 3
+  text=$(screen_text); shot groups-8-deleted
+  check "groups: the group and its config are gone" sh -c "! echo \"\$1\" | grep -q '\"SmokeB\"' && ! echo \"\$1\" | grep -q '\"$good\"'" _ "$text"
+  as_screen; text=$(screen_text)
+  check "groups: auto-switch reports the deleted backup as no longer saved" sh -c "echo \"\$1\" | grep -q 'no longer saved'" _ "$text"
+}
+
+# ---- hotspot address notice (1.0.5): needs a Wi-Fi hotspot, which emulator images may not offer ----
+hotspot_address_case(){
+  # VPN on with hotspot sharing on (auto_switch_case left sharing switched on), on the working config
+  as_select_main "$(as_name 3-good)"
+  tap_text "Start service" || echo "  (no Start button)"
+  wait_until 40 tun_up || echo "  (VPN did not come up)"
+  local ap; ap=$(adb shell cmd wifi start-softap smoke-ap open 2>&1 | head -1)
+  sleep 8
+  local addr; addr=$(adb shell ip -o -4 addr 2>/dev/null | awk '$2 ~ /^(ap|swlan|softap|wlan[1-9])/ {print $4}' | head -1)
+  if [ -z "$addr" ]; then
+    echo "SKIP hotspot-address: this emulator started no Wi-Fi hotspot ($ap)"
+    adb shell cmd wifi stop-softap >/dev/null 2>&1
+    as_stop
+    return
+  fi
+  echo "  hotspot-address: hotspot up at $addr"
+  check "hotspot-address: the first address is remembered without a notice" \
+    sh -c "[ \$(adb shell dumpsys notification --noredact 2>/dev/null | grep -c 'Hotspot address changed') -eq 0 ]"
+  adb shell cmd wifi stop-softap >/dev/null 2>&1; sleep 5
+  adb shell cmd wifi start-softap smoke-ap open >/dev/null 2>&1; sleep 10
+  local addr2; addr2=$(adb shell ip -o -4 addr 2>/dev/null | awk '$2 ~ /^(ap|swlan|softap|wlan[1-9])/ {print $4}' | head -1)
+  local n; n=$(adb shell dumpsys notification --noredact 2>/dev/null | grep -c 'Hotspot address changed')
+  echo "  hotspot-address: after restarting the hotspot: $addr2; notices: $n"
+  if [ "$addr2" = "$addr" ]; then
+    check "hotspot-address: same address again, no notice" sh -c "[ $n -eq 0 ]"
+  else
+    check "hotspot-address: a new address posts the notice" sh -c "[ $n -ge 1 ]"
+  fi
+  adb shell cmd wifi stop-softap >/dev/null 2>&1
+  as_stop
+}
+hotspot_address_case
+groups_case
+
 # ---- promo flow with the LIVE promo (the runner has internet; the test tunnel cannot carry HTTPS, so the
 # app falls back to direct after the tunnel attempt): nothing may pop before connecting, it must pop after,
 # and on a reconnect it must pop again only for frequency "every". Skipped when no promo is live. ----

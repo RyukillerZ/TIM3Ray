@@ -30,6 +30,7 @@ import com.v2ray.ang.enums.BrowserDialerMode
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.delay
 import com.v2ray.ang.extension.isNotNullEmpty
+import com.v2ray.ang.handler.HotspotAddressWatcher
 import com.v2ray.ang.handler.HotspotShareServer
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.NotificationManager
@@ -351,12 +352,16 @@ object CoreServiceManager {
      */
     /** TIM3Ray: serve the hotspot setup page and PAC file while the proxy is shared. */
     private fun startHotspotShare() {
+        val service = getService()
         if (!SettingsManager.isProxySharing()) {
             HotspotShareServer.stop()
+            service?.let { HotspotAddressWatcher.stop(it) }
             return
         }
         val started = HotspotShareServer.start(SettingsManager.getHotspotInfoPort(), SettingsManager.getSocksPort())
         LogUtil.i(AppConfig.TAG, "StartCore-Manager: hotspot share page started=$started")
+        // TIM3Ray: tell the user when the hotspot address changes (e.g. after a reboot) while sharing.
+        service?.let { HotspotAddressWatcher.start(it) }
     }
 
     fun stopCoreLoop(): Boolean {
@@ -368,6 +373,7 @@ object CoreServiceManager {
         SshTunnelManager.stop()
         connectionTestScope.coroutineContext.cancelChildren()
         val service = getService() ?: return false
+        HotspotAddressWatcher.stop(service)
 
         networkMonitor?.unregister()
         networkMonitor = null
@@ -491,6 +497,7 @@ object CoreServiceManager {
     /** Releases what [launchCore] acquired when a stop raced the reload that called it. */
     private fun undoRacedLaunch() {
         HotspotShareServer.stop()
+        getService()?.let { HotspotAddressWatcher.stop(it) }
         SshTunnelManager.stop()
         try {
             coreController.stopLoop()

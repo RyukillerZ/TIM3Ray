@@ -29,6 +29,9 @@ interface AutoSwitchStore {
     /** GUID of the config selected on the main screen (auto-switch's main config), if any. */
     fun selectedGuid(): String?
 
+    /** Every group as (ID, name), in the main screen's tab order. */
+    fun groups(): List<Pair<String, String>>
+
     /** Tells a running VPN daemon to re-read the options; nothing happens when the VPN is off. */
     fun notifyDaemon()
 
@@ -49,6 +52,9 @@ class DefaultAutoSwitchStore(private val application: Application) : AutoSwitchS
         MmkvManager.decodeAllServerList().mapNotNull { guid -> MmkvManager.decodeServerConfig(guid)?.let { guid to it } }
 
     override fun selectedGuid(): String? = MmkvManager.getSelectServer()
+
+    override fun groups(): List<Pair<String, String>> =
+        MmkvManager.decodeSubscriptions().map { it.guid to it.subscription.remarks }
 
     override fun notifyDaemon() {
         MessageHelper.sendMsg2Service(application, AppConfig.MSG_TIM3_SETTINGS_CHANGED, "")

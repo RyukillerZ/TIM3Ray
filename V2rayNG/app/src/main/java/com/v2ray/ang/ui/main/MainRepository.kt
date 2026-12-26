@@ -17,8 +17,10 @@ import com.v2ray.ang.dto.entities.ServerAffiliationInfo
 import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.extension.serializable
+import com.v2ray.ang.core.AutoSwitchPolicy
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.AppLocaleManager
+import com.v2ray.ang.handler.GroupRules
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.SubscriptionUpdater
@@ -149,6 +151,27 @@ class MainRepository(
 
     override fun getSubscriptionItem(id: String): SubscriptionItem? =
         MmkvManager.decodeSubscription(id)
+
+    override fun createGroup(name: String): String = MmkvManager.createLocalGroup(name)
+
+    override fun renameGroup(groupId: String, name: String): Boolean = MmkvManager.renameGroup(groupId, name)
+
+    override fun deleteGroup(groupId: String) = SettingsManager.removeSubscriptionWithDefault(groupId)
+
+    override fun moveServerToGroup(guid: String, groupId: String): Boolean =
+        MmkvManager.moveServerToGroup(guid, groupId)
+
+    override fun groupDeleteInfo(groupId: String): GroupRules.DeleteInfo? {
+        val group = MmkvManager.decodeSubscription(groupId) ?: return null
+        val guids = MmkvManager.decodeServerList(groupId)
+        return GroupRules.deleteInfo(
+            name = group.remarks,
+            guids = guids,
+            selectedGuid = MmkvManager.getSelectServer(),
+            fingerprints = guids.map { guid -> MmkvManager.decodeServerConfig(guid)?.let { AutoSwitchPolicy.fingerprint(it) } },
+            backupOrder = SettingsManager.getAutoSwitchOrder(),
+        )
+    }
 
     override fun getServerGuidList(groupId: String): List<String> =
         if (groupId.isEmpty()) {

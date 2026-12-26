@@ -34,8 +34,18 @@ data class MainUiState(
     /** TIM3Ray: the in-app promo to show now, or null when there is none. */
     val promo: com.v2ray.ang.dto.PromoConfig? = null,
     /** TIM3Ray: the promo picture, downloaded before the popup opens (null = none, or load by URL). */
-    val promoImage: com.v2ray.ang.dto.PromoImage? = null
+    val promoImage: com.v2ray.ang.dto.PromoImage? = null,
+    /** TIM3Ray groups: the group waiting for delete confirmation, with what it holds. */
+    val groupDelete: GroupDeletePrompt? = null,
+    /** TIM3Ray groups: the config being moved and the groups it can go to. */
+    val moveToGroup: MoveToGroupPrompt? = null,
 )
+
+/** TIM3Ray groups: a config to move, and the groups offered (may be empty). */
+data class MoveToGroupPrompt(val guid: String, val configName: String, val targets: List<GroupMapItem>)
+
+/** TIM3Ray groups: a delete waiting for confirmation. */
+data class GroupDeletePrompt(val groupId: String, val info: com.v2ray.ang.handler.GroupRules.DeleteInfo)
 
 /**
  * All possible user interaction intents
@@ -83,4 +93,16 @@ sealed interface MainAction {
     data class ImportBatchConfig(val configText: String) : MainAction
 
     data object LocateHandled : MainAction
+
+    // TIM3Ray groups
+    data class CreateGroup(val name: String) : MainAction
+    data class RenameGroup(val groupId: String, val name: String) : MainAction
+    /** Looks up what the group holds, then asks for confirmation (see [MainUiState.groupDelete]). */
+    data class RequestDeleteGroup(val groupId: String) : MainAction
+    data class DeleteGroup(val groupId: String) : MainAction
+    data object DismissDeleteGroup : MainAction
+    /** Works out the groups [guid] can move to, then shows them (see [MainUiState.moveToGroup]). */
+    data class RequestMoveToGroup(val guid: String, val configName: String, val currentGroupId: String?) : MainAction
+    data object DismissMoveToGroup : MainAction
+    data class MoveServerToGroup(val guid: String, val groupId: String, val groupName: String) : MainAction
 }

@@ -83,6 +83,9 @@ object AppConfig {
     const val PREF_IPV6_ENABLED = "pref_ipv6_enabled"
     const val PREF_PREFER_IPV6 = "pref_prefer_ipv6"
     const val PREF_PROXY_SHARING = "pref_proxy_sharing_enabled"
+
+    /** TIM3Ray: the hotspot address devices were last set up with (to notice a change). */
+    const val PREF_TIM3_HOTSPOT_LAST_ADDRESS = "pref_tim3_hotspot_last_address"
     const val PREF_ENABLE_LOCAL_PROXY = "pref_enable_local_proxy"
     const val PREF_SOCKS_PORT = "pref_socks_port"
     const val PREF_DYNAMIC_SOCKS_PORT = "pref_dynamic_socks_port"
@@ -238,6 +241,10 @@ object AppConfig {
     // TIM3Ray: second channel for the "hide notification" option. The user switches this channel off
     // once in Android settings; the VPN keeps running and only the system key icon shows.
     const val TIM3_HIDDEN_CHANNEL_ID = "TIM3_HIDDEN_CH_ID_V1"
+
+    /** TIM3Ray: channel and id of the "hotspot address changed" notice. */
+    const val TIM3_HOTSPOT_ADDRESS_CHANNEL_ID = "TIM3_HOTSPOT_ADDRESS_CH_V1"
+    const val TIM3_HOTSPOT_ADDRESS_NOTIFICATION_ID = 21
 
     // TIM3Ray: anonymous install counter. The app sends a random per-install id (no personal
     // data) to this endpoint once a day so the owner can count how many installs exist.

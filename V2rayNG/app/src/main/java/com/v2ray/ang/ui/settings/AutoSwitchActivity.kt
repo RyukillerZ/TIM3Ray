@@ -37,6 +37,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -128,7 +130,7 @@ fun AutoSwitchScreen(viewModel: AutoSwitchViewModel, onBackClick: () -> Unit, on
             SectionTitle(stringResource(R.string.tim3_auto_switch_primary_title))
             val primary = state.primary
             if (primary != null) {
-                ConfigText(primary.name, primary.type, modifier = Modifier.padding(horizontal = 16.dp))
+                ConfigText(primary.name, typeAndGroup(primary.type, primary.group), modifier = Modifier.padding(horizontal = 16.dp))
             }
             BodyText(
                 stringResource(if (primary != null) R.string.tim3_auto_switch_primary_hint else R.string.tim3_auto_switch_primary_none)
@@ -212,6 +214,11 @@ private fun BodyText(text: String) {
     )
 }
 
+/** "TYPE · group", or the type alone when the group is unknown. */
+@Composable
+private fun typeAndGroup(type: String, group: String): String =
+    if (group.isEmpty()) type else stringResource(R.string.tim3_auto_switch_type_group, type, group)
+
 /** A config's name and type. */
 @Composable
 private fun ConfigText(name: String, type: String, modifier: Modifier = Modifier) {
@@ -240,7 +247,7 @@ private fun BackupEntry(
     ) {
         ConfigText(
             name = stringResource(R.string.tim3_auto_switch_item, position, item.name),
-            type = item.type,
+            type = typeAndGroup(item.type, item.group),
             modifier = Modifier.weight(1f),
         )
         IconButton(onClick = { onMove(true) }, enabled = canMoveUp) {
@@ -281,7 +288,18 @@ private fun PickDialog(
                 if (candidates.isEmpty()) {
                     Text(stringResource(R.string.tim3_auto_switch_pick_none))
                 }
-                candidates.forEach { c ->
+                candidates.forEachIndexed { index, c ->
+                    // Backups may come from any group: a header starts each group's configs.
+                    if (c.group.isNotEmpty() && (index == 0 || candidates[index - 1].group != c.group)) {
+                        Text(
+                            text = c.group,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .padding(top = if (index == 0) 0.dp else 12.dp, bottom = 4.dp)
+                                .semantics { heading() },
+                        )
+                    }
                     key(c.guid) {
                         val checked = c.guid in picked
                         Row(

@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.handler.GroupRules
 import com.v2ray.ang.handler.PromoDecision
 import com.v2ray.ang.handler.PromoManager
 import com.v2ray.ang.handler.StatsPinger
@@ -332,6 +333,15 @@ class MainViewModel(
                 _uiState.update { it.copy(startFailureReport = null) }
             }
 
+            is MainAction.CreateGroup -> createGroup(action.name)
+            is MainAction.RenameGroup -> renameGroup(action.groupId, action.name)
+            is MainAction.RequestDeleteGroup -> requestDeleteGroup(action.groupId)
+            is MainAction.DeleteGroup -> deleteGroup(action.groupId)
+            MainAction.DismissDeleteGroup -> _uiState.update { it.copy(groupDelete = null) }
+            is MainAction.RequestMoveToGroup -> requestMoveToGroup(action.guid, action.configName, action.currentGroupId)
+            MainAction.DismissMoveToGroup -> _uiState.update { it.copy(moveToGroup = null) }
+            is MainAction.MoveServerToGroup -> moveServerToGroup(action.guid, action.groupId, action.groupName)
+
             MainAction.PromoShown -> onPromoShown()
             MainAction.PromoClosed -> onPromoClosed()
             MainAction.PromoClicked -> onPromoClicked()
@@ -609,6 +619,7 @@ class MainViewModel(
                         usageInfo = it.subscription.usageInfo?.let { info ->
                             SubscriptionInfoParser.withWebPageFallback(info, it.subscription.url)
                         },
+                        hasUrl = it.subscription.url.isNotBlank(),
                     )
                 }
                 val selectedGroup = resolveSelectedGroup(groups)
@@ -941,6 +952,96 @@ class MainViewModel(
             dataSource.removeServer(guid)
             cacheMutex.withLock { groupDataCache.clear() }
             setupGroupTab(forceRefresh = true).join()
+        }
+    }
+
+    // ---------- TIM3Ray groups ----------
+
+    private fun createGroup(rawName: String) {
+        val name = GroupRules.cleanName(rawName) ?: return toastError(R.string.tim3_group_name_empty)
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                val id = dataSource.createGroup(name)
+                setupGroupTab(forceRefresh = true).join()
+                subscriptionIdChanged(id)
+            } catch (e: Exception) {
+                LogUtil.e(AppConfig.TAG, "Groups: could not create a group", e)
+                toastError(R.string.toast_failure)
+            }
+        }
+    }
+
+    private fun renameGroup(groupId: String, rawName: String) {
+        val name = GroupRules.cleanName(rawName) ?: return toastError(R.string.tim3_group_name_empty)
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                if (!dataSource.renameGroup(groupId, name)) toastError(R.string.toast_failure)
+                setupGroupTab(forceRefresh = true).join()
+            } catch (e: Exception) {
+                LogUtil.e(AppConfig.TAG, "Groups: could not rename group (id=$groupId)", e)
+                toastError(R.string.toast_failure)
+            }
+        }
+    }
+
+    private fun requestDeleteGroup(groupId: String) {
+        viewModelScope.launch(ioDispatcher) {
+            val info = try {
+                dataSource.groupDeleteInfo(groupId)
+            } catch (e: Exception) {
+                LogUtil.e(AppConfig.TAG, "Groups: could not read group (id=$groupId)", e)
+                null
+            }
+            if (info == null) {
+                toastError(R.string.toast_failure)
+            } else {
+                _uiState.update { it.copy(groupDelete = GroupDeletePrompt(groupId, info)) }
+            }
+        }
+    }
+
+    private fun deleteGroup(groupId: String) {
+        _uiState.update { it.copy(groupDelete = null) }
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                dataSource.deleteGroup(groupId)
+                cacheMutex.withLock { groupDataCache.clear() }
+                setupGroupTab(forceRefresh = true).join()
+                _uiState.update { it.copy(selectedGuid = dataSource.getSelectServer()) }
+            } catch (e: Exception) {
+                LogUtil.e(AppConfig.TAG, "Groups: could not delete group (id=$groupId)", e)
+                toastError(R.string.toast_failure)
+            }
+        }
+    }
+
+    private fun requestMoveToGroup(guid: String, configName: String, currentGroupId: String?) {
+        val groups = uiState.value.groups
+        viewModelScope.launch(Dispatchers.Default) {
+            val current = currentGroupId?.ifBlank { null } ?: AppConfig.DEFAULT_SUBSCRIPTION_ID
+            val allowed = GroupRules.moveTargets(groups.map { GroupRules.Group(it.id, it.remarks, it.hasUrl) }, current)
+                .map { it.id }.toSet()
+            val targets = groups.filter { it.id in allowed }
+            _uiState.update { it.copy(moveToGroup = MoveToGroupPrompt(guid, configName, targets)) }
+        }
+    }
+
+    private fun moveServerToGroup(guid: String, groupId: String, groupName: String) {
+        _uiState.update { it.copy(moveToGroup = null) }
+        viewModelScope.launch(ioDispatcher) {
+            val moved = try {
+                dataSource.moveServerToGroup(guid, groupId)
+            } catch (e: Exception) {
+                LogUtil.e(AppConfig.TAG, "Groups: could not move config (guid=$guid, target=$groupId)", e)
+                false
+            }
+            cacheMutex.withLock { groupDataCache.clear() }
+            setupGroupTab(forceRefresh = true).join()
+            if (moved) {
+                toast(dataSource.getString(R.string.tim3_move_to_group_done, groupName))
+            } else {
+                toastError(R.string.toast_failure)
+            }
         }
     }
 

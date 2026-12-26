@@ -2,6 +2,7 @@ package com.v2ray.ang.ui.settings
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import com.v2ray.ang.AppConfig
 import com.v2ray.ang.core.AutoSwitchPolicy
 import com.v2ray.ang.dto.entities.ProfileItem
 import kotlinx.coroutines.Dispatchers
@@ -20,11 +21,21 @@ class AutoSwitchViewModel @JvmOverloads constructor(
     private val store: AutoSwitchStore = DefaultAutoSwitchStore(application),
 ) : AndroidViewModel(application) {
 
-    /** A backup entry; [guid] is null when no saved config matches it any more. */
-    data class Item(val fingerprint: String, val guid: String?, val name: String, val type: String)
+    /** A backup entry; [guid] is null when no saved config matches it any more. [group]: its group's name. */
+    data class Item(val fingerprint: String, val guid: String?, val name: String, val type: String, val group: String = "")
 
-    /** A saved config that can be added as a backup; [inList] when it already is one. */
-    data class Candidate(val guid: String, val fingerprint: String, val name: String, val type: String, val inList: Boolean)
+    /**
+     * A saved config that can be added as a backup; [inList] when it already is one. Backups may
+     * come from any group; [group] is the name shown with it.
+     */
+    data class Candidate(
+        val guid: String,
+        val fingerprint: String,
+        val name: String,
+        val type: String,
+        val inList: Boolean,
+        val group: String = "",
+    )
 
     data class UiState(
         val loading: Boolean = true,
@@ -56,7 +67,7 @@ class AutoSwitchViewModel @JvmOverloads constructor(
     suspend fun refresh() {
         _state.value = withContext(Dispatchers.IO) {
             try {
-                build(store.isEnabled(), store.timeoutS(), store.order(), store.selectedGuid(), store.profiles())
+                build(store.isEnabled(), store.timeoutS(), store.order(), store.selectedGuid(), store.profiles(), store.groups())
             } catch (e: Exception) {
                 store.logFailure("read the auto-switch options", e)
                 UiState(loading = false)
@@ -124,7 +135,7 @@ class AutoSwitchViewModel @JvmOverloads constructor(
         val full = order + _state.value.hidden.filter { it !in order }
         store.setOrder(full)
         val s = _state.value
-        _state.value = build(s.enabled, s.timeoutS, full, store.selectedGuid(), store.profiles())
+        _state.value = build(s.enabled, s.timeoutS, full, store.selectedGuid(), store.profiles(), store.groups())
     }
 
     private suspend fun save(operation: String, block: () -> Unit): Boolean = withContext(Dispatchers.IO) {
@@ -142,7 +153,7 @@ class AutoSwitchViewModel @JvmOverloads constructor(
         /**
          * Builds the screen state: the saved list resolved against the saved configs the same way
          * the VPN does it (one config per entry, repeats dropped, the main config left out), and
-         * what can be added.
+         * what can be added, grouped by [groups] (ID, name) in tab order.
          */
         fun build(
             enabled: Boolean,
@@ -150,20 +161,31 @@ class AutoSwitchViewModel @JvmOverloads constructor(
             order: List<String>,
             selectedGuid: String?,
             profiles: List<Pair<String, ProfileItem>>,
+            groups: List<Pair<String, String>> = emptyList(),
         ): UiState {
+            val groupName = groups.toMap()
+            val groupRank = groups.mapIndexed { i, (id, _) -> id to i }.toMap()
+            fun groupId(p: ProfileItem) = p.subscriptionId?.ifBlank { null } ?: AppConfig.DEFAULT_SUBSCRIPTION_ID
+            fun groupOf(p: ProfileItem) = groupName[groupId(p)].orEmpty()
             val withFp = profiles.mapNotNull { (guid, p) -> AutoSwitchPolicy.fingerprint(p)?.let { Triple(guid, p, it) } }
             val primary = withFp.firstOrNull { it.first == selectedGuid }
-                ?.let { (guid, p, fp) -> Item(fp, guid, p.remarks, p.configType.name) }
+                ?.let { (guid, p, fp) -> Item(fp, guid, p.remarks, p.configType.name, groupOf(p)) }
             val distinct = order.distinct()
             val hidden = distinct.filter { it == primary?.fingerprint }
             val items = distinct.filter { it != primary?.fingerprint }.map { fp ->
                 val match = withFp.firstOrNull { it.third == fp }
-                if (match == null) Item(fp, null, "", "") else Item(fp, match.first, match.second.remarks, match.second.configType.name)
+                if (match == null) {
+                    Item(fp, null, "", "")
+                } else {
+                    Item(fp, match.first, match.second.remarks, match.second.configType.name, groupOf(match.second))
+                }
             }
             val listed = items.map { it.fingerprint }.toSet()
+            // Stable sort: by group in tab order (unknown groups last), configs keep their list order.
             val candidates = withFp
                 .filter { it.third != primary?.fingerprint }
-                .map { (guid, p, fp) -> Candidate(guid, fp, p.remarks, p.configType.name, fp in listed) }
+                .sortedBy { (_, p, _) -> groupRank[groupId(p)] ?: Int.MAX_VALUE }
+                .map { (guid, p, fp) -> Candidate(guid, fp, p.remarks, p.configType.name, fp in listed, groupOf(p)) }
             return UiState(
                 loading = false,
                 enabled = enabled,

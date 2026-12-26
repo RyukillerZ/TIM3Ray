@@ -29,6 +29,8 @@ private enum class ImportMenuAction(@StringRes val labelRes: Int, val action: Ma
 }
 
 enum class MainMoreMenuAction(@StringRes val labelRes: Int) {
+    /** TIM3Ray groups: always reachable, also while only one group exists (the tab bar is hidden then). */
+    NewGroup(R.string.tim3_group_new),
     RestartService(R.string.title_service_restart),
     DeleteAll(R.string.title_del_all_config),
     DeleteDuplicate(R.string.title_del_duplicate_config),
@@ -45,11 +47,15 @@ internal enum class ServerMenuAction(
     @StringRes val labelRes: Int,
     val isShareAction: Boolean,
     val supportsComplexProfiles: Boolean,
+    /** Also offered from the share button (the only menu a config row has in single-column layout). */
+    val inShareMenu: Boolean = isShareAction,
 ) {
     ShareQRCode(R.string.share_method_qrcode, isShareAction = true, supportsComplexProfiles = false),
     ShareClipboard(R.string.share_method_clipboard, isShareAction = true, supportsComplexProfiles = false),
     ShareFullContent(R.string.share_method_full_content, isShareAction = true, supportsComplexProfiles = true),
     Edit(R.string.action_edit, isShareAction = false, supportsComplexProfiles = true),
+    /** TIM3Ray groups. */
+    MoveToGroup(R.string.tim3_move_to_group, isShareAction = false, supportsComplexProfiles = true, inShareMenu = true),
     Delete(R.string.action_delete, isShareAction = false, supportsComplexProfiles = true),
 }
 
@@ -57,7 +63,7 @@ internal fun serverMenuActions(
     isComplexProfile: Boolean,
     includeManagementActions: Boolean,
 ): List<ServerMenuAction> = ServerMenuAction.entries.filter { action ->
-    (includeManagementActions || action.isShareAction) && (!isComplexProfile || action.supportsComplexProfiles)
+    (includeManagementActions || action.inShareMenu) && (!isComplexProfile || action.supportsComplexProfiles)
 }
 
 @Composable
@@ -82,6 +88,7 @@ fun ShareMethodDialog(
     onDismiss: () -> Unit,
     onAction: (MainAction) -> Unit,
     onRemove: (String, String) -> Unit,
+    onMoveToGroup: (String, ProfileItem) -> Unit = { _, _ -> },
 ) {
     val menuActions = serverMenuActions(
         isComplexProfile = profile.configType.isComplexType(),
@@ -97,6 +104,7 @@ fun ShareMethodDialog(
                 ServerMenuAction.ShareClipboard -> onAction(MainAction.ShareClipboard(guid))
                 ServerMenuAction.ShareFullContent -> onAction(MainAction.ShareFullContent(guid))
                 ServerMenuAction.Edit -> onAction(MainAction.EditServer(guid, profile))
+                ServerMenuAction.MoveToGroup -> onMoveToGroup(guid, profile)
                 ServerMenuAction.Delete -> onRemove(guid, profile.remarks)
             }
         },

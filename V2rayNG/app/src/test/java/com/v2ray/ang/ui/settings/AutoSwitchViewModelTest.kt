@@ -1,6 +1,7 @@
 package com.v2ray.ang.ui.settings
 
 import android.app.Application
+import com.v2ray.ang.AppConfig
 import com.v2ray.ang.core.AutoSwitchPolicy
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
@@ -21,6 +22,7 @@ class AutoSwitchViewModelTest {
         var list: List<String> = emptyList(),
         var saved: List<Pair<String, ProfileItem>> = emptyList(),
         var selected: String? = null,
+        var groupList: List<Pair<String, String>> = emptyList(),
         var failWrites: Boolean = false,
         var failReads: Boolean = false,
     ) : AutoSwitchStore {
@@ -55,6 +57,7 @@ class AutoSwitchViewModelTest {
 
         override fun profiles() = saved
         override fun selectedGuid() = selected
+        override fun groups() = groupList
         override fun notifyDaemon() {
             notified++
         }
@@ -282,5 +285,36 @@ class AutoSwitchViewModelTest {
             listOf("reorder auto-switch backups", "remove an auto-switch backup", "remove missing auto-switch backups"),
             store.failures,
         )
+    }
+
+    @Test
+    fun groups_namesAreShown_andCandidatesAreSortedByGroupInTabOrder() = runBlocking(Dispatchers.IO) {
+        val inGroups = listOf(
+            "ga" to profiles.first { it.first == "ga" }.second.copy(subscriptionId = "vip"),
+            "gb" to profiles.first { it.first == "gb" }.second.copy(subscriptionId = ""),
+            "gc" to profiles.first { it.first == "gc" }.second.copy(subscriptionId = "seller"),
+        )
+        val store = FakeStore(
+            list = listOf(fc), saved = inGroups, selected = "gb",
+            groupList = listOf(AppConfig.DEFAULT_SUBSCRIPTION_ID to "Default", "seller" to "Seller", "vip" to "VIP"),
+        )
+        val model = vm(store)
+        model.refresh()
+        val s = model.state.value
+        assertEquals("Default", s.primary?.group) // an empty group ID is the default group
+        assertEquals(listOf("C" to "Seller"), s.backups.map { it.name to it.group })
+        // tab order: Seller before VIP, whatever the list order of the configs
+        assertEquals(listOf("gc" to "Seller", "ga" to "VIP"), s.candidates.map { it.guid to it.group })
+    }
+
+    @Test
+    fun groups_unknownGroup_hasNoName_andComesLast() = runBlocking(Dispatchers.IO) {
+        val inGroups = listOf(
+            "ga" to profiles.first { it.first == "ga" }.second.copy(subscriptionId = "gone"),
+            "gb" to profiles.first { it.first == "gb" }.second.copy(subscriptionId = "vip"),
+        )
+        val model = vm(FakeStore(saved = inGroups, groupList = listOf("vip" to "VIP")))
+        model.refresh()
+        assertEquals(listOf("gb" to "VIP", "ga" to ""), model.state.value.candidates.map { it.guid to it.group })
     }
 }

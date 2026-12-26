@@ -328,4 +328,45 @@ object NotificationManager {
     private fun getService(): Service? {
         return CoreServiceManager.serviceControl?.get()?.getService()
     }
+
+    /**
+     * TIM3Ray: tells the user the hotspot address changed (see [HotspotAddressPolicy]). Tapping it
+     * opens the hotspot screen with the new address and codes. A channel of its own at default
+     * importance, so the user can switch just this notice off.
+     */
+    fun showHotspotAddressChanged(context: Context, address: String) {
+        val localized = AppLocaleManager.localizedContext(context)
+        NotificationHelper.ensureNotificationChannel(
+            context = context,
+            channelId = AppConfig.TIM3_HOTSPOT_ADDRESS_CHANNEL_ID,
+            channelNameRes = R.string.tim3_hotspot_address_channel,
+            importance = NotificationManager.IMPORTANCE_DEFAULT,
+        )
+        val open = Intent(context, com.v2ray.ang.ui.HotspotActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val pending = PendingIntent.getActivity(
+            context,
+            AppConfig.TIM3_HOTSPOT_ADDRESS_NOTIFICATION_ID,
+            open,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val text = localized.getString(R.string.tim3_hotspot_address_changed_text, address)
+        val notification = NotificationCompat.Builder(context, AppConfig.TIM3_HOTSPOT_ADDRESS_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_name)
+            .setContentTitle(localized.getString(R.string.tim3_hotspot_address_changed_title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(pending)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        try {
+            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                .notify(AppConfig.TIM3_HOTSPOT_ADDRESS_NOTIFICATION_ID, notification)
+        } catch (e: SecurityException) {
+            // Notifications not allowed (Android 13+ permission refused): the hotspot screen still shows the address.
+            LogUtil.w(AppConfig.TAG, "Hotspot: could not post the address-changed notice (component=tim3-hotspot)", e)
+        }
+    }
 }

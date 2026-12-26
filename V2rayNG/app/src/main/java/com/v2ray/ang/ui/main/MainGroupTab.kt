@@ -17,8 +17,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,7 +41,11 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -46,6 +53,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.v2ray.ang.R
 import com.v2ray.ang.dto.GroupMapItem
 import com.v2ray.ang.dto.entities.ServersCache
 import kotlinx.coroutines.flow.StateFlow
@@ -69,7 +77,11 @@ fun GroupTabBar(
     selectedTabIndex: Int,
     mainViewModel: MainViewModel,
     onTabClick: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** TIM3Ray groups: long-press on a real group (not the "All" view) opens its options. */
+    onTabLongClick: (GroupMapItem) -> Unit = {},
+    /** TIM3Ray groups: the + button after the tabs creates a group. */
+    onAddGroup: () -> Unit = {},
 ) {
     val selectedIndex = selectedTabIndex.coerceIn(0, groups.lastIndex)
     val colors = MaterialTheme.colorScheme
@@ -85,29 +97,39 @@ fun GroupTabBar(
         border = BorderStroke(0.5.dp, colors.outlineVariant.copy(alpha = if (dark) 0.6f else 0.35f)),
         shadowElevation = 3.dp
     ) {
-        BoxWithConstraints {
-            val barPaddingPx = with(LocalDensity.current) { TAB_BAR_PADDING.roundToPx() }
-            val availablePx = constraints.maxWidth - 2 * barPaddingPx
-            Row(
-                Modifier
-                    .horizontalScroll(rememberScrollState())
-                    .padding(TAB_BAR_PADDING)
-            ) {
-                EqualOrNaturalTabsLayout(availablePx = availablePx) {
-                    groups.forEachIndexed { index, group ->
-                        key(group.id) {
-                            val serverFlow = remember(group.id, mainViewModel) {
-                                mainViewModel.serversForGroup(group.id)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val barPaddingPx = with(LocalDensity.current) { TAB_BAR_PADDING.roundToPx() }
+                val availablePx = constraints.maxWidth - 2 * barPaddingPx
+                Row(
+                    Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(TAB_BAR_PADDING)
+                ) {
+                    EqualOrNaturalTabsLayout(availablePx = availablePx) {
+                        groups.forEachIndexed { index, group ->
+                            key(group.id) {
+                                val serverFlow = remember(group.id, mainViewModel) {
+                                    mainViewModel.serversForGroup(group.id)
+                                }
+                                GroupTabItem(
+                                    group = group,
+                                    selected = index == selectedIndex,
+                                    serverFlow = serverFlow,
+                                    onClick = { onTabClick(index) },
+                                    onLongClick = if (group.id.isNotEmpty()) ({ onTabLongClick(group) }) else null,
+                                )
                             }
-                            GroupTabItem(
-                                group = group,
-                                selected = index == selectedIndex,
-                                serverFlow = serverFlow,
-                                onClick = { onTabClick(index) }
-                            )
                         }
                     }
                 }
+            }
+            IconButton(onClick = onAddGroup, modifier = Modifier.size(TAB_HEIGHT + 6.dp)) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_add_24dp),
+                    contentDescription = stringResource(R.string.tim3_group_new),
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
     }
@@ -162,7 +184,8 @@ private fun GroupTabItem(
     group: GroupMapItem,
     selected: Boolean,
     serverFlow: StateFlow<List<ServersCache>>,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val servers by serverFlow.collectAsStateWithLifecycle()
     // The default group (empty id) never showed a count.
@@ -189,7 +212,14 @@ private fun GroupTabItem(
             .onSizeChanged { size = it }
             .clip(CircleShape)
             .background(if (selected) colors.primary.copy(alpha = 0.12f) else Color.Transparent)
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            // One tab node: name, count and selected state together; long-press opens the group's options.
+            .semantics { this.selected = selected }
+            .combinedClickable(
+                role = Role.Tab,
+                onClick = onClick,
+                onLongClick = onLongClick,
+                onLongClickLabel = if (onLongClick != null) stringResource(R.string.tim3_group_options) else null,
+            )
             .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically

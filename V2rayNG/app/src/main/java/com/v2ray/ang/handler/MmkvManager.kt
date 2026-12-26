@@ -26,6 +26,7 @@ import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.dto.entities.WebDavConfig
 import com.v2ray.ang.util.JsonUtil
+import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -688,6 +689,57 @@ object MmkvManager {
         if (!subsList.contains(key)) {
             subsList.add(key)
             encodeSubsList(subsList)
+        }
+    }
+
+    /** TIM3Ray groups: creates a group with a name only (no subscription URL); returns its ID. */
+    fun createLocalGroup(name: String): String {
+        val id = Utils.getUuid()
+        encodeSubscription(id, SubscriptionItem(remarks = name))
+        return id
+    }
+
+    /** TIM3Ray groups: renames group [subscriptionId]; false when it does not exist. */
+    fun renameGroup(subscriptionId: String, name: String): Boolean {
+        val item = decodeSubscription(subscriptionId) ?: return false
+        item.remarks = name
+        encodeSubscription(subscriptionId, item)
+        return true
+    }
+
+    /**
+     * TIM3Ray groups: moves config [guid] to group [targetSubscriptionId] (top of its list) and out
+     * of every other group list, all under the profile index lock. On any failed write, the lists
+     * already written and the profile are put back, so the config is never lost or in two groups.
+     *
+     * @return true when the config is in the target group afterwards.
+     */
+    fun moveServerToGroup(guid: String, targetSubscriptionId: String): Boolean {
+        val target = getSubscriptionId(targetSubscriptionId)
+        return withProfileIndexLock {
+            val profileJson = profileFullStorage.decodeString(guid)
+            val profile = profileJson?.let { JsonUtil.fromJsonSafe(it, ProfileItem::class.java) }
+                ?: return@withProfileIndexLock false
+            val ids = (decodeSubsList() + DEFAULT_SUBSCRIPTION_ID + target).distinct()
+            val before = ids.associateWith { decodeServerList(it).toList() }
+            val changes = GroupRules.moveLists(before, guid, target)
+            if (changes.isEmpty() && getSubscriptionId(profile.subscriptionId) == target) return@withProfileIndexLock true
+            val written = mutableListOf<String>()
+            try {
+                profile.subscriptionId = target
+                requireStorageWrite(profileFullStorage.encode(guid, JsonUtil.toJson(profile)), "Failed to save moved profile")
+                // The target first, so a failure part-way never leaves the config in no group.
+                for ((id, list) in changes) {
+                    requireStorageWrite(persistServerList(list, id), "Failed to publish group index")
+                    written += id
+                }
+                true
+            } catch (e: Exception) {
+                written.forEach { id -> persistServerList(before.getValue(id), id) }
+                profileFullStorage.encode(guid, profileJson)
+                LogUtil.e(TAG, "Groups: could not move config (guid=$guid, target=$target)", e)
+                false
+            }
         }
     }
 

@@ -6,11 +6,12 @@ import org.junit.jupiter.api.Test
 class MainImportMenuTest {
 
     @Test
-    fun regularShareMenuContainsOnlyShareActions() {
+    fun regularShareMenuContainsShareActionsAndMoveToGroup() {
         val expected = listOf(
             ServerMenuAction.ShareQRCode,
             ServerMenuAction.ShareClipboard,
             ServerMenuAction.ShareFullContent,
+            ServerMenuAction.MoveToGroup,
         )
         assertEquals(expected, serverMenuActions(isComplexProfile = false, includeManagementActions = false))
     }
@@ -24,9 +25,9 @@ class MainImportMenuTest {
     }
 
     @Test
-    fun complexShareMenuContainsOnlyFullContent() {
+    fun complexShareMenuContainsFullContentAndMoveToGroup() {
         assertEquals(
-            listOf(ServerMenuAction.ShareFullContent),
+            listOf(ServerMenuAction.ShareFullContent, ServerMenuAction.MoveToGroup),
             serverMenuActions(isComplexProfile = true, includeManagementActions = false),
         )
     }
@@ -36,6 +37,7 @@ class MainImportMenuTest {
         val expected = listOf(
             ServerMenuAction.ShareFullContent,
             ServerMenuAction.Edit,
+            ServerMenuAction.MoveToGroup,
             ServerMenuAction.Delete,
         )
         assertEquals(expected, serverMenuActions(isComplexProfile = true, includeManagementActions = true))

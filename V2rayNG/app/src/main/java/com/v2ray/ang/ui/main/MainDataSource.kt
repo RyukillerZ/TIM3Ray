@@ -64,5 +64,14 @@ interface MainDataSource : Closeable {
     fun testCurrentServerRealPing(requestId: String)
 
     fun syncSubscriptions()
+
+    /** TIM3Ray groups: a new group with a name only; returns its ID. */
+    fun createGroup(name: String): String
+    fun renameGroup(groupId: String, name: String): Boolean
+    /** Deletes the group and its configs, as the subscription editor's delete does. */
+    fun deleteGroup(groupId: String)
+    fun moveServerToGroup(guid: String, groupId: String): Boolean
+    /** What deleting [groupId] takes with it, for the confirmation; null if the group is gone. */
+    fun groupDeleteInfo(groupId: String): com.v2ray.ang.handler.GroupRules.DeleteInfo?
     fun initAssets()
 }

@@ -437,7 +437,7 @@
     <string name="title_del_duplicate_config">Delete duplicate configs</string>
     <string name="title_del_invalid_config">Delete invalid configs</string>
     <string name="title_export_all">Export configs to clipboard</string>
-    <string name="title_sub_setting">Subscriptions</string>
+    <string name="title_sub_setting">Groups &amp; subscriptions</string>
     <string name="sub_setting_remarks">Remarks</string>
     <string name="sub_setting_url">Optional URL</string>
     <string name="sub_setting_user_agent" translatable="false">User Agent</string>
@@ -678,4 +678,30 @@
         <item quantity="one">%1$d backup is no longer saved</item>
         <item quantity="other">%1$d backups are no longer saved</item>
     </plurals>
+    <!-- TIM3Ray groups -->
+    <string name="tim3_group_new">New group</string>
+    <string name="tim3_group_create">Create</string>
+    <string name="tim3_group_name_hint">Group name</string>
+    <string name="tim3_group_name_empty">Enter a group name.</string>
+    <string name="tim3_group_options">Group options</string>
+    <string name="tim3_group_rename">Rename group</string>
+    <string name="tim3_group_delete">Delete group</string>
+    <plurals name="tim3_group_delete_message">
+        <item quantity="one">Delete the group %1$s and its %2$d config?</item>
+        <item quantity="other">Delete the group %1$s and its %2$d configs?</item>
+    </plurals>
+    <string name="tim3_group_delete_has_selected">It holds the config selected on the main screen.</string>
+    <plurals name="tim3_group_delete_has_backups">
+        <item quantity="one">It holds %1$d auto-switch backup; auto-switch will skip it.</item>
+        <item quantity="other">It holds %1$d auto-switch backups; auto-switch will skip them.</item>
+    </plurals>
+    <string name="tim3_move_to_group">Move to group</string>
+    <string name="tim3_move_to_group_title">Move %1$s to</string>
+    <string name="tim3_move_to_group_none">There is no other group to move it to. Create one with + beside the group tabs, or ⋮ → New group. Subscription groups are not offered, as their next update would remove the config.</string>
+    <string name="tim3_move_to_group_done">Moved to %1$s</string>
+    <string name="tim3_auto_switch_type_group">%1$s · %2$s</string>
+    <!-- TIM3Ray hotspot address notice -->
+    <string name="tim3_hotspot_address_channel">Hotspot address changes</string>
+    <string name="tim3_hotspot_address_changed_title">Hotspot address changed</string>
+    <string name="tim3_hotspot_address_changed_text">The hotspot address is now %1$s. Devices set up with the old address need the new one: tap to see it and the new codes.</string>
 </resources>

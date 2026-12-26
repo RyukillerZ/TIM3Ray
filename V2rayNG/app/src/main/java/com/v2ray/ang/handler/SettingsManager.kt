@@ -306,6 +306,13 @@ object SettingsManager {
         MmkvManager.encodeSettings(AppConfig.PREF_PROXY_SHARING, enabled)
     }
 
+    /** TIM3Ray: the hotspot address devices were last set up with, or null before the first one. */
+    fun getHotspotLastAddress(): String? = MmkvManager.decodeSettingsString(AppConfig.PREF_TIM3_HOTSPOT_LAST_ADDRESS)
+
+    fun setHotspotLastAddress(address: String) {
+        MmkvManager.encodeSettings(AppConfig.PREF_TIM3_HOTSPOT_LAST_ADDRESS, address)
+    }
+
     /** TIM3Ray: whether the running core is probed and reloaded when traffic stops flowing. */
     fun isAutoReconnectEnabled(): Boolean =
         MmkvManager.decodeSettingsBool(AppConfig.PREF_TIM3_AUTO_RECONNECT, AppConfig.DEFAULT_TIM3_AUTO_RECONNECT)
