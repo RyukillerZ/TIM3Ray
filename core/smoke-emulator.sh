@@ -377,10 +377,10 @@ async def main():
 asyncio.run(main())
 PY
 as_screen(){ adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PKG/com.v2ray.ang.ui.settings.AutoSwitchActivity >/dev/null 2>&1; sleep 3; }
-as_select_main(){ # selects config $1 on the main screen (VPN off)
+as_select_main(){ # selects config $1 on the main screen (VPN off); looks in the Default group when groups exist
   adb shell am force-stop $PKG; sleep 1
   adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 3
-  tap_text "$1" || echo "  (could not select $1)"; sleep 1
+  tap_text "$1" || { tap_exact "Default" && sleep 2 && tap_text "$1"; } || echo "  (could not select $1)"; sleep 1
 }
 as_add_backups(){ # on the auto-switch screen: add these configs as backups, in this order
   tap_exact "Add backups" || echo "  (no Add backups button: $(screen_text | cut -c1-200))"; sleep 2
@@ -562,10 +562,22 @@ PY
   adb shell input tap $xy
 }
 open_main(){ adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 3; }
+swipe_up(){ # scrolls the screen content up by about half a screen
+  local wh; wh=$(adb shell wm size 2>/dev/null | grep -o '[0-9]*x[0-9]*' | tail -1)
+  local w=${wh%x*} h=${wh#*x}; [ -n "$w" ] && [ -n "$h" ] || { w=1080; h=1920; }
+  adb shell input swipe $((w / 2)) $((h * 3 / 4)) $((w / 2)) $((h / 4)) 300; sleep 1
+}
+scroll_tap_exact(){ # tap_exact, scrolling down to find it (a dump holds only what is on screen)
+  local i; for i in 1 2 3 4; do tap_exact "$1" && return 0; swipe_up; done; return 1
+}
+scrolled_text(){ # the screen text after scrolling to the end
+  swipe_up; swipe_up; screen_text
+}
 groups_case(){
   if ! ssh_ready; then echo "SKIP groups: needs the SSH test servers (configs from the auto-switch case)"; return; fi
   local good; good=$(as_name 3-good)
-  open_main
+  # main config = the wrong-password SSH (the hotspot case selected the working one)
+  as_select_main "$(as_name 1-badssh)"
   # create a group from the top-bar menu (the tab bar is hidden while only one group exists)
   tap_exact "More options" || echo "  (no More options button)"; sleep 1
   tap_text "New group" || echo "  (no New group item)"; sleep 2
@@ -589,14 +601,17 @@ groups_case(){
 
   # move the working config into it, from its share button (the single-column row's menu)
   tap_exact "Default" || echo "  (no Default tab)"; sleep 2
-  tap_in_row "$good" "Share configuration" || echo "  (no share button on the $good row)"; sleep 2
+  tap_in_row "$good" "Share config" || echo "  (no share button on the $good row)"; sleep 2
   tap_text "Move to group" || echo "  (no Move to group item: $(screen_text | cut -c1-200))"; sleep 2
   text=$(screen_text)
   echo "  groups: move dialog: $(echo "$text" | cut -c1-200)"
-  check "groups: the move dialog offers the new group" sh -c "echo \"\$1\" | grep -q '\"SmokeB\"'" _ "$text"
-  tap_exact "SmokeB" || echo "  (could not pick SmokeB)"; sleep 3
+  local moved_dialog=no
+  echo "$text" | grep -q "\"Move $good to\" \"SmokeB\"" && moved_dialog=yes
+  check "groups: the move dialog names the config and offers the new group" sh -c "[ $moved_dialog = yes ]"
+  [ $moved_dialog = yes ] && { tap_exact "SmokeB" || echo "  (could not pick SmokeB)"; }
+  sleep 3
   text=$(screen_text); shot groups-3-moved
-  check "groups: the moved config left the Default group" sh -c "! echo \"\$1\" | grep -q '\"$good\"'" _ "$text"
+  check "groups: the moved config left the Default group" sh -c "[ $moved_dialog = yes ] && echo \"\$1\" | grep -q '\"$(as_name 1-badssh)\"' && ! echo \"\$1\" | grep -q '\"$good\"'" _ "$text"
   open_main
   tap_exact "SmokeB" || echo "  (no SmokeB tab after reopening)"; sleep 2
   text=$(screen_text); shot groups-4-reopened
@@ -604,13 +619,13 @@ groups_case(){
 
   # auto-switch: a backup from another group, shown under its group's name
   as_screen
-  tap_exact "Add backups" || echo "  (no Add backups button)"; sleep 2
+  scroll_tap_exact "Add backups" || echo "  (no Add backups button)"; sleep 2
   text=$(screen_text); shot groups-5-pick
   echo "  groups: add-backups dialog: $(echo "$text" | cut -c1-300)"
   check "groups: the add-backups dialog lists configs under their group" sh -c "echo \"\$1\" | grep -q '\"SmokeB\" \"$good\"'" _ "$text"
   tap_text "$good" || echo "  (could not tick $good)"; sleep 1
   tap_exact "Add" || echo "  (no Add button)"; sleep 2
-  as_screen; text=$(screen_text); shot groups-6-backups
+  as_screen; text=$(scrolled_text); shot groups-6-backups
   check "groups: the backup shows its group's name" sh -c "echo \"\$1\" | grep -q '\"2. $good\" \"VLESS · SmokeB\"'" _ "$text"
   as_select_main "$(as_name 1-badssh)"
   tap_text "Start service" || echo "  (no Start button)"
@@ -628,7 +643,7 @@ groups_case(){
   tap_exact "Delete" || echo "  (no Delete button)"; sleep 3
   text=$(screen_text); shot groups-8-deleted
   check "groups: the group and its config are gone" sh -c "! echo \"\$1\" | grep -q '\"SmokeB\"' && ! echo \"\$1\" | grep -q '\"$good\"'" _ "$text"
-  as_screen; text=$(screen_text)
+  as_screen; text=$(scrolled_text)
   check "groups: auto-switch reports the deleted backup as no longer saved" sh -c "echo \"\$1\" | grep -q 'no longer saved'" _ "$text"
 }
 
