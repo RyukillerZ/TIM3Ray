@@ -115,6 +115,8 @@ echo "emulator: Android $(adb shell getprop ro.build.version.release | tr -d '\r
 adb install -r "$APK" 2>&1 | tail -1
 adb shell appops set $PKG ACTIVATE_VPN allow
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
+# Android 17 asks before an app may reach the local network, which is where the test's VPN server is
+adb shell pm grant $PKG android.permission.ACCESS_LOCAL_NETWORK 2>/dev/null
 adb install -r "$SHIZUKU" 2>&1 | tail -1
 adb push "$BUSYBOX" /data/local/tmp/busybox >/dev/null; adb shell chmod 755 /data/local/tmp/busybox
 cat > dhcp.sh <<'SH'
@@ -166,6 +168,8 @@ check "after Allow, the hint is gone" not says "Allow TIM3Ray in Shizuku"
 
 # ---- 2. Full VPN ----
 check "the VPN connects" vpn_on
+shell_get(){ adb shell "su 2000 /data/local/tmp/busybox wget -q -T 6 -O /dev/null http://93.184.215.14/$1"; }
+shell_get control >/dev/null 2>&1; check "the VPN itself works, before any hotspot" grep -qx /control web.log
 open_screen
 tap "Turn on hotspot"
 check "Full VPN: the hotspot comes on" wait_for 60 says "Full VPN ·"
@@ -279,6 +283,7 @@ check "turned off while turning on: everything is off" wait_for 40 off_clean
 
 # ---- 9. VPN for chosen apps only: a full-VPN hotspot still works ----
 adb shell pm clear $PKG >/dev/null; adb shell appops set $PKG ACTIVATE_VPN allow; adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
+adb shell pm grant $PKG android.permission.ACCESS_LOCAL_NETWORK 2>/dev/null
 adb shell am start -W --activity-clear-task -n $PKG/com.v2ray.ang.ui.perappproxy.PerAppProxyActivity >/dev/null 2>&1; sleep 6
 tap "Enable per-app" >/dev/null; python3 - > sw.txt <<'PY'
 import re, xml.etree.ElementTree as ET
@@ -287,7 +292,7 @@ for n in ET.parse("ui.xml").getroot().iter("node"):
         x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds"))); print((x1 + x2) // 2, (y1 + y2) // 2)
 PY
 adb shell input tap $(sed -n 1p sw.txt) </dev/null; sleep 1; adb shell input tap $(sed -n 3p sw.txt) </dev/null; sleep 1; shot 9-per-app
-vpn_on; shell_get(){ adb shell "su 2000 /data/local/tmp/busybox wget -q -T 6 -O /dev/null http://93.184.215.14/$1"; }
+vpn_on
 shell_get outside >/dev/null 2>&1
 check "chosen apps only: the shell is outside the VPN at first (so this case tests something)" not grep -q /outside web.log
 open_screen; tap "Turn on hotspot"
