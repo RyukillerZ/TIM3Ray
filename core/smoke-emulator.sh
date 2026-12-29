@@ -780,7 +780,7 @@ notification_case(){
   tap_text "Start service"; wait_until 20 tun_up; sleep 5
   local i; for i in 1 2 3 4 5 6; do as_request /smoke-notif-$i; sleep 1; done & local traffic=$!
   local busy=no big=""
-  for i in $(seq 1 12); do big=$(notif android.bigText); echo "$big" | grep -q '/s   ↑' && { busy=yes; break; }; sleep 1; done
+  for i in $(seq 1 12); do big=$(notif android.bigText); echo "$big" | grep -q '/s · ↑' && { busy=yes; break; }; sleep 1; done
   wait $traffic   # not a bare wait: the test servers are background jobs too
   echo "  notification: title $(notif android.title | cut -c1-80)"
   echo "  notification: $big"

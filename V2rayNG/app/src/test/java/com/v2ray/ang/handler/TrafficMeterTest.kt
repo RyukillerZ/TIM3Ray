@@ -89,7 +89,7 @@ class TrafficMeterTest {
 
     @Test
     fun lines_readTheSameWay() {
-        assertEquals("↓ 1.2 MB/s   ↑ 45 KB/s", TrafficMeter.speedLine(Speed(45 * 1024, (1.2 * 1024 * 1024).toLong()), Locale.US))
-        assertEquals("↓ 230 MB   ↑ 12 MB", TrafficMeter.totalLine(230L shl 20, 12L shl 20, Locale.US))
+        assertEquals("↓ 1.2 MB/s · ↑ 45 KB/s", TrafficMeter.speedLine(Speed(45 * 1024, (1.2 * 1024 * 1024).toLong()), Locale.US))
+        assertEquals("↓ 230 MB · ↑ 12 MB", TrafficMeter.totalLine(230L shl 20, 12L shl 20, Locale.US))
     }
 }

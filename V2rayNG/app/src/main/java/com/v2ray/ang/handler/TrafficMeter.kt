@@ -93,12 +93,13 @@ class TrafficMeter {
             return String.format(locale, format, value, units[unit])
         }
 
-        /** "↓ 1.2 MB/s   ↑ 45 KB/s" */
+        // Android collapses repeated spaces in a notification, so a dot separates the two.
+        /** "↓ 1.2 MB/s · ↑ 45 KB/s" */
         fun speedLine(speed: Speed, locale: Locale = Locale.getDefault()): String =
-            "↓ ${size(speed.down, locale)}/s   ↑ ${size(speed.up, locale)}/s"
+            "↓ ${size(speed.down, locale)}/s · ↑ ${size(speed.up, locale)}/s"
 
-        /** "↓ 230 MB   ↑ 12 MB" */
+        /** "↓ 230 MB · ↑ 12 MB" */
         fun totalLine(down: Long, up: Long, locale: Locale = Locale.getDefault()): String =
-            "↓ ${size(down, locale)}   ↑ ${size(up, locale)}"
+            "↓ ${size(down, locale)} · ↑ ${size(up, locale)}"
     }
 }
