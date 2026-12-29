@@ -33,7 +33,7 @@ jobs:
         submodules: recursive
     - name: Cache key of the native parts this branch does not change
       run: echo "NATIVE=$(git rev-parse HEAD:AndroidLibXrayLite HEAD:core/patches HEAD:compile-hevtun.sh HEAD:hev-socks5-tunnel | sha256sum | cut -c1-16)" >> "$GITHUB_ENV"
-    - uses: actions/cache@v5
+    - uses: actions/cache/restore@v5
       id: native
       with:
         path: V2rayNG/app/libs
@@ -45,7 +45,7 @@ jobs:
         packages: 'platforms;android-37.0 build-tools;37.0.0 platform-tools ndk;29.0.14206865'
     - uses: actions/setup-go@v6
       with:
-        go-version-file: core/tether/go.mod
+        go-version-file: AndroidLibXrayLite/go.mod
         cache-dependency-path: core/tether/go.sum
     - name: Xray core and tun2socks (only when not cached)
       if: steps.native.outputs.cache-hit != 'true'
@@ -66,6 +66,11 @@ jobs:
         gomobile init; go mod tidy
         gomobile bind -androidapi 24 -target android/amd64 -trimpath -ldflags='-s -w -buildid= -checklinkname=0' \
           -o "$GITHUB_WORKSPACE/V2rayNG/app/libs/libv2ray.aar" ./
+    - uses: actions/cache/save@v5
+      if: steps.native.outputs.cache-hit != 'true'
+      with:
+        path: V2rayNG/app/libs
+        key: tether-native-x86_64-${{ env.NATIVE }}
     - name: Hotspot engine
       run: |
         export NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865
