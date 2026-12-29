@@ -427,6 +427,71 @@ class SshEngineIntegrationTest {
         assertEquals(SshFailure.AUTH_FAILED, startFail(direct().copy(password = "wrong")).failure)
     }
 
+    // ── private keys and the pinned server key (1.0.6) ─────────────────────────
+
+    private fun keyText(name: String) = File("/tmp/ssh-test/$name").readText()
+
+    private fun byKey(name: String, port: Int = 2299, passphrase: String = "") =
+        SshSettings("127.0.0.1", port, user, "", privateKey = keyText(name), keyPassphrase = passphrase)
+
+    @Test
+    fun privateKeys_ofEveryFormat_logInWithoutAPassword() {
+        listOf("ck_ed25519", "ck_rsa", "ck_rsa_pem", "ck_ecdsa").forEach { name ->
+            println("  key: $name")
+            assertSmall(startOk(byKey(name)))
+        }
+    }
+
+    @Test
+    fun privateKey_worksOnDropbearToo() {
+        assertSmall(startOk(byKey("ck_ed25519", port = 2297)))
+    }
+
+    @Test
+    fun privateKey_pastedOnOneLine_stillWorks() {
+        assertSmall(startOk(byKey("ck_ed25519").copy(privateKey = keyText("ck_ed25519").replace("\n", " "))))
+    }
+
+    @Test
+    fun encryptedKey_needsItsPassphrase() {
+        assertSmall(startOk(byKey("ck_ed25519_pass", passphrase = "Key-Pass-1")))
+        val wrong = startFail(byKey("ck_ed25519_pass", passphrase = "nope"))
+        assertEquals(SshFailure.AUTH_FAILED, wrong.failure)
+        assertTrue(wrong.detail.contains("private key could not be used"), wrong.detail)
+    }
+
+    @Test
+    fun unknownKey_isRefused_butAPasswordBesideItStillLogsIn() {
+        val e = startFail(byKey("ck_stranger"))
+        assertEquals(SshFailure.AUTH_FAILED, e.failure)
+        assertTrue(e.detail.contains("refused the private key"), e.detail)
+        assertSmall(startOk(byKey("ck_stranger").copy(password = pass)))
+    }
+
+    @Test
+    fun androidLikeCrypto_ed25519ClientKey_withoutPlatformEdDsa() {
+        val sunEc = Security.getProvider("SunEC") ?: throw AssertionError("no SunEC on this JVM")
+        val position = Security.getProviders().indexOf(sunEc) + 1
+        Security.removeProvider("SunEC")
+        try {
+            assertSmall(startOk(byKey("ck_ed25519")))
+        } finally {
+            Security.insertProviderAt(sunEc, position)
+        }
+    }
+
+    @Test
+    fun pinnedServerKey_acceptsTheRightServer_andOnlyThat() {
+        val line = ProcessBuilder("ssh-keygen", "-lf", "/tmp/ssh-test/hk_ed25519.pub").start().inputStream.bufferedReader().readText()
+        println("  ssh-keygen: ${line.trim()}")
+        assertSmall(startOk(direct().copy(hostKey = line)))
+        val other = SshHostKey.fingerprint("some other server".toByteArray())
+        val e = startFail(direct().copy(hostKey = other))
+        assertEquals(SshFailure.HANDSHAKE_FAILED, e.failure)
+        val actual = SshHostKey.normalize(line)!!
+        assertTrue(e.detail.contains(actual), "the message names the key that was seen: ${e.detail}")
+    }
+
     @Test
     fun closedPort_reportsConnectFailed() {
         assertEquals(SshFailure.CONNECT_FAILED, startFail(direct(2290)).failure)

@@ -7,6 +7,7 @@ import java.net.URLEncoder
  * TIM3Ray share link for an SSH account, and the plain account text that sellers send.
  *
  * Link: `ssh://user:pass@host:port?payload=..&proxy=host:port&tls=tls|payload-tls&sni=..&udpgw=7300#name`
+ * plus `key=` (private key), `keypass=` (its passphrase) and `hostkey=` (server key fingerprint) since 1.0.6
  * (every value URL-encoded; IPv6 hosts in brackets). Pure JVM so it is unit-tested directly.
  * Since 1.0.2 a link without `udpgw` means port 7300 and `udpgw=0` means UDP off.
  */
@@ -22,6 +23,9 @@ object SshLink {
         if (settings.tls != SshTlsMode.OFF) query += "tls=${settings.tls.value}"
         if (settings.sni.isNotBlank()) query += "sni=${enc(settings.sni)}"
         if (settings.udpgwPort != SshSettings.DEFAULT_UDPGW_PORT) query += "udpgw=${settings.udpgwPort.coerceIn(0, 65535)}"
+        if (settings.hasPrivateKey) query += "key=${enc(SshPrivateKeyText.clean(settings.privateKey))}"
+        if (settings.keyPassphrase.isNotEmpty()) query += "keypass=${enc(settings.keyPassphrase)}"
+        if (settings.hostKey.isNotBlank()) query += "hostkey=${enc(settings.hostKey.trim())}"
         val auth = "${enc(settings.username)}:${enc(settings.password)}"
         val host = if (settings.host.contains(':')) "[${settings.host}]" else settings.host
         val q = if (query.isEmpty()) "" else "?" + query.joinToString("&")
@@ -66,6 +70,9 @@ object SshLink {
             tls = SshTlsMode.from(params["tls"]),
             sni = params["sni"].orEmpty(),
             udpgwPort = SshSettings.resolveUdpgw(params["udpgw"]?.trim()?.toIntOrNull()),
+            privateKey = params["key"].orEmpty(),
+            keyPassphrase = params["keypass"].orEmpty(),
+            hostKey = params["hostkey"].orEmpty(),
         )
         return Parsed(settings, remarks)
     }

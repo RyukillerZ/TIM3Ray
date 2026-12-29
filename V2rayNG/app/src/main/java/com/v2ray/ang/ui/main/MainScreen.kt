@@ -323,6 +323,7 @@ fun MainScreen(
                             groupId = group.id,
                             mainViewModel = mainViewModel,
                             selectedGuid = selectedGuid,
+                            isConnected = isRunning,
                             locateTarget = uiState.locateTarget,
                             doubleColumnDisplay = doubleColumnDisplay,
                             searchQuery = searchQuery,
@@ -352,7 +353,8 @@ fun MainScreen(
             }
             MainBottomBar(
                 displayText = displayText,
-                isRunning = isRunning,
+                phase = uiState.connectPhase,
+                spinning = uiState.connectSpinning,
                 isDarkTheme = isDarkTheme,
                 onAction = onAction,
                 modifier = Modifier

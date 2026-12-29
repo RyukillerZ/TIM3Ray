@@ -1,5 +1,8 @@
 package com.v2ray.ang.ui.main
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +30,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +61,7 @@ import com.v2ray.ang.R
 import com.v2ray.ang.dto.LocateTarget
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.dto.entities.SubscriptionUsageInfo
+import com.v2ray.ang.ui.compose.BrandAccent
 import com.v2ray.ang.ui.compose.ItemDivider
 import com.v2ray.ang.ui.compose.ReorderableGridItem
 import com.v2ray.ang.ui.compose.ReorderableListItem
@@ -74,6 +79,7 @@ fun GroupPagerPage(
     groupId: String,
     mainViewModel: MainViewModel,
     selectedGuid: String?,
+    isConnected: Boolean,
     locateTarget: LocateTarget?,
     doubleColumnDisplay: Boolean,
     searchQuery: String,
@@ -128,6 +134,7 @@ fun GroupPagerPage(
         ServerListPage(
             rows = groupState.rows,
             selectedGuid = selectedGuid,
+            isConnected = isConnected,
             locateTarget = locateTarget?.takeIf { it.groupId == groupId },
             canReorder = canReorder,
             doubleColumnDisplay = doubleColumnDisplay,
@@ -167,6 +174,7 @@ private class ServerRowActions(
 private fun ServerListPage(
     rows: List<ServerRowUiModel>,
     selectedGuid: String?,
+    isConnected: Boolean,
     locateTarget: LocateTarget?,
     canReorder: Boolean,
     doubleColumnDisplay: Boolean,
@@ -203,6 +211,7 @@ private fun ServerListPage(
                     ServerItemColumn(
                         row = row,
                         isSelected = row.guid == selectedGuid,
+                        isConnected = isConnected && row.guid == selectedGuid,
                         doubleColumnDisplay = true,
                         actions = actions
                     )
@@ -258,6 +267,7 @@ private fun ServerListPage(
                                 ServerItemRow(
                                     row = row,
                                     isSelected = row.guid == selectedGuid,
+                                    isConnected = isConnected && row.guid == selectedGuid,
                                     actions = actions
                                 )
                             }
@@ -268,6 +278,7 @@ private fun ServerListPage(
                     ServerItemRow(
                         row = row,
                         isSelected = row.guid == selectedGuid,
+                        isConnected = isConnected && row.guid == selectedGuid,
                         actions = actions
                     )
                     ItemDivider()
@@ -313,11 +324,13 @@ private fun LocateTargetEffect(
 private fun ServerItemRow(
     row: ServerRowUiModel,
     isSelected: Boolean,
+    isConnected: Boolean,
     actions: ServerRowActions
 ) {
     ServerListItem(
         row = row,
         isSelected = isSelected,
+        isConnected = isConnected,
         doubleColumnDisplay = false,
         actions = actions
     )
@@ -327,6 +340,7 @@ private fun ServerItemRow(
 private fun ServerItemColumn(
     row: ServerRowUiModel,
     isSelected: Boolean,
+    isConnected: Boolean,
     doubleColumnDisplay: Boolean,
     actions: ServerRowActions
 ) {
@@ -334,6 +348,7 @@ private fun ServerItemColumn(
         ServerListItem(
             row = row,
             isSelected = isSelected,
+            isConnected = isConnected,
             doubleColumnDisplay = doubleColumnDisplay,
             actions = actions
         )
@@ -345,6 +360,7 @@ private fun ServerItemColumn(
 private fun ServerListItem(
     row: ServerRowUiModel,
     isSelected: Boolean,
+    isConnected: Boolean,
     doubleColumnDisplay: Boolean,
     actions: ServerRowActions
 ) {
@@ -353,10 +369,10 @@ private fun ServerListItem(
     } else {
         stringResource(R.string.server_test_delay_value, row.testDelayMillis)
     }
-    val selectedStateDescription = if (isSelected) {
-        stringResource(R.string.acc_selected_server)
-    } else {
-        null
+    val selectedStateDescription = when {
+        isConnected -> stringResource(R.string.tim3_acc_selected_connected)
+        isSelected -> stringResource(R.string.acc_selected_server)
+        else -> null
     }
     Row(
         modifier = Modifier
@@ -377,13 +393,7 @@ private fun ServerListItem(
             if (isSelected) {
                 Row {
                     Spacer(Modifier.width(6.dp))
-                    Box(
-                        Modifier
-                            .width(4.dp)
-                            .fillMaxHeight()
-                            .padding(vertical = 10.dp)
-                            .background(MaterialTheme.colorScheme.primary)
-                    )
+                    SelectedMark(isConnected)
                 }
             }
         }
@@ -470,6 +480,30 @@ private fun ServerListItem(
         }
     }
 }
+
+/** TIM3Ray: the bar beside the selected config; taller and in the brand colour while it carries the VPN. */
+@Composable
+private fun SelectedMark(isConnected: Boolean) {
+    val color by animateColorAsState(
+        targetValue = if (isConnected) BrandAccent else MaterialTheme.colorScheme.primary,
+        animationSpec = tween(SELECTED_MARK_MS),
+        label = "selected-mark-color",
+    )
+    val inset by animateDpAsState(
+        targetValue = if (isConnected) 6.dp else 14.dp,
+        animationSpec = tween(SELECTED_MARK_MS),
+        label = "selected-mark-inset",
+    )
+    Box(
+        Modifier
+            .width(4.dp)
+            .fillMaxHeight()
+            .padding(vertical = inset)
+            .background(color, RoundedCornerShape(2.dp))
+    )
+}
+
+private const val SELECTED_MARK_MS = 300
 
 internal suspend fun PagerState.navigateToPageOptimized(
     targetPage: Int,

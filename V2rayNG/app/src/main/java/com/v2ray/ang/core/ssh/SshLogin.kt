@@ -10,7 +10,6 @@ import org.connectbot.sshlib.PublicKey
 import org.connectbot.sshlib.SshClient
 import org.connectbot.sshlib.SshClientConfig
 import org.connectbot.sshlib.transport.TransportFactory
-import java.security.MessageDigest
 
 /** Opens and logs in one SSH session over [SshConnector]'s stream. */
 internal object SshLogin {
@@ -38,9 +37,10 @@ internal object SshLogin {
         onTransport: (SocketTransport) -> Unit,
     ): SshClient {
         Ed25519Jca.install()
+        val hostKeys = HostKeyCheck(settings.hostKey, log)
         val config = SshClientConfig {
             transportFactory = TransportFactory { SshConnector.open(settings, dispatcher, log).also(onTransport) }
-            hostKeyVerifier = AcceptAnyHostKey(log)
+            hostKeyVerifier = hostKeys
             clientVersion = CLIENT_VERSION
             // Accounts come from many providers, often on old dropbear or OpenSSH: keep the modern
             // defaults first and add the older algorithms after them, for compatibility only.
@@ -67,10 +67,30 @@ internal object SshLogin {
                 ?: SshTunnelException(SshFailure.HANDSHAKE_FAILED, result.cause.message ?: result.cause.javaClass.simpleName, result.cause)
             is ConnectResult.AlgorithmMismatch -> throw SshTunnelException(SshFailure.HANDSHAKE_FAILED, result.message)
             is ConnectResult.ProtocolError -> throw SshTunnelException(SshFailure.HANDSHAKE_FAILED, result.message, result.cause)
-            is ConnectResult.HostKeyRejected -> throw SshTunnelException(SshFailure.HANDSHAKE_FAILED, "host key rejected")
+            is ConnectResult.HostKeyRejected -> throw SshTunnelException(
+                SshFailure.HANDSHAKE_FAILED,
+                "the server key is not the one saved in this config (server sent ${hostKeys.seen ?: "no key"})",
+            )
         }
 
         try {
+            if (settings.hasPrivateKey) {
+                val byKey = withTimeoutOrNull(AUTH_TIMEOUT_MS) {
+                    client.authenticatePublicKey(
+                        settings.username,
+                        SshPrivateKeyText.clean(settings.privateKey),
+                        settings.keyPassphrase.ifEmpty { null },
+                    )
+                } ?: throw SshTunnelException(SshFailure.TIMEOUT, "login took more than ${AUTH_TIMEOUT_MS / 1000} s")
+                if (byKey is AuthResult.Success) return client
+                val reason = when (byKey) {
+                    is AuthResult.Error -> "the private key could not be used: ${byKey.message}"
+                    else -> "server refused the private key"
+                }
+                // A key and a password together: some servers ask for the password when the key is not known.
+                if (settings.password.isEmpty()) throw SshTunnelException(SshFailure.AUTH_FAILED, reason)
+                log("SSH: $reason; trying the password", null)
+            }
             var auth = withTimeoutOrNull(AUTH_TIMEOUT_MS) { client.authenticatePassword(settings.username, settings.password) }
                 ?: throw SshTunnelException(SshFailure.TIMEOUT, "login took more than ${AUTH_TIMEOUT_MS / 1000} s")
             // OpenSSH with PAM often allows only keyboard-interactive; answer its prompts with the password.
@@ -95,15 +115,20 @@ internal object SshLogin {
     }
 
     /**
-     * Accepts every server key and logs its fingerprint. Accounts are typed in from any provider
-     * with no known_hosts to compare against; HTTP Injector does the same.
+     * Logs the server key's fingerprint and compares it with the one saved in the config, if any.
+     * With none saved every key is accepted: accounts are typed in from any provider with no
+     * known_hosts to compare against; HTTP Injector does the same.
      */
-    private class AcceptAnyHostKey(private val log: SshLogger) : HostKeyVerifier {
+    private class HostKeyCheck(private val pinned: String, private val log: SshLogger) : HostKeyVerifier {
+        @Volatile
+        var seen: String? = null
+            private set
+
         override suspend fun verify(key: PublicKey): Boolean {
-            val digest = MessageDigest.getInstance("SHA-256").digest(key.encoded)
-            // Hex, not java.util.Base64 (API 26+; this app supports API 24).
-            log("SSH: server key ${key.type} sha256 ${digest.joinToString("") { "%02x".format(it) }}", null)
-            return true
+            val actual = SshHostKey.fingerprint(key.encoded)
+            seen = actual
+            log("SSH: server key ${key.type} $actual", null)
+            return SshHostKey.accepts(pinned, actual)
         }
     }
 

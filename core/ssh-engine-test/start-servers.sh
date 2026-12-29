@@ -21,6 +21,18 @@ sudo useradd -m -s /bin/bash tim3test 2>/dev/null || true
 echo 'tim3test:Tim3-Pass-123' | sudo chpasswd
 
 for t in ed25519 rsa; do ssh-keygen -q -t $t -N "" -f "$D/hk_$t"; done
+
+# Client keys for the key-login tests: each format the app says it takes. "stranger" is not authorised.
+ssh-keygen -q -t ed25519 -N "" -C tim3 -f "$D/ck_ed25519"
+ssh-keygen -q -t ed25519 -N "Key-Pass-1" -C tim3 -f "$D/ck_ed25519_pass"
+ssh-keygen -q -t rsa -b 3072 -N "" -C tim3 -f "$D/ck_rsa"
+ssh-keygen -q -t rsa -b 2048 -m PEM -N "" -C tim3 -f "$D/ck_rsa_pem"
+ssh-keygen -q -t ecdsa -b 256 -N "" -C tim3 -f "$D/ck_ecdsa"
+ssh-keygen -q -t ed25519 -N "" -C tim3 -f "$D/ck_stranger"
+sudo mkdir -p /home/tim3test/.ssh
+cat "$D"/ck_ed25519.pub "$D"/ck_ed25519_pass.pub "$D"/ck_rsa.pub "$D"/ck_rsa_pem.pub "$D"/ck_ecdsa.pub | sudo tee /home/tim3test/.ssh/authorized_keys >/dev/null
+sudo chown -R tim3test:tim3test /home/tim3test/.ssh
+sudo chmod 700 /home/tim3test/.ssh; sudo chmod 600 /home/tim3test/.ssh/authorized_keys
 cat > "$D/sshd_pw.conf" <<EOF
 Port 2299
 ListenAddress 127.0.0.1

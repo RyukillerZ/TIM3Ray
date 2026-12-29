@@ -704,4 +704,37 @@
     <string name="tim3_hotspot_address_channel">Hotspot address changes</string>
     <string name="tim3_hotspot_address_changed_title">Hotspot address changed</string>
     <string name="tim3_hotspot_address_changed_text">The hotspot address is now %1$s. Devices set up with the old address need the new one: tap to see it and the new codes.</string>
+    <!-- TIM3Ray 1.0.6 -->
+    <string name="tim3_connection_connecting">Connecting…</string>
+    <string name="tim3_connection_failed">Could not connect. Tap the button to try again.</string>
+    <string name="tim3_acc_selected_connected">Selected, connected</string>
+    <string name="tim3_notification_action_restart">Restart</string>
+    <string name="tim3_notification_used">Used   %1$s</string>
+    <string name="tim3_notification_direct">Direct   %1$s</string>
+    <string name="tim3_notification_idle">Connected, no traffic right now</string>
+    <string name="tim3_title_easy_dns">DNS</string>
+    <string name="tim3_easy_dns_custom">Custom (set in the DNS fields below)</string>
+    <string name="tim3_site_rule_menu">Choose a route for a website</string>
+    <string name="tim3_site_rule_menu_summary">Send it through the VPN, straight to the internet, or block it</string>
+    <string name="tim3_site_rule_title">Website route</string>
+    <string name="tim3_site_rule_sites">Website</string>
+    <string name="tim3_site_rule_sites_help">For example shopee.com.my. Separate several with commas.</string>
+    <string name="tim3_site_rule_empty">Enter a website first</string>
+    <string name="tim3_site_rule_bad">Not a website: %1$s</string>
+    <string name="tim3_site_rule_vpn">VPN</string>
+    <string name="tim3_site_rule_vpn_help">Always through the VPN</string>
+    <string name="tim3_site_rule_direct">Direct</string>
+    <string name="tim3_site_rule_direct_help">Your normal internet, without the VPN</string>
+    <string name="tim3_site_rule_block">Block</string>
+    <string name="tim3_site_rule_block_help">Does not open</string>
+    <string name="tim3_site_rule_saved">Saved</string>
+    <string name="tim3_hotspot_name_block">Fixed name: %1$s\nIt stays the same when the hotspot IP changes. Use it in place of the IP above, with port %2$d.\nSetup page: %3$s\n\nWorks for devices joined to this phone\'s hotspot. If a device cannot open it, use the IP.</string>
+    <string name="tim3_ssh_password_or_key">Enter a password or a private key</string>
+    <string name="tim3_ssh_private_key">Private key (optional)</string>
+    <string name="tim3_ssh_private_key_help">Paste the whole key, from BEGIN to END. The password can then stay empty.</string>
+    <string name="tim3_ssh_private_key_invalid">Not a private key. It starts with -----BEGIN and ends with -----END. Convert a .ppk file to OpenSSH first.</string>
+    <string name="tim3_ssh_key_passphrase">Key passphrase (optional)</string>
+    <string name="tim3_ssh_host_key">Server key fingerprint (optional)</string>
+    <string name="tim3_ssh_host_key_help">SHA256:… When set, TIM3Ray connects only to the server with this key. Leave empty to accept any server.</string>
+    <string name="tim3_ssh_host_key_invalid">Not a SHA256 fingerprint</string>
 </resources>

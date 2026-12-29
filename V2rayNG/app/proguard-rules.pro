@@ -42,7 +42,6 @@
 # Gson: config/profile models are (de)serialised by field name and stored in MMKV.
 # Renaming a field would silently break saved profiles and generated Xray JSON.
 -keep class com.v2ray.ang.dto.** { *; }
--keep class com.v2ray.ang.fmt.** { *; }
 -keep enum com.v2ray.ang.enums.** { *; }
 -keep class com.v2ray.ang.handler.StoredProfileReference { *; }
 -keep class com.v2ray.ang.handler.SpeedtestManager$RemoteEndpointInfo { *; }

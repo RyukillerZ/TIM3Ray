@@ -30,7 +30,7 @@ python3 web.py $WEB & PIDS=$!
 # server: port-80 layout of TIM3VPN (VLESS TCP, path fallbacks to WS and HTTPUpgrade with PROXY v2);
 # every proxied connection is sent to the web target, except the app's connectivity probe hosts
 # (www.gstatic.com, www.google.com generate_204), which go to the internet as on the real VPS: the
-# watchdog and auto-switch decide by that probe.
+# watchdog and auto-switch decide by that probe. AdGuard's DNS address goes there too (DNS case).
 cat > server.json <<J
 {"log":{"loglevel":"info"},
  "inbounds":[
@@ -43,7 +43,8 @@ cat > server.json <<J
   {"listen":"@t3s-hup","protocol":"vless","sniffing":{"enabled":true,"destOverride":["tls","http"],"routeOnly":true},"settings":{"clients":[{"id":"$U"}],"decryption":"none"},
    "streamSettings":{"network":"httpupgrade","security":"none","httpupgradeSettings":{"path":"/xvless-hup","acceptProxyProtocol":true}}}],
  "outbounds":[{"protocol":"freedom","settings":{"redirect":"127.0.0.1:$WEB"}},{"tag":"internet","protocol":"freedom"}],
- "routing":{"rules":[{"domain":["full:www.gstatic.com","full:www.google.com"],"outboundTag":"internet"}]}}
+ "routing":{"rules":[{"domain":["full:www.gstatic.com","full:www.google.com"],"outboundTag":"internet"},
+   {"ip":["94.140.14.14"],"outboundTag":"internet"}]}}
 J
 "$SERVER" run -c server.json > server.log 2>&1 & PIDS="$PIDS $!"
 cleanup(){ kill $PIDS 2>/dev/null; cp "$W"/server.log "$W"/web.log "$OUT"/ 2>/dev/null; }; trap cleanup EXIT
@@ -99,6 +100,13 @@ shot(){ adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null; }
 screen_text(){ adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml 2>/dev/null | grep -o 'text="[^"]\+"' | sed 's/^text=//' | tr '\n' ' '; }
 
 fail=0
+check(){ # label, then the test command
+  local label=$1; shift
+  if "$@"; then echo "OK   $label"; else echo "FAIL $label"; fail=1; fi
+}
+bar_says(){ # text, tries: the main screen shows it within tries x ~3 s
+  local i; for i in $(seq 1 "$2"); do screen_text | grep -qF "$1" && return 0; sleep 1; done; return 1
+}
 run_case(){ # name query-string probe-path
   run_link "$1" "vless://$U@$ADDR:$PA?$2#smoke-$1" "$3"
 }
@@ -129,6 +137,8 @@ run_link(){ # name link probe-path
   if [ $up = yes ] && [ $got = yes ]; then
     printf 'OK   %-4s VPN up, request crossed the tunnel (reply to emulator: %s)\n' "$name" "${body:-none}"
     echo "  screen: $(screen_text)"
+    # the bar must follow the service (a toast can cover the first look at a slow, just-installed app)
+    check "$name: the main screen says Connected" bar_says "Connected. Tap to check" 10
   else
     fail=1
     printf 'FAIL %-4s VPN interface=%s  request reached target=%s\n' "$name" "$up" "$got"
@@ -142,10 +152,6 @@ run_case ws  "path=%2Fxvlessntls&security=none&encryption=none&host=my.tim3.org&
 run_case hup "path=%2Fxvless-hup&security=none&encryption=none&host=my.tim3.org&type=httpupgrade" /smoke-hup
 
 # ---- Hotspot mode + ad blocking, on the connection the httpupgrade case left running ----
-check(){ # label, then the test command
-  local label=$1; shift
-  if "$@"; then echo "OK   $label"; else echo "FAIL $label"; fail=1; fi
-}
 hotspot_case(){
   adb root >/dev/null 2>&1; sleep 3; adb wait-for-device   # emulator only: lets the test open the screen directly
   adb shell am start -W -n $PKG/com.v2ray.ang.ui.HotspotActivity >/dev/null 2>&1; sleep 2
@@ -680,6 +686,205 @@ hotspot_address_case(){
 }
 hotspot_address_case
 groups_case
+
+# ---- 1.0.6: connect button and ring, traffic notification, DNS choice, website routes, SSH keys ----
+frames(){ # frames the app's screen drew since the last reset (main process only)
+  adb shell dumpsys gfxinfo $PKG 2>/dev/null | tr -d '\r' | awk -v p="[$PKG]" 'index($0,"** Graphics info for pid"){on=index($0,p)>0} on&&/Total frames rendered/{print $NF; exit}'
+}
+frames_reset(){ adb shell dumpsys gfxinfo $PKG reset >/dev/null 2>&1; }
+fresh_app(){
+  adb shell am force-stop $PKG; adb shell pm clear $PKG >/dev/null 2>&1
+  adb shell appops set $PKG ACTIVATE_VPN allow; adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
+}
+animations(){ local k; for k in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $k "$1"; done; }
+open_link(){ # link, connect=0|1
+  adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$(urlq "$1")&connect=${2:-1}' $PKG" >/dev/null 2>&1
+}
+WSQ="path=%2Fxvlessntls&security=none&encryption=none&host=my.tim3.org&type=ws"
+slow_ssh_link(){ # a login that takes ~6 s: CONNECT through the proxy with [delay_split]s
+  local pl; pl=$(urlq 'CONNECT [host_port] HTTP/1.1[crlf][delay_split]Host: [host][crlf][delay_split]X-A: 1[crlf][delay_split]X-B: 2[crlf][delay_split]X-C: 3[crlf][delay_split]X-D: 4[crlf][delay_split][crlf]')
+  echo "ssh://$SSH_USER:$SSH_PASS@127.0.0.1:2299?payload=$pl&proxy=$ADDR:18880#$1"
+}
+
+connect_button_case(){
+  ssh_ready || { echo "SKIP connect button: needs the SSH test servers"; return; }
+  fresh_app
+  open_link "$(slow_ssh_link smoke-ring)" 0; sleep 3
+  adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 2
+  tap_text "smoke-ring"; sleep 1
+  # animations are off here (as with "Remove animations"), so the screen can be read while connecting
+  tap_text "Start service" || echo "  (no Start button)"
+  local text; text=$(screen_text); shot button-1-connecting
+  echo "  while connecting: $(echo "$text" | cut -c1-200)"
+  check "button: says Connecting while the login runs" sh -c "echo \"\$1\" | grep -q 'Connecting…'" _ "$text"
+  check "button: Connected once the login is done" bar_says "Connected. Tap to check" 12
+  shot button-2-connected
+  tap_text "Stop service"; check "button: Not connected after Stop" bar_says "Not connected" 10
+  # cancel: the button is Stop while connecting
+  sleep 1; tap_text "Start service"; sleep 1
+  tap_text "Stop service" || echo "  (no Stop button while connecting)"
+  check "button: pressing it while connecting cancels" bar_says "Not connected" 10
+  sleep 9
+  check "button: a cancelled start stays off (no late connect)" sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+'"
+  # the VPN process killed from outside while the app is in the background: the screen must not keep saying Connected
+  tap_text "Start service"; wait_until 20 bar_says "Connected. Tap to check" 1
+  adb shell input keyevent KEYCODE_HOME; sleep 1
+  local dp; dp=$(adb shell pidof "$PKG:RunSoLibV2RayDaemon" | tr -d '\r')
+  [ -n "$dp" ] && adb shell kill -9 $dp; adb shell am stopservice -n $PKG/com.v2ray.ang.service.CoreVpnService >/dev/null 2>&1; sleep 1
+  local dp2; dp2=$(adb shell pidof "$PKG:RunSoLibV2RayDaemon" | tr -d '\r')
+  adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 3
+  text=$(screen_text)
+  echo "  VPN process killed (pid ${dp:-none}, now ${dp2:-none}); screen: $(echo "$text" | cut -c1-160)"
+  if tun_up; then check "button: Android restarted the VPN and the screen follows" bar_says "Connected. Tap to check" 15
+  else check "button: after the VPN process dies the screen stops saying Connected" sh -c "! echo \"\$1\" | grep -q 'Connected. Tap'" _ "$text"; fi
+  as_stop; sleep 1
+
+  # battery: the ring turns only while connecting; a connected screen draws nothing
+  animations 1
+  adb shell am force-stop $PKG; adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 4
+  tap_text "Start service"; sleep 1; frames_reset; sleep 3
+  local spin; spin=$(frames); shot button-3-ring
+  wait_until 30 tun_up; sleep 14   # login, ripple and the success toast are over
+  shot button-4-still
+  frames_reset; sleep 15
+  local still; still=$(frames)
+  echo "  frames drawn: ${spin:-?} in 3 s while connecting, ${still:-?} in 15 s while connected"
+  check "battery: the ring moves while connecting" sh -c "[ \"${spin:-0}\" -ge 20 ]"
+  check "battery: the connected main screen draws nothing (15 s)" sh -c "[ \"${still:-99}\" -le 2 ]"
+  tap_text "Stop service"; sleep 3
+  # battery saver: the ring stands still even while connecting
+  adb shell dumpsys battery unplug >/dev/null 2>&1; adb shell cmd power set-mode 1 >/dev/null 2>&1; sleep 2
+  echo "  battery saver: $(adb shell settings get global low_power | tr -d '\r')"
+  tap_text "Start service"; sleep 1; frames_reset; sleep 3
+  local saver; saver=$(frames)
+  echo "  frames drawn while connecting in battery saver: ${saver:-?} in 3 s"
+  check "battery saver: no turning ring" sh -c "[ \"${saver:-99}\" -le 6 ]"
+  adb shell cmd power set-mode 0 >/dev/null 2>&1; adb shell dumpsys battery reset >/dev/null 2>&1
+  animations 0
+  as_stop
+}
+
+notif(){ # one extra of the VPN notification (id 1), as Android holds it
+  adb shell dumpsys notification --noredact 2>/dev/null | tr -d '\r' | awk -v p="pkg=$PKG " '/NotificationRecord\(/{on=index($0,p)>0 && /id=1 /} on' | grep -m1 -A2 "$1=" | tr '\n' ' '
+}
+notification_case(){
+  fresh_app
+  open_link "vless://$U@$ADDR:$PA?$WSQ#smoke-notif" 0; sleep 3
+  adb shell am start -W -n $PKG/com.v2ray.ang.ui.settings.SettingsActivity >/dev/null 2>&1; sleep 2
+  tap_text "Enable speed display" || echo "  (no speed switch)"; sleep 1
+  as_select_main smoke-notif
+  adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard 2>/dev/null; adb shell svc power stayon true
+  tap_text "Start service"; wait_until 20 tun_up; sleep 5
+  local i; for i in 1 2 3 4 5 6; do as_request /smoke-notif-$i; sleep 1; done &
+  local busy=no big=""
+  for i in $(seq 1 12); do big=$(notif android.bigText); echo "$big" | grep -q '/s   ↑' && { busy=yes; break; }; sleep 1; done
+  wait
+  echo "  notification: title $(notif android.title | cut -c1-80)"
+  echo "  notification: $big"
+  echo "  notification: $(notif android.showChronometer | cut -c1-60)"
+  check "notification: shows down and up speed" sh -c "[ $busy = yes ]"
+  check "notification: shows what this session used" sh -c "echo \"\$1\" | grep -q 'Used   ↓'" _ "$(notif android.bigText)"
+  check "notification: connection time is drawn by Android (chronometer)" sh -c "echo \"\$1\" | grep -q 'showChronometer=Boolean (true)'" _ "$(notif android.showChronometer)"
+  adb shell cmd statusbar expand-notifications >/dev/null 2>&1; sleep 2; shot notification-1; adb shell cmd statusbar collapse >/dev/null 2>&1
+  sleep 20; big=$(notif android.bigText); echo "  notification when quiet: $big"
+  check "notification: says there is no traffic when quiet" sh -c "echo \"\$1\" | grep -q 'no traffic right now'" _ "$big"
+  battery_gate notification
+  # screen off: the speed line goes away and nothing is updated, even with traffic and after a network change
+  adb shell svc power stayon false; adb shell input keyevent KEYCODE_SLEEP; sleep 4
+  local off1 off2 off3 cs; off1=$(notif android.bigText); echo "  notification, screen off: $off1"
+  check "battery: with the screen off the speed is not shown" sh -c "echo \"\$1\" | grep -q 'Used   ↓' && ! echo \"\$1\" | grep -q '/s'" _ "$off1"
+  for i in 1 2 3 4; do as_request /smoke-notif-off-$i; sleep 2; done
+  off2=$(notif android.bigText)
+  check "battery: with the screen off traffic does not update it" sh -c "[ \"\$1\" = \"\$2\" ]" _ "$off1" "$off2"
+  cs=$(core_starts); adb shell svc wifi disable; sleep 12
+  if [ "$(core_starts)" -gt "$cs" ]; then
+    for i in 1 2 3 4; do as_request /smoke-notif-net-$i; sleep 2; done
+    off3=$(notif android.bigText); echo "  notification, screen off after a network change: $off3"
+    check "battery: a network change with the screen off does not restart the updates" sh -c "! echo \"\$1\" | grep -q '/s'" _ "$off3"
+  else echo "SKIP notification after a network change: no core reload seen on this emulator"; fi
+  adb shell svc wifi enable; adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard 2>/dev/null; sleep 8
+  for i in 1 2 3; do as_request /smoke-notif-on-$i; sleep 1; done
+  big=$(notif android.bigText); echo "  notification, screen on again: $big"
+  check "notification: comes back with the screen, session total kept" sh -c "echo \"\$1\" | grep -q 'Used   ↓'" _ "$big"
+  as_stop
+  check "notification: gone after Stop" sh -c "sleep 3; ! adb shell dumpsys notification --noredact | tr -d '\r' | grep 'NotificationRecord(' | grep -q 'pkg=$PKG .*id=1 '"
+}
+
+host_request(){ # host, path: a plain HTTP request through the VPN with this Host; prints the reply's last line
+  adb shell "printf 'GET $2 HTTP/1.0\r\nHost: $1\r\n\r\n' | nc -w 8 93.184.215.14 80" 2>/dev/null | tr -d '\r'
+}
+add_site_rule(){ # site, target label
+  tap_text "Choose a route for a website" || { echo "  (no website route entry: $(screen_text | cut -c1-160))"; return 1; }; sleep 2
+  tap_exact "Website" || true; sleep 1; adb shell input text "$1"; sleep 1
+  adb shell input keyevent KEYCODE_BACK; sleep 1   # closes the keyboard
+  tap_exact "$2" || echo "  (no $2 choice)"; sleep 1
+}
+rules_dns_case(){
+  fresh_app
+  open_link "vless://$U@$ADDR:$PA?$WSQ#smoke-rules" 0; sleep 3
+  adb shell am start -W -n $PKG/com.v2ray.ang.ui.routing.RoutingSettingActivity >/dev/null 2>&1; sleep 2
+  add_site_rule "notasite" "Block"; tap_exact "Save"; sleep 1
+  check "website route: a wrong entry is explained, not saved" sh -c "echo \"\$1\" | grep -q 'Not a website: notasite'" _ "$(screen_text)"
+  shot rules-1-wrong; tap_exact "Cancel"; sleep 1
+  add_site_rule "https://www.smoke-block.tim3.org/page" "Block"; shot rules-2-dialog; tap_exact "Save"; sleep 2
+  add_site_rule "example.org" "Direct"; tap_exact "Save"; sleep 2
+  adb shell am force-stop $PKG; adb shell am start -W -n $PKG/com.v2ray.ang.ui.routing.RoutingSettingActivity >/dev/null 2>&1; sleep 2
+  local text; text=$(screen_text); shot rules-3-saved
+  echo "  routing screen: $(echo "$text" | cut -c1-420)"
+  check "website route: both are saved after reopening" sh -c "echo \"\$1\" | grep -q 'smoke-block.tim3.org → Block' && echo \"\$1\" | grep -q 'example.org → Direct'" _ "$text"
+  # DNS choice
+  adb shell am start -W -n $PKG/com.v2ray.ang.ui.settings.SettingsActivity >/dev/null 2>&1; sleep 2
+  scroll_tap_exact "DNS" || echo "  (no DNS entry)"; sleep 2; shot dns-1-choices
+  tap_text "AdGuard (blocks ads)" || echo "  (no AdGuard choice)"; sleep 2
+  text=$(screen_text); shot dns-2-chosen
+  check "dns: the choice is shown" sh -c "echo \"\$1\" | grep -q '\"DNS\" \"AdGuard (blocks ads)\"'" _ "$text"
+  as_select_main smoke-rules
+  tap_text "Start service"; wait_until 20 tun_up; sleep 4
+  local ok blocked direct
+  ok=$(host_request smoke-free.tim3.org /smoke-rule-free | tail -1)
+  blocked=$(host_request smoke-block.tim3.org /smoke-rule-block | tail -1)
+  local sub; sub=$(host_request m.smoke-block.tim3.org /smoke-rule-block-sub | tail -1)
+  direct=$(host_request example.org / | grep -o '<title>[^<]*' | head -1)
+  echo "  no rule: ${ok:-none}; Block: ${blocked:-none}; Block, subdomain: ${sub:-none}; Direct: ${direct:-none}"
+  check "website route: a site without a rule goes through the VPN" grep -qx /smoke-rule-free web.log
+  check "website route: a blocked site and its subdomain reach nothing" sh -c "! grep -q '^/smoke-rule-block' web.log"
+  check "website route: a Direct site skips the VPN (the real site answers)" sh -c "echo '$direct' | grep -qi 'Example Domain'"
+  local d1 d2; d1=$(timeout 20 adb shell ping -c 1 -W 3 example.org 2>&1 | tr -d '\r' | head -1); d2=$(timeout 20 adb shell ping -c 1 -W 3 doubleclick.net 2>&1 | tr -d '\r' | head -1)
+  echo "  dns with AdGuard: $d1 | $d2"
+  check "dns: names resolve with the chosen DNS" sh -c "echo '$d1' | grep -q '^PING example.org ('"
+  check "dns: the chosen DNS is really used (AdGuard gives ad names no address)" sh -c "echo '$d2' | grep -qE '\(0\.0\.0\.0\)|unknown host|No address'"
+  battery_gate rules
+  as_stop
+}
+
+ssh_key_case(){
+  ssh_ready || { echo "SKIP ssh keys: needs the SSH test servers"; return; }
+  [ -r $SSH_LOG/ck_ed25519 ] || { echo "FAIL ssh keys: no client keys on the runner"; fail=1; return; }
+  local pin k n; pin=$(ssh-keygen -lf $SSH_LOG/hk_ed25519.pub | awk '{print $2}')
+  for n in ed25519 rsa ecdsa; do
+    k=$(urlq "$(cat $SSH_LOG/ck_$n)")
+    run_link "key$n" "ssh://$SSH_USER:@$ADDR:2299?key=$k&hostkey=$(urlq "$pin")#smoke-key$n" "/smoke-key$n" || true
+  done
+  k=$(urlq "$(cat $SSH_LOG/ck_ed25519_pass)")
+  run_link keypass "ssh://$SSH_USER:@$ADDR:2299?key=$k&keypass=Key-Pass-1#smoke-keypass" /smoke-keypass || true
+  battery_gate ssh-key
+  # another server key than the pinned one: refused, and the message says which key was seen
+  adb shell am force-stop $PKG; sleep 1
+  open_link "ssh://$SSH_USER:$SSH_PASS@$ADDR:2299?hostkey=$(urlq "SHA256:$(printf x | openssl dgst -sha256 -binary | base64 | tr -d =)")#smoke-badpin"
+  local i text=""; for i in $(seq 1 25); do sleep 2; text=$(screen_text); echo "$text" | grep -q "Could not connect" && break; done
+  shot ssh-pin-refused
+  local msg; msg=$(adb shell cat /sdcard/ui.xml 2>/dev/null | grep -o 'TIM3Ray [0-9][^"]\{0,400\}' | head -1)
+  echo "  message: $msg"
+  check "ssh pinned key: a different server is refused, with the key it sent" sh -c "echo \"\$1\" | grep -q 'not the one saved in this config' && echo \"\$1\" | grep -qF '$pin'" _ "$msg"
+  check "ssh pinned key: the VPN is stopped" sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+'"
+  tap_text "Close"; sleep 1
+  bar=$(screen_text); shot button-5-failed
+  check "button: says it could not connect after a failure" sh -c "echo \"\$1\" | grep -q 'Could not connect. Tap the button'" _ "$bar"
+}
+connect_button_case
+notification_case
+rules_dns_case
+ssh_key_case
 
 # ---- promo flow with the LIVE promo (the runner has internet; the test tunnel cannot carry HTTPS, so the
 # app falls back to direct after the tunnel attempt): nothing may pop before connecting, it must pop after,

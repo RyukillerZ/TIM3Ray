@@ -117,7 +117,7 @@ class ServerSshActivity : BaseServerActivity() {
                 onValueChange = { form = form.copy(password = it) },
                 keyboardType = KeyboardType.Password,
                 isError = err(SshEditorForm.Field.PASSWORD),
-                supportingText = if (err(SshEditorForm.Field.PASSWORD)) required else null,
+                supportingText = if (err(SshEditorForm.Field.PASSWORD)) stringResource(R.string.tim3_ssh_password_or_key) else null,
             )
             FormTextField(
                 label = stringResource(R.string.tim3_ssh_payload),
@@ -160,6 +160,35 @@ class ServerSshActivity : BaseServerActivity() {
                 isError = err(SshEditorForm.Field.UDPGW),
                 supportingText = stringResource(
                     if (err(SshEditorForm.Field.UDPGW)) R.string.tim3_ssh_port_invalid else R.string.tim3_ssh_udpgw_help,
+                ),
+            )
+            FormTextField(
+                label = stringResource(R.string.tim3_ssh_private_key),
+                value = form.privateKey,
+                onValueChange = { form = form.copy(privateKey = it) },
+                maxLines = 4,
+                isError = err(SshEditorForm.Field.PRIVATE_KEY),
+                supportingText = stringResource(
+                    if (err(SshEditorForm.Field.PRIVATE_KEY)) R.string.tim3_ssh_private_key_invalid
+                    else R.string.tim3_ssh_private_key_help,
+                ),
+            )
+            if (form.privateKey.isNotBlank()) {
+                FormTextField(
+                    label = stringResource(R.string.tim3_ssh_key_passphrase),
+                    value = form.keyPassphrase,
+                    onValueChange = { form = form.copy(keyPassphrase = it) },
+                    keyboardType = KeyboardType.Password,
+                )
+            }
+            FormTextField(
+                label = stringResource(R.string.tim3_ssh_host_key),
+                value = form.hostKey,
+                onValueChange = { form = form.copy(hostKey = it) },
+                isError = err(SshEditorForm.Field.HOST_KEY),
+                supportingText = stringResource(
+                    if (err(SshEditorForm.Field.HOST_KEY)) R.string.tim3_ssh_host_key_invalid
+                    else R.string.tim3_ssh_host_key_help,
                 ),
             )
         }

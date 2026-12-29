@@ -216,7 +216,9 @@ class MainActivity : HelperBaseComponentActivity() {
     }
 
     private fun handleFabAction() {
-        if (mainViewModel.uiState.value.isRunning) {
+        // While connecting the button is Stop too, so a start can be cancelled.
+        val phase = mainViewModel.uiState.value.connectPhase
+        if (phase == ConnectPhase.CONNECTED || phase == ConnectPhase.CONNECTING) {
             LauncherManager.stopService(this)
         } else {
             requestServiceStart()
@@ -247,7 +249,7 @@ class MainActivity : HelperBaseComponentActivity() {
         ) {
             checkAndRequestPermission(PermissionType.ACCESS_LOCAL_NETWORK) {}
         }
-        LauncherManager.startService(this)
+        if (LauncherManager.startService(this)) mainViewModel.onConnectRequested()
     }
 
     private fun importManually(createConfigType: Int) {

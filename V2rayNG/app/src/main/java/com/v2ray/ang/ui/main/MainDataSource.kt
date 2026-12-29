@@ -12,6 +12,9 @@ import java.io.Closeable
 interface MainDataSource : Closeable {
     val mainServiceEvent: Flow<MainServiceEvent>
 
+    /** TIM3Ray: asks the VPN process for its state; the answer (or its absence) arrives as an event. */
+    fun checkServiceState()
+
     fun getSelectedSubscriptionId(): String
     fun setSelectedSubscriptionId(id: String)
 

@@ -2,6 +2,7 @@ package com.v2ray.ang.ui.main
 
 import android.app.Application
 import android.os.Build
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -137,16 +138,18 @@ class MainViewModel(
     private fun handleServiceEvent(event: MainServiceEvent) {
         when (event) {
             MainServiceEvent.StateRunning -> {
-                updateRunningState(true, clearTestingText = false)
+                onConnectEvent(ConnectPhasePolicy.Event.CONNECTED, clearTestingText = false)
                 // The VPN is already on (screen opened while connected, or the tunnel came back):
                 // the promo can be fetched through it now. Once per screen session.
                 requestPromo(PromoSession.Event.VPN_RUNNING)
                 countPhoneIfDue()
             }
-            MainServiceEvent.StateNotRunning -> updateRunningState(false, clearTestingText = false)
+            MainServiceEvent.StateNotRunning -> onConnectEvent(ConnectPhasePolicy.Event.NOT_RUNNING, clearTestingText = false)
+            MainServiceEvent.StateStarting -> onConnectEvent(ConnectPhasePolicy.Event.STARTING)
+            MainServiceEvent.ServiceAbsent -> onConnectEvent(ConnectPhasePolicy.Event.SERVICE_ABSENT, clearTestingText = false)
             MainServiceEvent.StateStartSuccess -> {
                 toastSuccess(R.string.toast_services_success)
-                updateRunningState(true)
+                onConnectEvent(ConnectPhasePolicy.Event.CONNECTED)
                 // A new connect: the promo may show again (its frequency rule still decides).
                 requestPromo(PromoSession.Event.NEW_CONNECT)
                 countPhoneIfDue()
@@ -167,10 +170,10 @@ class MainViewModel(
                 } else {
                     toastError(R.string.toast_services_failure)
                 }
-                updateRunningState(false)
+                onConnectEvent(ConnectPhasePolicy.Event.FAILED)
             }
 
-            MainServiceEvent.StateStopSuccess -> updateRunningState(false)
+            MainServiceEvent.StateStopSuccess -> onConnectEvent(ConnectPhasePolicy.Event.STOPPED)
             MainServiceEvent.ServerSwitched -> refreshSelectedGuid()
             is MainServiceEvent.MeasureDelayResult -> {
                 if (!uiState.value.isRunning) return
@@ -248,6 +251,8 @@ class MainViewModel(
 
     internal fun formatStatus(status: MainStatus): String = when (status) {
         MainStatus.Disconnected -> dataSource.getString(R.string.connection_not_connected)
+        MainStatus.Connecting -> dataSource.getString(R.string.tim3_connection_connecting)
+        MainStatus.StartFailed -> dataSource.getString(R.string.tim3_connection_failed)
         MainStatus.Connected -> dataSource.getString(R.string.connection_connected)
         MainStatus.Testing -> dataSource.getString(R.string.connection_test_testing)
         is MainStatus.TestProgress -> dataSource.getString(
@@ -404,7 +409,12 @@ class MainViewModel(
      * neither re-creates this screen nor reconnects, so a user who never fully closes the app is
      * checked again here (only while connected, at most every 30 minutes).
      */
-    private fun onAppForeground() = requestPromo(PromoSession.Event.FOREGROUND)
+    private fun onAppForeground() {
+        requestPromo(PromoSession.Event.FOREGROUND)
+        // The VPN process can end without a message (killed by the system), so do not trust an old
+        // "connected" when the screen comes back. One broadcast, no polling.
+        if (_uiState.value.connectPhase != ConnectPhase.IDLE) dataSource.checkServiceState()
+    }
 
     private fun requestPromo(event: PromoSession.Event) {
         val state = _uiState.value
@@ -1078,7 +1088,7 @@ class MainViewModel(
             it.copy(
                 isTesting = testRequests.isTesting,
                 status = if (testRequests.isTesting) MainStatus.Testing
-                else if (it.isRunning) MainStatus.Connected else MainStatus.Disconnected
+                else statusFor(it.connectPhase)
             )
         }
     }
@@ -1176,16 +1186,54 @@ class MainViewModel(
     }
 
     // ---------- Running state ----------
-    private fun updateRunningState(running: Boolean, clearTestingText: Boolean = true) {
+    /** The user pressed Start here; the service's own messages take it from there. */
+    fun onConnectRequested() = onConnectEvent(ConnectPhasePolicy.Event.REQUESTED)
+
+    private var connectingSince = 0L
+    private var connectingJob: Job? = null
+
+    private fun onConnectEvent(event: ConnectPhasePolicy.Event, clearTestingText: Boolean = true) {
+        val before = _uiState.value.connectPhase
+        val phase = ConnectPhasePolicy.next(before, event, SystemClock.elapsedRealtime() - connectingSince)
+        val running = phase == ConnectPhase.CONNECTED
         if (!running || clearTestingText) testRequests.invalidateCurrent()
+        if (phase != ConnectPhase.CONNECTING) {
+            connectingJob?.cancel()
+            connectingJob = null
+        } else if (before != ConnectPhase.CONNECTING) {
+            watchConnecting()
+        }
         _uiState.update { state ->
             state.copy(
                 isRunning = running,
+                connectPhase = phase,
+                connectSpinning = phase == ConnectPhase.CONNECTING && (state.connectSpinning || before != phase),
                 isTesting = testRequests.isTesting,
-                status = if (!clearTestingText && state.isRunning == running) state.status
-                else if (running) MainStatus.Connected else MainStatus.Disconnected
+                status = if (!clearTestingText && before == phase) state.status else statusFor(phase)
             )
         }
+    }
+
+    /** Bounds the time the button can stay on "Connecting" (see [ConnectPhasePolicy.CHECK_AT_MS]). */
+    private fun watchConnecting() {
+        connectingSince = SystemClock.elapsedRealtime()
+        connectingJob?.cancel()
+        connectingJob = viewModelScope.launch {
+            var waited = 0L
+            for (at in ConnectPhasePolicy.CHECK_AT_MS) {
+                kotlinx.coroutines.delay(at - waited)
+                waited = at
+                if (at >= ConnectPhasePolicy.SPIN_MAX_MS) _uiState.update { it.copy(connectSpinning = false) }
+                dataSource.checkServiceState()
+            }
+        }
+    }
+
+    private fun statusFor(phase: ConnectPhase): MainStatus = when (phase) {
+        ConnectPhase.IDLE -> MainStatus.Disconnected
+        ConnectPhase.CONNECTING -> MainStatus.Connecting
+        ConnectPhase.CONNECTED -> MainStatus.Connected
+        ConnectPhase.FAILED -> MainStatus.StartFailed
     }
 
     override fun onCleared() {

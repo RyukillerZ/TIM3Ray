@@ -978,6 +978,8 @@ object CoreConfigManager {
         }
 
         hosts[AppConfig.GOOGLEAPIS_CN_DOMAIN] = AppConfig.GOOGLEAPIS_COM_DOMAIN
+        hosts[AppConfig.DNS_ADGUARD_DOMAIN] = AppConfig.DNS_ADGUARD_ADDRESSES
+        hosts[AppConfig.DNS_ADGUARD_FAMILY_DOMAIN] = AppConfig.DNS_ADGUARD_FAMILY_ADDRESSES
         hosts[AppConfig.DNS_ALIDNS_DOMAIN] = AppConfig.DNS_ALIDNS_ADDRESSES
         hosts[AppConfig.DNS_CISCO_SSE_DOMAIN] = AppConfig.DNS_CISCO_SSE_ADDRESSES
         hosts[AppConfig.DNS_CISCO_UMBRELLA_DOMAIN] = AppConfig.DNS_CISCO_UMBRELLA_ADDRESSES

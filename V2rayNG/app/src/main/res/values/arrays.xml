@@ -230,4 +230,12 @@
         <item>SSL/TLS, then payload</item>
         <item>Payload, then SSL/TLS</item>
     </string-array>
+    <!-- TIM3Ray: same order as EasyDns -->
+    <string-array name="tim3_easy_dns">
+        <item>Cloudflare (default)</item>
+        <item>Google</item>
+        <item>Quad9 (blocks harmful sites)</item>
+        <item>AdGuard (blocks ads)</item>
+        <item>AdGuard Family (blocks ads and adult sites)</item>
+    </string-array>
 </resources>

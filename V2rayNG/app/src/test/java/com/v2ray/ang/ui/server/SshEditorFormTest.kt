@@ -90,4 +90,31 @@ class SshEditorFormTest {
 
         assertNull(SshEditorForm().fill("hello world"))
     }
+
+    private val key = "-----BEGIN OPENSSH PRIVATE KEY-----\n" + "Ab+/".repeat(20).chunked(70).joinToString("\n") + "\n-----END OPENSSH PRIVATE KEY-----\n"
+
+    @Test
+    fun privateKey_canReplaceThePassword() {
+        val base = ProfileItem.create(EConfigType.SSH)
+        assertEquals(setOf(SshEditorForm.Field.PASSWORD), SshEditorForm("r", "h", "22", "u", "").errors())
+        val form = SshEditorForm("r", "h", "22", "u", "", privateKey = key.replace("\n", " "), keyPassphrase = "pp")
+        assertEquals(emptySet<SshEditorForm.Field>(), form.errors())
+        val p = form.toProfile(base)
+        assertEquals(key, p.sshPrivateKey)
+        assertEquals("pp", p.sshKeyPassphrase)
+        assertEquals(key, SshFmt.toSettings(p)!!.privateKey)
+        assertEquals(p, SshEditorForm.from(p).toProfile(base))
+        assertEquals(key, SshEditorForm().fill("ssh://" + SshFmt.toUri(p))!!.privateKey)
+    }
+
+    @Test
+    fun wrongKeyOrFingerprint_isReported_emptyOnesStoreNothing() {
+        val base = ProfileItem.create(EConfigType.SSH)
+        assertEquals(setOf(SshEditorForm.Field.PRIVATE_KEY), SshEditorForm("r", "h", "22", "u", "p", privateKey = "abc").errors())
+        assertEquals(setOf(SshEditorForm.Field.HOST_KEY), SshEditorForm("r", "h", "22", "u", "p", hostKey = "abc").errors())
+        val p = SshEditorForm("r", "h", "22", "u", "p", keyPassphrase = "left over").toProfile(base)
+        assertNull(p.sshPrivateKey)
+        assertNull(p.sshKeyPassphrase)
+        assertNull(p.sshHostKey)
+    }
 }

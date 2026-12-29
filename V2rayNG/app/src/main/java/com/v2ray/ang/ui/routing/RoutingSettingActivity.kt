@@ -31,6 +31,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +51,7 @@ import com.v2ray.ang.extension.toastError
 import com.v2ray.ang.extension.toastSuccess
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
+import com.v2ray.ang.handler.SiteRules
 import com.v2ray.ang.ui.base.HelperBaseComponentActivity
 import com.v2ray.ang.ui.compose.AppDropdownMenuItems
 import com.v2ray.ang.ui.compose.AppTopBar
@@ -58,6 +60,7 @@ import com.v2ray.ang.ui.compose.NavigationBarsBottomPadding
 import com.v2ray.ang.ui.compose.ReorderableListItem
 import com.v2ray.ang.ui.compose.SelectListDialog
 import com.v2ray.ang.ui.compose.SettingsListItem
+import com.v2ray.ang.ui.compose.SettingsMenuItem
 import com.v2ray.ang.ui.compose.colorConfigType
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import com.v2ray.ang.util.JsonUtil
@@ -111,13 +114,21 @@ class RoutingSettingActivity : HelperBaseComponentActivity() {
             onImportPredefined = { type -> importPredefined(type) },
             onImportClipboard = { importFromClipboard() },
             onImportQRcode = { importQRcode() },
-            onExportClipboard = { export2Clipboard() }
+            onExportClipboard = { export2Clipboard() },
+            onAddSiteRule = ::addSiteRule
         )
     }
 
     override fun onResume() {
         super.onResume()
         viewModel.reload()
+    }
+
+    private fun addSiteRule(sites: String, target: SiteRules.Target) {
+        lifecycleScope.launch {
+            if (viewModel.addSiteRule(sites, target)) toastSuccess(R.string.tim3_site_rule_saved)
+            else toastError(R.string.toast_failure)
+        }
     }
 
     private fun getDomainStrategy(): String {
@@ -199,12 +210,14 @@ fun RoutingSettingScreen(
     onImportPredefined: (RoutingType) -> Unit,
     onImportClipboard: () -> Unit,
     onImportQRcode: () -> Unit,
-    onExportClipboard: () -> Unit
+    onExportClipboard: () -> Unit,
+    onAddSiteRule: (String, SiteRules.Target) -> Unit
 ) {
     val rulesets by viewModel.rulesetsFlow.collectAsStateWithLifecycle()
     val domainStrategy by domainStrategyState.collectAsState()
     var showMenu by remember { mutableStateOf(false) }
     var showPresetDialog by remember { mutableStateOf(false) }
+    var showSiteDialog by rememberSaveable { mutableStateOf(false) }
 
     val domainStrategies = stringArrayResource(R.array.routing_domain_strategy).toList()
     val lazyListState = rememberLazyListState()
@@ -263,6 +276,14 @@ fun RoutingSettingScreen(
                 .verticalScrollbar(lazyListState),
             contentPadding = NavigationBarsBottomPadding()
         ) {
+            item(key = "site_rule") {
+                SettingsMenuItem(
+                    icon = painterResource(R.drawable.ic_add_24dp),
+                    title = stringResource(R.string.tim3_site_rule_menu),
+                    subtitle = stringResource(R.string.tim3_site_rule_menu_summary),
+                    onClick = { showSiteDialog = true }
+                )
+            }
             item(key = "domain_strategy") {
                 SettingsListItem(
                     title = stringResource(R.string.routing_settings_domain_strategy),
@@ -304,6 +325,16 @@ fun RoutingSettingScreen(
         }
     }
 
+
+    if (showSiteDialog) {
+        SiteRuleDialog(
+            onSave = { sites, target ->
+                showSiteDialog = false
+                onAddSiteRule(sites, target)
+            },
+            onDismiss = { showSiteDialog = false }
+        )
+    }
 
     if (showPresetDialog) {
         SelectListDialog(

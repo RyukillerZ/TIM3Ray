@@ -35,6 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.v2ray.ang.R
+import com.v2ray.ang.handler.HotspotNameResponder
 import com.v2ray.ang.ui.base.BaseComponentActivity
 import com.v2ray.ang.ui.compose.AppDivider
 import com.v2ray.ang.ui.compose.AppTopBar
@@ -168,6 +169,16 @@ fun HotspotScreen(
                         HotspotQr(entry.iosQr)
                         AppDivider()
                     }
+                }
+                if (state.entries.isNotEmpty()) {
+                    HotspotText(
+                        stringResource(
+                            R.string.tim3_hotspot_name_block,
+                            HotspotNameResponder.NAME,
+                            state.proxyPort,
+                            "http://${HotspotNameResponder.NAME}:${state.infoPort}/"
+                        )
+                    )
                 }
                 SettingsMenuItem(
                     icon = painterResource(R.drawable.ic_restore_24dp),

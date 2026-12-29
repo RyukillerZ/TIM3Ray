@@ -72,12 +72,16 @@ object HotspotAddressWatcher {
         scope?.cancel()
         scope = null
         lookup = null
+        HotspotNameResponder.stop()
     }
 
     @Synchronized
     private fun onTetherState(context: Context, active: List<String>) {
         lookup?.cancel()
-        if (active.isEmpty()) return
+        if (active.isEmpty()) {
+            HotspotNameResponder.stop()
+            return
+        }
         val watcherScope = scope ?: return
         lookup = watcherScope.launch {
             // Android assigns the address a moment after tethering starts: look a few times, then stop.
@@ -85,8 +89,9 @@ object HotspotAddressWatcher {
             for (at in HotspotAddressPolicy.RETRY_DELAYS_MS) {
                 delay(at - waited)
                 waited = at
-                val address = addressOf(HotspotAddressPolicy.preferred(active)) ?: continue
+                val (name, address) = addressOf(HotspotAddressPolicy.preferred(active)) ?: continue
                 apply(context, address)
+                answerForName(name, address)
                 return@launch
             }
         }
@@ -105,8 +110,17 @@ object HotspotAddressWatcher {
         }
     }
 
-    /** The first private IPv4 address of the first of [interfaces] that has one. */
-    private fun addressOf(interfaces: List<String>): String? {
+    /** Gives the hotspot a name that stays the same when its address changes; stops with the watcher. */
+    @Synchronized
+    private fun answerForName(interfaceName: String, address: String) {
+        if (receiver == null || !SettingsManager.isProxySharing()) return
+        HotspotNameResponder.start(interfaceName, address) { message, error ->
+            LogUtil.w(AppConfig.TAG, "Hotspot: $message (component=tim3-hotspot)", error)
+        }
+    }
+
+    /** The first private IPv4 address of the first of [interfaces] that has one, with that interface's name. */
+    private fun addressOf(interfaces: List<String>): Pair<String, String>? {
         for (name in interfaces) {
             val nif = try {
                 NetworkInterface.getByName(name)
@@ -116,7 +130,7 @@ object HotspotAddressWatcher {
             val address = nif.inetAddresses.toList()
                 .firstOrNull { it is Inet4Address && it.isSiteLocalAddress }
                 ?.hostAddress
-            if (!address.isNullOrBlank()) return address
+            if (!address.isNullOrBlank()) return name to address
         }
         return null
     }

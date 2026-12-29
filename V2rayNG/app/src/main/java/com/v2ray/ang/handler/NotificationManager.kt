@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import com.v2ray.ang.AppConfig
@@ -15,7 +17,6 @@ import com.v2ray.ang.R
 import com.v2ray.ang.core.CoreServiceManager
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.extension.delay
-import com.v2ray.ang.extension.toSpeedString
 import com.v2ray.ang.helper.NotificationHelper
 import com.v2ray.ang.ui.main.MainActivity
 import com.v2ray.ang.util.LogUtil
@@ -25,7 +26,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.math.min
 
 object NotificationManager {
     private const val NOTIFICATION_ID = 1
@@ -33,9 +33,23 @@ object NotificationManager {
     private const val NOTIFICATION_PENDING_INTENT_STOP_V2RAY = 1
     private const val NOTIFICATION_PENDING_INTENT_RESTART_V2RAY = 2
     private const val NOTIFICATION_ICON_THRESHOLD = 3000
-    private const val QUERY_INTERVAL_MS = 3000L
 
+    /** TIM3Ray teal, the same as the app's connect button. */
+    private const val BRAND_COLOR = 0xFF1D9E75.toInt()
+
+    /** Rounds closer together than this add nothing but work. */
+    private const val MIN_QUERY_GAP_MS = 1000L
+
+    /** Guards the builder and the traffic numbers: service callbacks and the speed loop both use them. */
+    private val lock = Any()
+    private val traffic = TrafficMeter()
+
+    /** elapsedRealtime of the last traffic query and of the session start (0 = no session). */
     private var lastQueryTime = 0L
+    private var sessionStart = 0L
+    private var shownText = ""
+    private var shownIcon = 0
+
     private var mBuilder: NotificationCompat.Builder? = null
     private var speedNotificationJob: Job? = null
     private var mNotificationManager: NotificationManager? = null
@@ -52,22 +66,47 @@ object NotificationManager {
         if (hidden) AppConfig.TIM3_HIDDEN_CHANNEL_ID else AppConfig.RAY_NG_CHANNEL_ID
 
     /**
-     * Starts the speed notification.
-     * @param currentConfig The current profile configuration.
+     * TIM3Ray: a new VPN session starts (not a core reload inside one): the traffic totals and the
+     * running time shown in the notification start from zero.
+     */
+    fun beginSession() = synchronized(lock) {
+        traffic.reset()
+        shownText = ""
+        sessionStart = SystemClock.elapsedRealtime()
+        lastQueryTime = sessionStart
+    }
+
+    /**
+     * Starts the speed notification. Runs only with the screen on: the service stops it on screen
+     * off and starts it again on screen on, so it never wakes the phone.
      */
     fun startSpeedNotification() {
-        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) != true) return
-        // TIM3Ray: a hidden notification is never seen, so do not poll traffic stats for it.
-        if (SettingsManager.isNotificationHidden()) return
+        if (!isTrafficShown()) return
         if (speedNotificationJob != null || CoreServiceManager.isRunning() == false) return
-
-        var lastZeroSpeed = false
+        // A core reload (network change, auto-switch) with the screen off must not start the loop:
+        // nobody sees it, and the next screen on starts it.
+        val power = getService()?.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (power?.isInteractive == false) return
 
         speedNotificationJob = speedScope.launch {
             while (isActive) {
-                lastZeroSpeed = updateSpeedNotificationOnce(lastZeroSpeed)
-                delay(QUERY_INTERVAL_MS)
+                val pause = updateSpeedNotificationOnce { isActive }
+                delay(pause)
             }
+        }
+    }
+
+    // TIM3Ray: a hidden notification is never seen, so do not poll traffic stats for it.
+    private fun isTrafficShown(): Boolean =
+        MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) == true && !SettingsManager.isNotificationHidden()
+
+    /** TIM3Ray: the core is about to restart inside this session and its counters go back to zero; keep them. */
+    fun keepTrafficBeforeReload() {
+        if (!isTrafficShown()) return
+        val sample = queryTraffic()
+        synchronized(lock) {
+            traffic.absorb(sample)
+            lastQueryTime = SystemClock.elapsedRealtime()
         }
     }
 
@@ -77,9 +116,6 @@ object NotificationManager {
      */
     fun showNotification(currentConfig: ProfileItem?) {
         val service = getService() ?: return
-
-        // Reset last query time to avoid querying stats too soon after showing the notification
-        lastQueryTime = System.currentTimeMillis()
 
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 
@@ -112,14 +148,15 @@ object NotificationManager {
                 ""
             }
 
-        mBuilder = NotificationCompat.Builder(service, channelId)
+        val builder = NotificationCompat.Builder(service, channelId)
+            .setColor(BRAND_COLOR)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setSmallIcon(R.drawable.ic_stat_name)
             .setContentTitle(currentConfig?.remarks ?: service.getString(R.string.app_name))
             // Below Android 8 there are no channels; PRIORITY_MIN is what keeps the icon out of the status bar.
             .setPriority(if (hidden) NotificationCompat.PRIORITY_MIN else NotificationCompat.PRIORITY_LOW)
             .setVisibility(if (hidden) NotificationCompat.VISIBILITY_SECRET else NotificationCompat.VISIBILITY_PRIVATE)
             .setOngoing(true)
-            .setShowWhen(false)
             .setOnlyAlertOnce(true)
             .setContentIntent(contentPendingIntent)
             .addAction(
@@ -129,13 +166,30 @@ object NotificationManager {
             )
             .addAction(
                 R.drawable.ic_restore_24dp,
-                service.getString(R.string.title_service_restart),
+                service.getString(R.string.tim3_notification_action_restart),
                 restartV2RayPendingIntent
             )
 
-        //mBuilder?.setDefaults(NotificationCompat.FLAG_ONLY_ALERT_ONCE)
-
-        service.startForeground(NOTIFICATION_ID, mBuilder?.build())
+        val notification = synchronized(lock) {
+            // The running time is drawn by Android itself: it costs the app no timer and no update.
+            val since = sessionStart
+            if (since > 0) {
+                builder.setWhen(System.currentTimeMillis() - (SystemClock.elapsedRealtime() - since))
+                    .setShowWhen(true)
+                    .setUsesChronometer(true)
+            } else {
+                builder.setShowWhen(false)
+            }
+            // A reload inside a session keeps what was shown instead of blinking empty.
+            if (shownText.isNotEmpty()) {
+                builder.setContentText(shownText.lineSequence().first())
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(shownText))
+            }
+            shownIcon = R.drawable.ic_stat_name
+            mBuilder = builder
+            builder.build()
+        }
+        service.startForeground(NOTIFICATION_ID, notification)
     }
 
     /**
@@ -145,7 +199,7 @@ object NotificationManager {
      */
     fun ensureForeground() {
         val service = getService() ?: return
-        val notification = mBuilder?.build()
+        val notification = synchronized(lock) { mBuilder?.build() }
         if (notification == null) showNotification(null) else service.startForeground(NOTIFICATION_ID, notification)
     }
 
@@ -154,22 +208,25 @@ object NotificationManager {
      */
     fun cancelNotification() {
         val service = getService() ?: return
-        service.stopForeground(Service.STOP_FOREGROUND_REMOVE)
-
-        mBuilder = null
+        // First, so a speed round still running cannot post the notification again after its removal.
         speedNotificationJob?.cancel()
         speedNotificationJob = null
+        synchronized(lock) {
+            mBuilder = null
+            sessionStart = 0L
+            shownText = ""
+        }
+        service.stopForeground(Service.STOP_FOREGROUND_REMOVE)
         mNotificationManager = null
     }
 
-    /**
-     * Stops the speed notification.
-     */
+    /** Stops the speed notification (screen off) and leaves the session totals instead of a stale speed. */
     fun stopSpeedNotification() {
         speedNotificationJob?.let {
             it.cancel()
             speedNotificationJob = null
-            updateNotification("", 0, 0)
+            val service = getService() ?: return
+            synchronized(lock) { post(totalsText(service), R.drawable.ic_stat_name) }
         }
     }
 
@@ -207,26 +264,24 @@ object NotificationManager {
         }
     }
 
-    /**
-     * Updates the notification with the given content text and traffic data.
-     * @param contentText The content text.
-     * @param proxyTraffic The proxy traffic.
-     * @param directTraffic The direct traffic.
-     */
-    private fun updateNotification(contentText: String?, proxyTraffic: Long, directTraffic: Long) {
-        if (mBuilder != null) {
-            if (proxyTraffic < NOTIFICATION_ICON_THRESHOLD && directTraffic < NOTIFICATION_ICON_THRESHOLD) {
-                mBuilder?.setSmallIcon(R.drawable.ic_stat_name)
-            } else if (proxyTraffic > directTraffic) {
-                mBuilder?.setSmallIcon(R.drawable.ic_stat_proxy)
-            } else {
-                mBuilder?.setSmallIcon(R.drawable.ic_stat_direct)
-            }
-            mBuilder?.setStyle(NotificationCompat.BigTextStyle().bigText(contentText))
-            mBuilder?.setContentText(contentText)
-            getNotificationManager()?.notify(NOTIFICATION_ID, mBuilder?.build())
-        }
+    /** Posts [text] (first line collapsed, all of it expanded); nothing when it is already shown. Call with [lock] held. */
+    private fun post(text: String, icon: Int) {
+        val builder = mBuilder ?: return
+        if (text == shownText && icon == shownIcon) return
+        shownText = text
+        shownIcon = icon
+        builder.setSmallIcon(icon)
+            .setContentText(text.lineSequence().first())
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+        getNotificationManager()?.notify(NOTIFICATION_ID, builder.build())
     }
+
+    private fun totalsText(context: Context): String =
+        if (!traffic.hasTotals) ""
+        else context.getString(
+            R.string.tim3_notification_used,
+            TrafficMeter.totalLine(traffic.totalDown, traffic.totalUp)
+        )
 
     /**
      * Gets the notification manager.
@@ -240,85 +295,58 @@ object NotificationManager {
         return mNotificationManager
     }
 
-    /**
-     * Appends the speed string to the given text.
-     * @param text The text to append to.
-     * @param name The name of the tag.
-     * @param up The uplink speed.
-     * @param down The downlink speed.
-     */
-    private fun appendSpeedString(text: StringBuilder, name: String?, up: Double, down: Double) {
-        var n = name ?: "no tag"
-        n = n.take(min(n.length, 6))
-        text.append(n)
-        for (i in n.length..6 step 2) {
-            text.append("\t")
+    /** Reads and resets the core's counters. */
+    private fun queryTraffic(): TrafficMeter.Sample {
+        var proxyUp = 0L
+        var proxyDown = 0L
+        var directUp = 0L
+        var directDown = 0L
+        CoreServiceManager.queryAllOutboundTrafficStats().forEach { stat ->
+            val up = stat.direction == AppConfig.UPLINK
+            if (!up && stat.direction != AppConfig.DOWNLINK) return@forEach
+            when (stat.tag) {
+                AppConfig.TAG_DIRECT -> if (up) directUp += stat.value else directDown += stat.value
+                AppConfig.TAG_BLOCKED -> Unit
+                // Every proxy outbound counts, including custom subscription tags.
+                else -> if (up) proxyUp += stat.value else proxyDown += stat.value
+            }
         }
-        text.append("•  ${up.toLong().toSpeedString()}↑  ${down.toLong().toSpeedString()}↓\n")
+        return TrafficMeter.Sample(proxyUp, proxyDown, directUp, directDown)
     }
 
     /**
-     * Updates the speed notification once.
-     * Queries traffic stats, separates proxy and direct, and updates the notification.
-     * @param lastZeroSpeed The previous zero speed state.
-     * @return The current zero speed state.
+     * One round of the speed loop: queries the counters and updates the notification if what it
+     * says changed. [stillWanted] is checked right before posting, so a round that was running when
+     * the screen went off or the VPN stopped does not post over it.
+     * @return the pause before the next round.
      */
-    private fun updateSpeedNotificationOnce(lastZeroSpeed: Boolean): Boolean {
-        val queryTime = System.currentTimeMillis()
-        val sinceLastQueryIn = (queryTime - lastQueryTime)
-
-        // If the query interval is too short, skip this round to avoid excessive CPU usage
-        if (sinceLastQueryIn < QUERY_INTERVAL_MS) {
-            LogUtil.w(AppConfig.TAG, "Query interval too short: ${sinceLastQueryIn}ms, skipping")
-            lastQueryTime = queryTime
-            return lastZeroSpeed
+    private fun updateSpeedNotificationOnce(stillWanted: () -> Boolean): Long {
+        val gap = SystemClock.elapsedRealtime() - synchronized(lock) { lastQueryTime }
+        if (gap < MIN_QUERY_GAP_MS) return TrafficMeter.INTERVAL_MS
+        val context = getService() ?: return TrafficMeter.INTERVAL_MS
+        val sample = queryTraffic()
+        synchronized(lock) {
+            val now = SystemClock.elapsedRealtime()
+            val reading = traffic.add(sample, now - lastQueryTime)
+            lastQueryTime = now
+            if (stillWanted()) post(trafficText(context, reading), iconFor(sample))
+            return traffic.nextDelayMs()
         }
-        val sinceLastQueryInSeconds = sinceLastQueryIn / 1000.0
+    }
 
-        var proxyUplink = 0L
-        var proxyDownlink = 0L
-        var directUplink = 0L
-        var directDownlink = 0L
+    private fun trafficText(context: Context, reading: TrafficMeter.Reading): String {
+        val vpn = reading.vpn ?: return totalsText(context)
+        val lines = ArrayList<String>(3)
+        lines += if (reading.quiet) context.getString(R.string.tim3_notification_idle) else TrafficMeter.speedLine(vpn)
+        reading.direct?.let { lines += context.getString(R.string.tim3_notification_direct, TrafficMeter.speedLine(it)) }
+        totalsText(context).takeIf { it.isNotEmpty() }?.let { lines += it }
+        return lines.joinToString("\n")
+    }
 
-        CoreServiceManager.queryAllOutboundTrafficStats().forEach { stat ->
-            when {
-                stat.tag == AppConfig.TAG_DIRECT -> {
-                    when (stat.direction) {
-                        AppConfig.UPLINK -> directUplink += stat.value
-                        AppConfig.DOWNLINK -> directDownlink += stat.value
-                    }
-                }
-
-                // Accumulate stats for all proxy outbounds (including custom subscription tags)
-                stat.tag != AppConfig.TAG_BLOCKED -> {
-                    when (stat.direction) {
-                        AppConfig.UPLINK -> proxyUplink += stat.value
-                        AppConfig.DOWNLINK -> proxyDownlink += stat.value
-                    }
-                }
-            }
-        }
-
-        val proxyTotal = proxyUplink + proxyDownlink
-        val directTotal = directUplink + directDownlink
-        val zeroSpeed = proxyTotal + directTotal == 0L
-        if (!zeroSpeed || !lastZeroSpeed) {
-            val text = StringBuilder()
-            appendSpeedString(
-                text, AppConfig.TAG_PROXY,
-                proxyUplink / sinceLastQueryInSeconds,
-                proxyDownlink / sinceLastQueryInSeconds
-            )
-
-            appendSpeedString(
-                text, AppConfig.TAG_DIRECT,
-                directUplink / sinceLastQueryInSeconds,
-                directDownlink / sinceLastQueryInSeconds
-            )
-            updateNotification(text.toString(), proxyTotal, directTotal)
-        }
-        lastQueryTime = queryTime
-        return zeroSpeed
+    private fun iconFor(sample: TrafficMeter.Sample): Int = when {
+        sample.proxy < NOTIFICATION_ICON_THRESHOLD && sample.direct < NOTIFICATION_ICON_THRESHOLD -> R.drawable.ic_stat_name
+        sample.proxy > sample.direct -> R.drawable.ic_stat_proxy
+        else -> R.drawable.ic_stat_direct
     }
 
     /**

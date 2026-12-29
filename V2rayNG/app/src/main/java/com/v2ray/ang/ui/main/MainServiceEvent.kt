@@ -6,6 +6,12 @@ import com.v2ray.ang.dto.RealPingResult
 sealed class MainServiceEvent {
     data object StateRunning : MainServiceEvent()
     data object StateNotRunning : MainServiceEvent()
+
+    /** TIM3Ray: the service is starting (or restarting) and has not reported a connection yet. */
+    data object StateStarting : MainServiceEvent()
+
+    /** TIM3Ray: nothing answered [MainDataSource.checkServiceState], so no VPN process is running. */
+    data object ServiceAbsent : MainServiceEvent()
     data object StateStartSuccess : MainServiceEvent()
     data class StateStartFailure(val message: String? = null) : MainServiceEvent()
     data object StateStopSuccess : MainServiceEvent()

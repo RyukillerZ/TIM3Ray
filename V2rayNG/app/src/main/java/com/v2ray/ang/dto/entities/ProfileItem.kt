@@ -93,6 +93,12 @@ data class ProfileItem(
     var sshSni: String? = null,
     /** badvpn-udpgw port on the SSH server; null or 0 = UDP off. */
     var sshUdpgw: Int? = null,
+    /** Private key text (OpenSSH or PEM); null = password login only. Since 1.0.6. */
+    var sshPrivateKey: String? = null,
+    /** Passphrase of the private key; null = none. */
+    var sshKeyPassphrase: String? = null,
+    /** SHA-256 fingerprint the server key must have; null = any key. */
+    var sshHostKey: String? = null,
 ) {
 
     companion object {

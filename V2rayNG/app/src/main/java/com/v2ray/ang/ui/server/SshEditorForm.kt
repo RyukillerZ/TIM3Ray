@@ -1,6 +1,8 @@
 package com.v2ray.ang.ui.server
 
+import com.v2ray.ang.core.ssh.SshHostKey
 import com.v2ray.ang.core.ssh.SshLink
+import com.v2ray.ang.core.ssh.SshPrivateKeyText
 import com.v2ray.ang.core.ssh.SshSettings
 import com.v2ray.ang.core.ssh.SshTlsMode
 import com.v2ray.ang.dto.entities.ProfileItem
@@ -21,8 +23,11 @@ data class SshEditorForm(
     val tls: String = SshTlsMode.OFF.value,
     val sni: String = "",
     val udpgw: String = "",
+    val privateKey: String = "",
+    val keyPassphrase: String = "",
+    val hostKey: String = "",
 ) {
-    enum class Field { REMARKS, HOST, PORT, USERNAME, PASSWORD, PROXY, UDPGW }
+    enum class Field { REMARKS, HOST, PORT, USERNAME, PASSWORD, PROXY, UDPGW, PRIVATE_KEY, HOST_KEY }
 
     fun errors(): Set<Field> {
         val e = HashSet<Field>()
@@ -30,7 +35,10 @@ data class SshEditorForm(
         if (host.isBlank()) e += Field.HOST
         if (!isPort(port)) e += Field.PORT
         if (username.isBlank()) e += Field.USERNAME
-        if (password.isEmpty()) e += Field.PASSWORD
+        // A private key can replace the password.
+        if (password.isEmpty() && privateKey.isBlank()) e += Field.PASSWORD
+        if (privateKey.isNotBlank() && !SshPrivateKeyText.looksValid(privateKey)) e += Field.PRIVATE_KEY
+        if (hostKey.isNotBlank() && SshHostKey.normalize(hostKey) == null) e += Field.HOST_KEY
         if (proxy.isNotBlank() && proxyParts(proxy) == null) e += Field.PROXY
         if (udpgw.isNotBlank() && !isPortOrOff(udpgw)) e += Field.UDPGW
         return e
@@ -50,6 +58,9 @@ data class SshEditorForm(
         sshSni = sni.trim().ifEmpty { null },
         // Blank = the default port (7300), stored as null; 0 = UDP off.
         sshUdpgw = udpgw.trim().toIntOrNull()?.takeIf { it in 0..65535 && it != SshSettings.DEFAULT_UDPGW_PORT },
+        sshPrivateKey = if (privateKey.isBlank()) null else SshPrivateKeyText.clean(privateKey),
+        sshKeyPassphrase = keyPassphrase.takeIf { it.isNotEmpty() && privateKey.isNotBlank() },
+        sshHostKey = if (hostKey.isBlank()) null else SshHostKey.normalize(hostKey) ?: hostKey.trim(),
     )
 
     /**
@@ -70,6 +81,9 @@ data class SshEditorForm(
                 tls = s.tls.value,
                 sni = s.sni,
                 udpgw = if (s.udpgwPort == SshSettings.DEFAULT_UDPGW_PORT) "" else s.udpgwPort.toString(),
+                privateKey = s.privateKey,
+                keyPassphrase = s.keyPassphrase,
+                hostKey = s.hostKey,
             )
         }
         val parts = SshLink.parseAccountText(text) ?: return null
@@ -94,6 +108,9 @@ data class SshEditorForm(
             tls = SshTlsMode.from(profile.sshTls).value,
             sni = profile.sshSni.orEmpty(),
             udpgw = profile.sshUdpgw?.toString().orEmpty(),
+            privateKey = profile.sshPrivateKey.orEmpty(),
+            keyPassphrase = profile.sshKeyPassphrase.orEmpty(),
+            hostKey = profile.sshHostKey.orEmpty(),
         )
 
         private fun isPort(s: String): Boolean = s.trim().toIntOrNull()?.let { it in 1..65535 } == true

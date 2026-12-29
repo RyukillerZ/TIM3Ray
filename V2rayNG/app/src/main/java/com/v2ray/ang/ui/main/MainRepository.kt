@@ -51,14 +51,19 @@ class MainRepository(
             val safeIntent = intent ?: return
             val requestId = safeIntent.getStringExtra(MessageHelper.EXTRA_REQUEST_ID).orEmpty()
             val event = when (safeIntent.getIntExtra("key", 0)) {
-                AppConfig.MSG_STATE_RUNNING -> MainServiceEvent.StateRunning
+                AppConfig.MSG_STATE_RUNNING ->
+                    if (safeIntent.getStringExtra("content") == AppConfig.TIM3_STATE_STARTING) MainServiceEvent.StateStarting
+                    else MainServiceEvent.StateRunning
+                AppConfig.MSG_TIM3_STARTING -> MainServiceEvent.StateStarting
                 AppConfig.MSG_STATE_NOT_RUNNING -> MainServiceEvent.StateNotRunning
                 AppConfig.MSG_STATE_START_SUCCESS -> MainServiceEvent.StateStartSuccess
                 AppConfig.MSG_STATE_START_FAILURE -> MainServiceEvent.StateStartFailure(
                     safeIntent.getStringExtra("content")
                 )
 
-                AppConfig.MSG_STATE_STOP_SUCCESS -> MainServiceEvent.StateStopSuccess
+                AppConfig.MSG_STATE_STOP_SUCCESS ->
+                    if (safeIntent.getStringExtra("content") == AppConfig.TIM3_STATE_RESTARTING) MainServiceEvent.StateStarting
+                    else MainServiceEvent.StateStopSuccess
                 AppConfig.MSG_TIM3_SERVER_SWITCHED -> MainServiceEvent.ServerSwitched
                 AppConfig.MSG_MEASURE_DELAY_RESULT -> safeIntent
                     .serializable<ConnectionTestResult>("content")
@@ -91,6 +96,13 @@ class MainRepository(
             Utils.receiverFlags()
         )
         MessageHelper.sendMsg2Service(app, AppConfig.MSG_REGISTER_CLIENT, "")
+    }
+
+    override fun checkServiceState() {
+        MessageHelper.sendMsg2ServiceForResult(app, AppConfig.MSG_REGISTER_CLIENT, "") { handled ->
+            // Handled: the service answers with its state itself.
+            if (!handled) mainServiceEventChannel.trySend(MainServiceEvent.ServiceAbsent)
+        }
     }
 
     override fun close() {

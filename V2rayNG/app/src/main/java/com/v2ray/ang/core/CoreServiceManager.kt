@@ -204,6 +204,8 @@ object CoreServiceManager {
         mFilter.addAction(Intent.ACTION_SCREEN_OFF)
         mFilter.addAction(Intent.ACTION_USER_PRESENT)
         ContextCompat.registerReceiver(service, mMsgReceive, mFilter, Utils.receiverFlags())
+        // Covers every way to start: main screen, link, tile, widget, boot, restart.
+        MessageHelper.sendMsg2UI(service, AppConfig.MSG_TIM3_STARTING, "")
 
         currentVpnInterface = vpnInterface
         startReported = false
@@ -256,6 +258,7 @@ object CoreServiceManager {
             tunFd = 0
         }
 
+        if (!isReload) NotificationManager.beginSession()
         NotificationManager.showNotification(currentConfig)
         if (dialerAddr.isNotNullEmpty()) {
             CoreNativeManager.reconcileBrowserDialer(dialerAddr)
@@ -373,6 +376,7 @@ object CoreServiceManager {
         SshTunnelManager.stop()
         connectionTestScope.coroutineContext.cancelChildren()
         val service = getService() ?: return false
+        val stopKind = if (restarting) AppConfig.TIM3_STATE_RESTARTING else ""
         HotspotAddressWatcher.stop(service)
 
         networkMonitor?.unregister()
@@ -397,7 +401,7 @@ object CoreServiceManager {
         }
 
         restoreMainConfigSelection(service)
-        MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_STOP_SUCCESS, "")
+        MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_STOP_SUCCESS, stopKind)
         NotificationManager.cancelNotification()
 
         try {
@@ -463,7 +467,10 @@ object CoreServiceManager {
             connectionTestScope.coroutineContext.cancelChildren()
             LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload start, wasRunning=$wasRunning")
 
-            if (wasRunning) coreController.stopLoop()
+            if (wasRunning) {
+                NotificationManager.keepTrafficBeforeReload()
+                coreController.stopLoop()
+            }
             launchCore(service, tunFd, isReload = true)
 
             if (!serviceActive) {
@@ -1156,8 +1163,11 @@ object CoreServiceManager {
             val serviceControl = serviceControl?.get() ?: return
             when (intent?.getIntExtra("key", 0)) {
                 AppConfig.MSG_REGISTER_CLIENT -> {
+                    if (isOrderedBroadcast) resultCode = Activity.RESULT_OK
                     if (isRunning()) {
-                        MessageHelper.sendMsg2UI(serviceControl.getService(), AppConfig.MSG_STATE_RUNNING, "")
+                        // Up but not reported yet (SSH login or auto-switch still going): say so.
+                        val stage = if (startReported) "" else AppConfig.TIM3_STATE_STARTING
+                        MessageHelper.sendMsg2UI(serviceControl.getService(), AppConfig.MSG_STATE_RUNNING, stage)
                     } else {
                         MessageHelper.sendMsg2UI(serviceControl.getService(), AppConfig.MSG_STATE_NOT_RUNNING, "")
                     }

@@ -73,4 +73,24 @@ class SshLinkTest {
         assertNull(SshLink.parseAccountText("just some text"))
         assertNull(SshLink.parseAccountText("a:b@c:d"))
     }
+
+    @Test
+    fun privateKeyAndPinnedServerKey_roundTrip_andOldLinksHaveNone() {
+        val key = "-----BEGIN OPENSSH PRIVATE KEY-----\n" + "Ab+/".repeat(20).chunked(70).joinToString("\n") + "\n-----END OPENSSH PRIVATE KEY-----\n"
+        val s = SshSettings("h", 22, "u", "", udpgwPort = 7300, privateKey = key, keyPassphrase = "p&#1 x", hostKey = "SHA256:abc+/")
+        val link = SshLink.format(s, "k")
+        assertEquals(false, link.contains('\n'))
+        assertEquals(s, SshLink.parse(link)!!.settings)
+
+        val old = SshLink.parse("ssh://u:p@h:22#old")!!.settings
+        assertEquals(false, old.hasPrivateKey)
+        assertEquals("", old.hostKey)
+        assertEquals("ssh://u:p@h:22#old", SshLink.format(old, "old"))
+    }
+
+    @Test
+    fun settingsText_neverShowsSecrets() {
+        val text = SshSettings("h", 22, "u", "hunter2", privateKey = "SECRETKEY", keyPassphrase = "SECRETPASS").toString()
+        listOf("hunter2", "SECRETKEY", "SECRETPASS").forEach { assertEquals(false, text.contains(it)) }
+    }
 }

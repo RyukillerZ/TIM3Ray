@@ -234,6 +234,15 @@ object AppConfig {
     /** TIM3Ray auto-switch: the core moved to another config (content: its GUID). */
     const val MSG_TIM3_SERVER_SWITCHED = 92
 
+    /** TIM3Ray: the service began to start; success or failure follows. */
+    const val MSG_TIM3_STARTING = 93
+
+    /** TIM3Ray: content of MSG_STATE_RUNNING while the core is up but the connection is not reported yet. */
+    const val TIM3_STATE_STARTING = "starting"
+
+    /** TIM3Ray: content of MSG_STATE_STOP_SUCCESS when a start follows at once. */
+    const val TIM3_STATE_RESTARTING = "restarting"
+
     /** Notification channel IDs and names. */
     // Use a new ID because Android does not let an app raise an existing channel's importance.
     const val RAY_NG_CHANNEL_ID = "CORE_M_CH_ID_V2"
@@ -323,6 +332,8 @@ object AppConfig {
     const val GOOGLEAPIS_COM_DOMAIN = "googleapis.com"
 
     // Android Private DNS constants
+    const val DNS_ADGUARD_DOMAIN = "dns.adguard-dns.com"
+    const val DNS_ADGUARD_FAMILY_DOMAIN = "family.adguard-dns.com"
     const val DNS_ALIDNS_DOMAIN = "dns.alidns.com"
     const val DNS_CISCO_SSE_DOMAIN = "dns.sse.cisco.com"
     const val DNS_CISCO_UMBRELLA_DOMAIN = "dns.umbrella.com"
@@ -348,6 +359,8 @@ object AppConfig {
 
     const val UNIDENTIFIED_PACKAGE = "__unknown_app__"
 
+    val DNS_ADGUARD_ADDRESSES = arrayListOf("94.140.14.14", "94.140.15.15", "2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff")
+    val DNS_ADGUARD_FAMILY_ADDRESSES = arrayListOf("94.140.14.15", "94.140.15.16", "2a10:50c0::bad1:ff", "2a10:50c0::bad2:ff")
     val DNS_ALIDNS_ADDRESSES = arrayListOf("223.5.5.5", "223.6.6.6", "2400:3200::1", "2400:3200:baba::1")
     val DNS_CISCO_SSE_ADDRESSES = arrayListOf("208.67.220.220", "208.67.222.222", "2620:119:35::35", "2620:119:53::53")
     val DNS_CISCO_UMBRELLA_ADDRESSES = arrayListOf("208.67.220.220", "208.67.222.222", "2620:119:35::35", "2620:119:53::53")

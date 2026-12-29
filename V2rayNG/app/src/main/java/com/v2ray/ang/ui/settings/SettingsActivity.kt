@@ -37,6 +37,7 @@ import com.v2ray.ang.AppConfig.VPN
 import com.v2ray.ang.R
 import com.v2ray.ang.extension.toastError
 import com.v2ray.ang.handler.AppLocaleManager
+import com.v2ray.ang.handler.EasyDns
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.MmkvManager.rememberMmkvBool
 import com.v2ray.ang.handler.MmkvManager.rememberMmkvString
@@ -228,6 +229,8 @@ fun SettingsScreen(
         }
     }
 
+    val easyDnsEntries = stringArrayResource(R.array.tim3_easy_dns).toList()
+    val easyDnsCustom = stringResource(R.string.tim3_easy_dns_custom)
     val languageEntries = stringArrayResource(R.array.language_select).toList()
     val languageValues = stringArrayResource(R.array.language_select_value).toList()
     val uiModeNightEntries = stringArrayResource(R.array.ui_mode_night).toList()
@@ -357,6 +360,21 @@ fun SettingsScreen(
                     title = stringResource(R.string.tim3_title_auto_switch),
                     subtitle = stringResource(R.string.tim3_summary_auto_switch_menu),
                     onClick = onAutoSwitchClicked
+                )
+                // TIM3Ray: fills the remote DNS and VPN DNS fields shown further down on this screen.
+                val dnsChoice = EasyDns.idOf(remoteDns, vpnDns)
+                val dnsCustom = dnsChoice == EasyDns.CUSTOM_ID
+                SettingsListItem(
+                    title = stringResource(R.string.tim3_title_easy_dns),
+                    entries = if (dnsCustom) easyDnsEntries + easyDnsCustom else easyDnsEntries,
+                    values = EasyDns.entries.map { it.id }.let { if (dnsCustom) it + EasyDns.CUSTOM_ID else it },
+                    selectedValue = dnsChoice,
+                    onSelected = { id ->
+                        EasyDns.byId(id)?.let {
+                            remoteDns = it.remote
+                            vpnDns = it.vpn
+                        }
+                    }
                 )
                 SettingsSwitchItem(
                     title = stringResource(R.string.tim3_title_hide_notification),

@@ -7,7 +7,9 @@ import com.v2ray.ang.dto.LocateTarget
 /** Locale-neutral state formatted only when it reaches the main UI. */
 sealed interface MainStatus {
     data object Disconnected : MainStatus
+    data object Connecting : MainStatus
     data object Connected : MainStatus
+    data object StartFailed : MainStatus
     data object Testing : MainStatus
     data class TestProgress(val progress: String) : MainStatus
     data class ConnectionTest(val result: ConnectionTestResult) : MainStatus
@@ -21,6 +23,10 @@ data class MainUiState(
     val selectedGroupId: String = "",
     val selectedGuid: String? = null,
     val isRunning: Boolean = false,
+    /** TIM3Ray: what the connect button shows; [isRunning] is true exactly in [ConnectPhase.CONNECTED]. */
+    val connectPhase: ConnectPhase = ConnectPhase.IDLE,
+    /** TIM3Ray: whether the ring may turn; false once connecting has taken too long. */
+    val connectSpinning: Boolean = false,
     val isTesting: Boolean = false,
     val status: MainStatus = MainStatus.Disconnected,
     val locateTarget: LocateTarget? = null,

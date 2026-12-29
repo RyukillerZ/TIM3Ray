@@ -195,7 +195,8 @@ jobs:
           --tests "*HotspotViewModelTest*" --tests "*HotspotWidgetLogicTest*" --tests "*StatsPingTest*" --tests "*PromoDecisionTest*" --tests "*HttpUtilPreferProxyTest*" --tests "*SecretTapCounterTest*" --tests "*Tim3UpdateDecisionTest*" --tests "*PromoFormatTest*" --tests "*PromoSessionTest*" --tests "*PromoImageCacheTest*" \
           --tests "*SshPayloadTest*" --tests "*UdpgwSocksCodecTest*" --tests "*SshLinkTest*" --tests "*SshDnsTest*" --tests "*SshFmtTest*" --tests "*SshEditorFormTest*" --tests "*SshAlgorithmsTest*" --tests "*Ed25519JcaTest*" --tests "*SshStartReportTest*" \
           --tests "*AutoSwitchPolicyTest*" --tests "*DnsTcpCodecTest*" --tests "*AutoSwitchViewModelTest*" \
-          --tests "*GroupRulesTest*" --tests "*HotspotAddressPolicyTest*" --tests "*MainImportMenuTest*"
+          --tests "*GroupRulesTest*" --tests "*HotspotAddressPolicyTest*" --tests "*MainImportMenuTest*" \
+          --tests "*ConnectPhasePolicyTest*" --tests "*TrafficMeterTest*" --tests "*EasyDnsTest*" --tests "*SiteRulesTest*" --tests "*MdnsCodecTest*" --tests "*SshHostKeyTest*"
         ./gradlew testPlaystoreDebugUnitTest || echo "::warning::full unit test suite has failures (the TIM3Ray tests above passed)"
         SIGN_ARGS=("-Pandroid.injected.signing.store.file=$KS" "-Pandroid.injected.signing.store.password=$KS_PASS" \
           "-Pandroid.injected.signing.key.alias=$KS_ALIAS" "-Pandroid.injected.signing.key.password=$KEY_PASS")
@@ -254,6 +255,37 @@ jobs:
           echo "arm64 native libs 16 KB aligned: $(find /tmp/libs/lib/arm64-v8a -name '*.so' 2>/dev/null | wc -l) checked"
         done
 
+    # Obfuscation is part of the release: fail if app code ships under its own class names.
+    - name: Verify R8 obfuscation
+      if: ${{ github.event.inputs.minify != 'false' }}
+      run: |
+        set -euo pipefail
+        MAP=V2rayNG/app/build/outputs/mapping/playstoreRelease/mapping.txt
+        python3 -I - "$MAP" <<'PY'
+        import re, sys
+        kept, renamed = [], 0
+        for line in open(sys.argv[1], encoding="utf-8"):
+            m = re.match(r"^(com\.v2ray\.ang\.\S+) -> (\S+):$", line)
+            if not m: continue
+            if m[1] == m[2]: kept.append(m[1])
+            else: renamed += 1
+        print(f"app classes in the APK: {renamed} renamed, {len(kept)} keep their name")
+        groups = {}
+        for k in kept: groups.setdefault(".".join(k.split(".")[:4]), []).append(k)
+        for g, v in sorted(groups.items()): print(f"  kept {g}: {len(v)}")
+        if renamed < 200: sys.exit("::error::R8 renamed too few app classes")
+        PY
+        for apk in V2rayNG/app/build/outputs/apk/playstore/release/*.apk; do
+          rm -rf /tmp/dex && mkdir -p /tmp/dex && unzip -q -o "$apk" 'classes*.dex' -d /tmp/dex
+          # control: a class that must keep its name (stored as JSON) is found, so the search below works
+          grep -a -q "Lcom/v2ray/ang/dto/entities/ProfileItem;" /tmp/dex/*.dex || { echo "::error::the dex name check does not work"; exit 1; }
+          for cls in core/ssh/SshLogin core/ssh/SshTunnel core/CoreServiceManager core/CoreConfigManager core/AutoSwitchPolicy \
+                     handler/SettingsManager handler/SiteRules handler/TrafficMeter handler/HotspotNameResponder ui/main/MainViewModel fmt/VlessFmt; do
+            if grep -a -q "Lcom/v2ray/ang/$cls;" /tmp/dex/*.dex; then echo "::error::$cls is not obfuscated in $(basename $apk)"; exit 1; fi
+          done
+          echo "$(basename $apk): core, SSH, hotspot, config and screen classes carry no readable names"
+        done
+
     - name: Upload phone APK (one APK for every phone)
       id: up_phone
       continue-on-error: true   # artifact storage quota: the fallback step below keeps the APK reachable
@@ -286,7 +318,8 @@ jobs:
 
     - name: Upload R8 mapping (needed to read crash stack traces)
       id: up_map
-      if: ${{ github.event.inputs.minify != 'false' }}
+      # The mapping undoes the obfuscation, and anyone can download a public repository's files.
+      if: ${{ github.event.inputs.minify != 'false' && github.event.repository.private }}
       continue-on-error: true
       uses: actions/upload-artifact@v7
       with:
@@ -309,7 +342,7 @@ jobs:
         done
         for f in $RUNNER_TEMP/emu/*x86_64*.apk; do cp "$f" "run$RUN-emulator-x86_64-$SIGNING.apk"; done
         m=$GITHUB_WORKSPACE/V2rayNG/app/build/outputs/mapping/playstoreRelease/mapping.txt
-        [ -f "$m" ] && cp "$m" "run$RUN-mapping.txt"
+        if [ "${{ github.event.repository.private }}" = true ] && [ -f "$m" ]; then cp "$m" "run$RUN-mapping.txt"; fi
         ls -la
         gh release view ci-apk --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
           gh release create ci-apk --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \

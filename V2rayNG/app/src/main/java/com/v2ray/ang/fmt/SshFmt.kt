@@ -33,6 +33,9 @@ object SshFmt {
             sshSni = settings.sni.ifBlank { null }
             // null = the default port (7300); 0 = UDP off.
             sshUdpgw = settings.udpgwPort.takeIf { it != SshSettings.DEFAULT_UDPGW_PORT }
+            sshPrivateKey = settings.privateKey.ifBlank { null }
+            sshKeyPassphrase = settings.keyPassphrase.ifEmpty { null }
+            sshHostKey = settings.hostKey.ifBlank { null }
         }
 
     /** The tunnel settings of an SSH profile; null when it is not one or is incomplete. */
@@ -57,6 +60,9 @@ object SshFmt {
             sni = config.sshSni.orEmpty(),
             // 1.0.1 stored null for a blank field (UDP off); since 1.0.2 null means port 7300.
             udpgwPort = SshSettings.resolveUdpgw(config.sshUdpgw),
+            privateKey = config.sshPrivateKey.orEmpty(),
+            keyPassphrase = config.sshKeyPassphrase.orEmpty(),
+            hostKey = config.sshHostKey.orEmpty(),
         )
     }
 }
