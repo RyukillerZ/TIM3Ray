@@ -91,7 +91,7 @@ vpn_off(){ adb shell am broadcast -a $PKG.action.service -p $PKG --ei key 4 >/de
 
 # ---- the device on the hotspot: a namespace with one end of the veth pair ----
 NS=
-cli(){ adb shell "nsenter -t $NS -n -- $*" 2>&1 | tr -d '\r'; }
+cli(){ adb shell "/data/local/tmp/busybox nsenter --net=/proc/$NS/ns/net $*" 2>&1 | tr -d '\r'; }
 plug(){
   adb shell "ip link del $IF 2>/dev/null; pkill -f 'sleep 99999'; true"
   adb shell "rm -f /data/local/tmp/ns.pid; unshare -n -- sh -c 'echo \$\$ > /data/local/tmp/ns.pid; exec sleep 99999' >/dev/null 2>&1 &"
@@ -136,6 +136,7 @@ adb shell "sed 's#</permissions>#<feature name=\"android.hardware.ethernet\" /><
 adb shell "setprop sys.boot_completed 0; stop; sleep 2; start"
 wait_for 180 sh -c "[ \"\$(adb shell getprop sys.boot_completed | tr -d '\r')\" = 1 ]"; sleep 10
 adb shell input keyevent 82
+adb shell appops set $PKG ACTIVATE_VPN allow   # the restart lost it on Android 14
 echo "  ethernet feature: $(adb shell pm list features | grep -c hardware.ethernet); ethernet service: $(adb shell service check ethernet | tr -d '\r')"
 
 # ---- Shizuku, as the shell user in the shell's own SELinux domain, as from adb. (Started straight from
@@ -144,7 +145,7 @@ LIB=$(dirname "$(adb shell pm path moe.shizuku.privileged.api | head -1 | tr -d 
 adb shell "su 2000 runcon u:r:shell:s0 sh -c $LIB" 2>&1 | tail -4 | sed 's/^/    /'
 sleep 3
 S=$(adb shell pidof shizuku_server | tr -d '\r')
-echo "  shizuku: pid $S $(adb shell "grep -E '^(Uid|CapEff)' /proc/$S/status; cat /proc/$S/attr/current" | tr -s '\t\r\n' ' ')"
+echo "  shizuku: pid $S $(adb shell "grep -E '^(Uid|CapEff)' /proc/$S/status; cat /proc/$S/attr/current" | tr -d '\0' | tr -s '\t\r\n' ' ')"
 adb shell setprop debug.tim3.tether.type 5
 adb shell setenforce 1; echo "  SELinux: $(adb shell getenforce)"
 echo "  before: $(adb shell ip -o -4 addr | awk '{print $2,$4}' | tr '\n' ';')"
@@ -176,7 +177,7 @@ check "the screen counts it" wait_for 15 says "1 device"
 check "Full VPN: the device's request goes through the VPN" wait_for 3 via_vpn vpn1
 echo "  dns for the device: $(adb shell cat /data/local/tmp/dhcp-dns | tr -d '\r'); $(lookup | tr '\n' ' ')"
 check "Full VPN: names resolve" sh -c "[ $(lookup | sed -n '/^Name/,$p' | grep -c '^Address') -ge 1 ]"
-U1=$(cli "sh -c 'echo tim3 | /data/local/tmp/busybox nc -u -w 3 93.184.215.14 9999'" | head -1)
+U1=$(cli "sh -c '(echo tim3; sleep 2) | nc -u -q 3 -W 5 93.184.215.14 9999'" | head -1)
 check "Full VPN: UDP goes there and back ($U1)" [ "$U1" = "echo:tim3" ]
 shot 2-vpn-device
 [ $fail = 0 ] || { echo "HOTSPOT TEST: FAILED (stopped after the basic part)"; helper_log 40; adb shell dumpsys tethering | head -60; exit 1; }
