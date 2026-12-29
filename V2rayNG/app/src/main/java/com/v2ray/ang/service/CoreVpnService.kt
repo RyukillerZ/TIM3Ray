@@ -21,6 +21,7 @@ import com.v2ray.ang.handler.AppLocaleManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.NotificationManager
 import com.v2ray.ang.handler.SettingsManager
+import com.v2ray.ang.hotspot.PerAppVpnRules
 import com.v2ray.ang.root.RootLanSharing
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
@@ -283,7 +284,10 @@ class CoreVpnService : VpnService(), ServiceControl {
         // Handle the VPN service's own package according to the mode
         if (bypassApps) apps.add(selfPackageName) else apps.remove(selfPackageName)
 
-        apps.forEach {
+        // TIM3Ray: a full-VPN hotspot needs its helper in the VPN too
+        PerAppVpnRules.appsForVpn(
+            apps, bypassApps, MmkvManager.decodeSettingsBool(AppConfig.PREF_TIM3_TETHER_VPN_USED, false)
+        ).forEach {
             try {
                 if (bypassApps) {
                     // In bypass mode, disallow the selected apps

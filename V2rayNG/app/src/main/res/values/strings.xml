@@ -737,4 +737,39 @@
     <string name="tim3_ssh_host_key">Server key fingerprint (optional)</string>
     <string name="tim3_ssh_host_key_help">SHA256:… When set, TIM3Ray connects only to the server with this key. Leave empty to accept any server.</string>
     <string name="tim3_ssh_host_key_invalid">Not a SHA256 fingerprint</string>
+
+    <!-- TIM3Ray hotspot without setup (Shizuku) -->
+    <string name="tim3_tether_title">Hotspot without setup</string>
+    <string name="tim3_tether_entry_summary">Devices only join your hotspot: no proxy, no app. Needs Shizuku.</string>
+    <string name="tim3_tether_mode_vpn">Full VPN</string>
+    <string name="tim3_tether_mode_vpn_summary">Every device and every app on your hotspot uses this VPN.</string>
+    <string name="tim3_tether_mode_direct">Direct</string>
+    <string name="tim3_tether_mode_direct_summary">Kongsi data telefon terus, tanpa VPN. Ikut pelan data anda.</string>
+    <string name="tim3_tether_start">Turn on hotspot</string>
+    <string name="tim3_tether_stop">Turn off</string>
+    <string name="tim3_tether_state_off">Off</string>
+    <string name="tim3_tether_state_starting">Turning on…</string>
+    <string name="tim3_tether_state_stopping">Turning off…</string>
+    <string name="tim3_tether_state_waiting_vpn">Waiting for the VPN. Devices have no internet until it connects.</string>
+    <string name="tim3_tether_state_waiting_data">Waiting for the phone\'s internet connection</string>
+    <plurals name="tim3_tether_devices">
+        <item quantity="one">%1$d device</item>
+        <item quantity="other">%1$d devices</item>
+    </plurals>
+    <string name="tim3_tether_end_idle">Turned off: no device was connected for 10 minutes</string>
+    <string name="tim3_tether_end_hotspot_off">Off: the phone\'s hotspot was turned off</string>
+    <string name="tim3_tether_end_bypassed">Hotspot turned off: Android sent its traffic another way. Turn it on again here.</string>
+    <string name="tim3_tether_end_failed">Could not turn on the hotspot</string>
+    <string name="tim3_tether_end_helper_lost">Hotspot turned off: its helper stopped. Turn it on again here.</string>
+    <string name="tim3_tether_end_left_on">The hotspot may still be on without TIM3Ray. Turn it off in the phone\'s settings.</string>
+    <string name="tim3_tether_shizuku_get">Get Shizuku</string>
+    <string name="tim3_tether_shizuku_get_summary">A free app that lets TIM3Ray control the hotspot without root. Install it, start it, then come back.</string>
+    <string name="tim3_tether_shizuku_open">Start Shizuku</string>
+    <string name="tim3_tether_shizuku_open_summary">It is installed but not running. It must be started again each time the phone restarts.</string>
+    <string name="tim3_tether_shizuku_allow">Allow TIM3Ray in Shizuku</string>
+    <string name="tim3_tether_shizuku_allow_summary">Tap, then choose Allow</string>
+    <string name="tim3_tether_unsupported">Needs Android 13 or newer. On this phone, use Hotspot mode with the proxy instead.</string>
+    <string name="tim3_tether_notes">Uses the hotspot name and password from your phone\'s settings. If a hotspot is already on, it restarts once.\n\nWith Full VPN, devices lose internet when the VPN drops and get it back when it reconnects; they never go around it.\n\nTo save battery, the hotspot turns itself off after 10 minutes with no device.</string>
+    <string name="tim3_tether_channel">Hotspot without setup</string>
+    <string name="tim3_tether_notification_title">TIM3Ray hotspot</string>
 </resources>

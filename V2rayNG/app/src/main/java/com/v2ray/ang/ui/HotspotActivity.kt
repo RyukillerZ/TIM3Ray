@@ -69,7 +69,8 @@ class HotspotActivity : BaseComponentActivity() {
         HotspotScreen(
             viewModel = viewModel,
             onBackClick = { finish() },
-            onOpenHotspotSettings = { openHotspotSettings() }
+            onOpenHotspotSettings = { openHotspotSettings() },
+            onOpenTether = { startActivity(Intent(this, TetherActivity::class.java)) }
         )
     }
 
@@ -94,7 +95,8 @@ class HotspotActivity : BaseComponentActivity() {
 fun HotspotScreen(
     viewModel: HotspotViewModel,
     onBackClick: () -> Unit,
-    onOpenHotspotSettings: () -> Unit
+    onOpenHotspotSettings: () -> Unit,
+    onOpenTether: () -> Unit
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -130,6 +132,12 @@ fun HotspotScreen(
                 title = stringResource(R.string.tim3_hotspot_open_settings),
                 subtitle = stringResource(R.string.tim3_hotspot_open_settings_summary),
                 onClick = onOpenHotspotSettings
+            )
+            SettingsMenuItem(
+                icon = painterResource(R.drawable.ic_widget_hotspot_24dp),
+                title = stringResource(R.string.tim3_tether_title),
+                subtitle = stringResource(R.string.tim3_tether_entry_summary),
+                onClick = onOpenTether
             )
             AppDivider()
 

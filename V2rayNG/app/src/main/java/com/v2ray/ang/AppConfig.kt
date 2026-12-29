@@ -86,6 +86,10 @@ object AppConfig {
 
     /** TIM3Ray: the hotspot address devices were last set up with (to notice a change). */
     const val PREF_TIM3_HOTSPOT_LAST_ADDRESS = "pref_tim3_hotspot_last_address"
+
+    /** TIM3Ray hotspot without setup: the chosen mode, and whether full VPN was ever used. */
+    const val PREF_TIM3_TETHER_MODE = "pref_tim3_tether_mode"
+    const val PREF_TIM3_TETHER_VPN_USED = "pref_tim3_tether_vpn_used"
     const val PREF_ENABLE_LOCAL_PROXY = "pref_enable_local_proxy"
     const val PREF_SOCKS_PORT = "pref_socks_port"
     const val PREF_DYNAMIC_SOCKS_PORT = "pref_dynamic_socks_port"

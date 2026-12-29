@@ -100,3 +100,10 @@
 # Ed25519Provider::class.java.package.name; with -repackageclasses '' that package is null and the
 # SSH login fails ("Package.getName() on a null object reference"). Keep the package and its classes.
 -keep class org.connectbot.sshlib.crypto.ed25519.** { *; }
+
+# TIM3Ray hotspot helper: Shizuku creates it by class name (passed at run time, so it may be renamed)
+# and through one of its constructors.
+-keep,allowobfuscation class com.v2ray.ang.hotspot.TetherHelper {
+    <init>();
+    <init>(android.content.Context);
+}

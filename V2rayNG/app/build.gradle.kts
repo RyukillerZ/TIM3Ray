@@ -15,8 +15,13 @@ android {
         targetSdk = 37
         // TIM3Ray: versionName restarted at 1.0.0 for the clean release; versionCode keeps rising
         // (after 1.0.8 = 108) so a new build still installs as an update over any earlier one.
-        versionCode = 120
-        versionName = "1.0.6"
+        versionCode = 121
+        versionName = "1.0.7"
+
+        // TIM3Ray: -PTEST_APP=true builds "TIM3Ray Uji", which installs beside the real app.
+        if ((project.findProperty("TEST_APP") as? String).toBoolean()) applicationIdSuffix = ".uji"
+        // TIM3Ray: only for the emulator test, which has no Wi-Fi hotspot: reads debug.tim3.tether.*
+        buildConfigField("boolean", "HOTSPOT_TEST", (project.findProperty("HOTSPOT_TEST") as? String).toBoolean().toString())
 
         val abiFilterList = (properties["ABI_FILTERS"] as? String)?.split(';')
         // TIM3Ray: -PUNIVERSAL_ABIS="arm64-v8a;armeabi-v7a" builds ONE APK for every phone (named
@@ -75,6 +80,9 @@ android {
     sourceSets {
         getByName("main") {
             jniLibs.srcDirs("libs")
+        }
+        if ((project.findProperty("TEST_APP") as? String).toBoolean()) {
+            getByName("playstore") { res.srcDirs("src/uji/res") }
         }
     }
 
@@ -141,6 +149,7 @@ android {
 
     buildFeatures {
         buildConfig = true
+        aidl = true
         compose = true
     }
 
@@ -223,6 +232,10 @@ dependencies {
     implementation(libs.sshlib)
     implementation(libs.ktor.network)
     implementation(libs.tink)
+
+    // TIM3Ray: hotspot without setup (hotspot/): starts the helper as the shell user
+    implementation(libs.shizuku.api)
+    implementation(libs.shizuku.provider)
 
     // Testing Libraries
     testImplementation(platform(libs.junit.bom))

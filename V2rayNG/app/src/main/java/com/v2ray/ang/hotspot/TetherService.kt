@@ -1,0 +1,297 @@
+package com.v2ray.ang.hotspot
+
+import android.app.Notification
+import android.app.PendingIntent
+import android.app.Service
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.v2ray.ang.AppConfig
+import com.v2ray.ang.BuildConfig
+import com.v2ray.ang.R
+import com.v2ray.ang.handler.AppLocaleManager
+import com.v2ray.ang.helper.NotificationHelper
+import com.v2ray.ang.ui.TetherActivity
+import com.v2ray.ang.util.LogUtil
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import rikka.shizuku.Shizuku
+import android.app.NotificationManager as SystemNotificationManager
+
+/**
+ * Holds the hotspot helper while sharing is on and shows that it is. It does nothing between the
+ * helper's reports: no timer, no wake lock, no updating numbers in the notification.
+ *
+ * All state is touched on the main thread only.
+ */
+class TetherService : Service() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var mode: TetherMode? = null
+    private var helper: ITetherHelper? = null
+    private var isBinding = false
+
+    /** The helper died: the next one only has to turn the hotspot off. */
+    private var isCleaningUp = false
+    private var isEnded = false
+    private var deadline: Job? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startForeground(NOTIFICATION_ID, notification(TetherCenter.sharing.value.status))
+        if (isEnded) return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_START -> TetherMode.of(intent.getIntExtra(EXTRA_MODE, 0))?.let(::startSharing) ?: endIfUnused()
+            ACTION_STOP -> stopSharing()
+            else -> endIfUnused()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun endIfUnused() {
+        if (mode == null) end(TetherStatus())
+    }
+
+    private fun startSharing(wanted: TetherMode) {
+        val now = TetherCenter.sharing.value.status.phase
+        if (isCleaningUp || now == TetherPhase.STOPPING || (wanted == mode && now.isRunning)) return
+        mode = wanted
+        show(TetherStatus(TetherPhase.STARTING))
+        val ready = helper
+        if (ready != null) ask(ready, wanted) else bindHelper()
+    }
+
+    private fun stopSharing() {
+        if (isCleaningUp) return
+        val running = helper
+        if (mode == null || running == null) return end(TetherStatus(end = TetherEnd.USER))
+        show(TetherStatus(TetherPhase.STOPPING))
+        // Its last report ends the service. If none comes, the hotspot may still be on.
+        limit(STOP_LIMIT_MS) { end(TetherStatus(end = TetherEnd.LEFT_ON, detail = "no answer to stop")) }
+        try {
+            running.stop()
+        } catch (e: Exception) {
+            onHelperLost(e.toString())
+        }
+    }
+
+    private fun bindHelper() {
+        limit(BIND_LIMIT_MS) { endUnbound("Shizuku did not start the helper") }
+        isBinding = true
+        try {
+            Shizuku.bindUserService(helperArgs(), connection)
+        } catch (e: Exception) {
+            LogUtil.e(AppConfig.TAG, "Hotspot: Shizuku refused the helper (component=tim3-tether)", e)
+            endUnbound(e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    private fun endUnbound(detail: String) =
+        end(TetherStatus(end = if (isCleaningUp) TetherEnd.LEFT_ON else TetherEnd.FAILED, detail = detail))
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            scope.launch { onHelper(service) }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            scope.launch { onHelperLost("disconnected") }
+        }
+    }
+
+    private fun onHelper(service: IBinder?) {
+        if (isEnded || !isBinding || service == null || !service.pingBinder()) return
+        isBinding = false
+        deadline?.cancel()
+        val ready = ITetherHelper.Stub.asInterface(service)
+        if (isCleaningUp) {
+            cleanUp(ready)
+            return
+        }
+        helper = ready
+        TetherCenter.attach(ready)
+        try {
+            service.linkToDeath({ scope.launch { onHelperLost("died") } }, 0)
+        } catch (e: Exception) {
+            return onHelperLost(e.toString())
+        }
+        mode?.let { ask(ready, it) }
+    }
+
+    private fun ask(ready: ITetherHelper, wanted: TetherMode) {
+        // The helper has limits of its own for each step; this one is for a helper that hangs.
+        limit(START_LIMIT_MS) { end(TetherStatus(end = TetherEnd.LEFT_ON, detail = "no answer to start")) }
+        try {
+            ready.start(wanted.code, callback)
+        } catch (e: Exception) {
+            onHelperLost(e.toString())
+        }
+    }
+
+    private val callback = object : ITetherCallback.Stub() {
+        override fun onStatus(phase: Int, end: Int, clients: Int, detail: String?) {
+            val status = TetherStatus(TetherPhase.of(phase), TetherEnd.of(end), clients, detail.orEmpty())
+            scope.launch { onReport(status) }
+        }
+    }
+
+    private fun onReport(status: TetherStatus) {
+        if (isEnded || isCleaningUp) return
+        when (status.phase) {
+            TetherPhase.OFF -> end(status)
+            TetherPhase.STARTING, TetherPhase.STOPPING -> show(status)
+            TetherPhase.ON, TetherPhase.WAITING -> {
+                deadline?.cancel()
+                show(status)
+            }
+        }
+    }
+
+    /** The hotspot may still be on, now without the VPN: a new helper turns it off. */
+    private fun onHelperLost(why: String) {
+        if (isEnded || isCleaningUp || helper == null) return
+        LogUtil.e(AppConfig.TAG, "Hotspot: the helper ended by itself: $why (component=tim3-tether)")
+        helper = null
+        TetherCenter.attach(null)
+        isCleaningUp = true
+        show(TetherStatus(TetherPhase.STOPPING))
+        unbind()
+        bindHelper()
+    }
+
+    private fun cleanUp(ready: ITetherHelper) {
+        limit(CLEAN_UP_LIMIT_MS) { end(TetherStatus(end = TetherEnd.LEFT_ON, detail = "no answer to clean up")) }
+        scope.launch {
+            val isOff = withContext(Dispatchers.IO) { runCatching { ready.cleanUp() }.getOrDefault(false) }
+            end(TetherStatus(end = if (isOff) TetherEnd.HELPER_LOST else TetherEnd.LEFT_ON))
+        }
+    }
+
+    private fun limit(ms: Long, onLate: () -> Unit) {
+        deadline?.cancel()
+        deadline = scope.launch {
+            delay(ms)
+            onLate()
+        }
+    }
+
+    private fun show(status: TetherStatus) {
+        TetherCenter.publish(TetherCenter.Sharing(mode, status))
+        notifications().notify(NOTIFICATION_ID, notification(status))
+    }
+
+    private fun end(status: TetherStatus) {
+        if (isEnded) return
+        isEnded = true
+        deadline?.cancel()
+        LogUtil.i(AppConfig.TAG, "Hotspot: sharing ended (${status.end}) ${status.detail} (component=tim3-tether)")
+        TetherCenter.publish(TetherCenter.Sharing(mode, status))
+        release()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        // The user is not looking at the screen when these happen, and each needs a look.
+        val notice = TetherText.endNotice(status.end)
+        if (notice != null) {
+            val text = AppLocaleManager.localizedContext(this).getString(notice)
+            notifications().notify(END_NOTIFICATION_ID, builder(text).setAutoCancel(true).build())
+        }
+        stopSelf()
+    }
+
+    private fun release() {
+        helper = null
+        TetherCenter.attach(null)
+        unbind()
+    }
+
+    private fun unbind() {
+        try {
+            // The first call ends the helper, the second lets go of this connection object.
+            Shizuku.unbindUserService(helperArgs(), connection, true)
+            Shizuku.unbindUserService(helperArgs(), connection, false)
+        } catch (e: Exception) {
+            LogUtil.w(AppConfig.TAG, "Hotspot: could not release the helper (component=tim3-tether)", e)
+        }
+    }
+
+    override fun onDestroy() {
+        if (!isEnded) {
+            isEnded = true
+            release()
+            TetherCenter.publish(TetherCenter.Sharing(mode, TetherStatus(end = TetherEnd.USER)))
+        }
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun helperArgs() =
+        Shizuku.UserServiceArgs(ComponentName(BuildConfig.APPLICATION_ID, TetherHelper::class.java.name))
+            .daemon(false)
+            .tag("hotspot") // the class name changes with every obfuscated build
+            .processNameSuffix("hotspot")
+            .debuggable(false)
+            .version(BuildConfig.VERSION_CODE)
+
+    private fun notification(status: TetherStatus): Notification {
+        val stop = PendingIntent.getService(this, 0, intent(this, ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
+        val text = TetherText.line(AppLocaleManager.localizedContext(this), mode, status)
+        return builder(text)
+            .setOngoing(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .addAction(0, AppLocaleManager.localizedContext(this).getString(R.string.tim3_tether_stop), stop)
+            .build()
+    }
+
+    private fun builder(text: String): NotificationCompat.Builder {
+        NotificationHelper.ensureNotificationChannel(
+            this, CHANNEL_ID, R.string.tim3_tether_channel, SystemNotificationManager.IMPORTANCE_LOW
+        )
+        val open = PendingIntent.getActivity(this, 0, Intent(this, TetherActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_widget_hotspot_24dp)
+            .setContentTitle(AppLocaleManager.localizedContext(this).getString(R.string.tim3_tether_notification_title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(open)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+    }
+
+    private fun notifications() = getSystemService(SystemNotificationManager::class.java)
+
+    companion object {
+        private const val ACTION_START = "com.v2ray.ang.hotspot.START"
+        private const val ACTION_STOP = "com.v2ray.ang.hotspot.STOP"
+        private const val EXTRA_MODE = "mode"
+        private const val CHANNEL_ID = "TIM3_TETHER_CH_V1"
+        private const val NOTIFICATION_ID = 22
+        private const val END_NOTIFICATION_ID = 23
+
+        private const val BIND_LIMIT_MS = 30_000L
+        private const val START_LIMIT_MS = 120_000L
+        private const val STOP_LIMIT_MS = 40_000L
+        private const val CLEAN_UP_LIMIT_MS = 30_000L
+
+        private fun intent(context: Context, action: String) =
+            Intent(context, TetherService::class.java).setAction(action)
+
+        fun start(context: Context, mode: TetherMode) =
+            ContextCompat.startForegroundService(context, intent(context, ACTION_START).putExtra(EXTRA_MODE, mode.code))
+
+        fun stop(context: Context) {
+            context.startService(intent(context, ACTION_STOP))
+        }
+    }
+}

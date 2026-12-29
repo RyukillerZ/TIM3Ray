@@ -217,6 +217,9 @@
             android:name=".ui.HotspotActivity"
             android:exported="false" />
         <activity
+            android:name=".ui.TetherActivity"
+            android:exported="false" />
+        <activity
             android:name=".ui.checkupdate.CheckUpdateActivity"
             android:exported="false" />
         <activity
@@ -270,6 +273,25 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="proxy" />
         </service>
+
+        <!-- TIM3Ray hotspot without setup: holds the helper that Shizuku runs, only while sharing -->
+        <service
+            android:name=".hotspot.TetherService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="hotspot" />
+        </service>
+
+        <!-- Shizuku hands its binder to the app here; only the system and the shell may call it -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <service
             android:name=".service.CoreTestService"
