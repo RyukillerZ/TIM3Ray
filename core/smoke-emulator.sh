@@ -100,6 +100,8 @@ shot(){ adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null; }
 screen_text(){ adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml 2>/dev/null | grep -o 'text="[^"]\+"' | sed 's/^text=//' | tr '\n' ' '; }
 
 fail=0
+# SMOKE_CASES=new runs only the 1.0.6 cases (for working on them); the default is everything
+earlier(){ [ "${SMOKE_CASES:-all}" = new ] || "$@"; }
 check(){ # label, then the test command
   local label=$1; shift
   if "$@"; then echo "OK   $label"; else echo "FAIL $label"; fail=1; fi
@@ -148,8 +150,8 @@ run_link(){ # name link probe-path
     return 1
   fi
 }
-run_case ws  "path=%2Fxvlessntls&security=none&encryption=none&host=my.tim3.org&type=ws" /smoke-ws
-run_case hup "path=%2Fxvless-hup&security=none&encryption=none&host=my.tim3.org&type=httpupgrade" /smoke-hup
+earlier run_case ws  "path=%2Fxvlessntls&security=none&encryption=none&host=my.tim3.org&type=ws" /smoke-ws
+earlier run_case hup "path=%2Fxvless-hup&security=none&encryption=none&host=my.tim3.org&type=httpupgrade" /smoke-hup
 
 # ---- Hotspot mode + ad blocking, on the connection the httpupgrade case left running ----
 hotspot_case(){
@@ -189,7 +191,7 @@ hotspot_checks(){ # proxy-port, label suffix, host name for the SOCKS check
     sh -c "! grep -q '^/smoke-ads' web.log"
   adb forward --remove-all >/dev/null 2>&1
 }
-hotspot_case
+earlier hotspot_case
 
 # ---- a config the core refuses must open the error dialog with the whole message and a Copy button ----
 failure_case(){
@@ -211,7 +213,7 @@ failure_case(){
 }
 dialog_ok(){ grep -q 'Could not connect' "$W/dialog.txt" && grep -q '"Copy"' "$W/dialog.txt" && grep -q '"Close"' "$W/dialog.txt"; }
 dialog_gone(){ ! screen_text | grep -q 'Could not connect'; }
-failure_case
+earlier failure_case
 
 # ---- SSH (1.0.1): the user's own SSH account instead of VLESS. Needs the test servers that
 # smoke.yml starts on the runner (core/ssh-engine-test/start-servers.sh plus the smoke extras):
@@ -348,9 +350,9 @@ ssh_failure_case(){
   tap_text "Close"; sleep 2
   check "ssh wrong password: Close closes the dialog" dialog_gone
 }
-ssh_cases
-ssh_ready && ssh_stop_during_login_case
-ssh_failure_case
+earlier ssh_cases
+ssh_ready && earlier ssh_stop_during_login_case
+earlier ssh_failure_case
 
 # ---- auto-switch (1.0.4: the config selected on the main screen plus backups, tried in order) ----
 # A) main = SSH with a wrong password, backups = 1. a VLESS on a closed port, 2. the working VLESS
@@ -527,7 +529,7 @@ auto_switch_case(){
   check "auto-switch none worked: the VPN is stopped" wait_until 20 sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+'"
   tap_text "Close"; sleep 1
 }
-auto_switch_case
+earlier auto_switch_case
 
 # ---- groups (1.0.5): create, rename, move a config, a backup from another group, delete ----
 # Uses the configs auto_switch_case imported (all in the Default group) and its auto-switch settings
@@ -684,8 +686,8 @@ hotspot_address_case(){
   adb shell cmd wifi stop-softap >/dev/null 2>&1
   as_stop
 }
-hotspot_address_case
-groups_case
+earlier hotspot_address_case
+earlier groups_case
 
 # ---- 1.0.6: connect button and ring, traffic notification, DNS choice, website routes, SSH keys ----
 frames(){ # frames the app's screen drew since the last reset (main process only)
@@ -701,8 +703,9 @@ open_link(){ # link, connect=0|1
   adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$(urlq "$1")&connect=${2:-1}' $PKG" >/dev/null 2>&1
 }
 WSQ="path=%2Fxvlessntls&security=none&encryption=none&host=my.tim3.org&type=ws"
-slow_ssh_link(){ # a login that takes ~6 s: CONNECT through the proxy with [delay_split]s
-  local pl; pl=$(urlq 'CONNECT [host_port] HTTP/1.1[crlf][delay_split]Host: [host][crlf][delay_split]X-A: 1[crlf][delay_split]X-B: 2[crlf][delay_split]X-C: 3[crlf][delay_split]X-D: 4[crlf][delay_split][crlf]')
+slow_ssh_link(){ # a login that takes ~14 s (longer than the "Starting service" toast): CONNECT with [delay_split]s
+  local pl i more=""; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do more="${more}X-$i: 1[crlf][delay_split]"; done
+  pl=$(urlq "CONNECT [host_port] HTTP/1.1[crlf][delay_split]Host: [host][crlf]$more[crlf]")
   echo "ssh://$SSH_USER:$SSH_PASS@127.0.0.1:2299?payload=$pl&proxy=$ADDR:18880#$1"
 }
 
@@ -714,24 +717,24 @@ connect_button_case(){
   tap_text "smoke-ring"; sleep 1
   # animations are off here (as with "Remove animations"), so the screen can be read while connecting
   tap_text "Start service" || echo "  (no Start button)"
-  local text; text=$(screen_text); shot button-1-connecting
-  echo "  while connecting: $(echo "$text" | cut -c1-200)"
-  check "button: says Connecting while the login runs" sh -c "echo \"\$1\" | grep -q 'Connecting…'" _ "$text"
+  local text; check "button: says Connecting while the login runs" bar_says "Connecting…" 4
+  shot button-1-connecting
   check "button: Connected once the login is done" bar_says "Connected. Tap to check" 12
   shot button-2-connected
   tap_text "Stop service"; check "button: Not connected after Stop" bar_says "Not connected" 10
   # cancel: the button is Stop while connecting
-  sleep 1; tap_text "Start service"; sleep 1
+  sleep 1; tap_text "Start service"; bar_says "Connecting…" 4
   tap_text "Stop service" || echo "  (no Stop button while connecting)"
-  check "button: pressing it while connecting cancels" bar_says "Not connected" 10
-  sleep 9
+  check "button: pressing it while connecting cancels" bar_says "Not connected" 5
+  sleep 15
   check "button: a cancelled start stays off (no late connect)" sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+'"
   # the VPN process killed from outside while the app is in the background: the screen must not keep saying Connected
   tap_text "Start service"; wait_until 20 bar_says "Connected. Tap to check" 1
   adb shell input keyevent KEYCODE_HOME; sleep 1
-  local dp; dp=$(adb shell pidof "$PKG:RunSoLibV2RayDaemon" | tr -d '\r')
+  vpn_pid(){ adb shell ps -A -o PID,ARGS 2>/dev/null | tr -d '\r' | awk -v n="$PKG:RunSoLib" 'index($2,n)==1{print $1; exit}'; }
+  local dp; dp=$(vpn_pid)
   [ -n "$dp" ] && adb shell kill -9 $dp; adb shell am stopservice -n $PKG/com.v2ray.ang.service.CoreVpnService >/dev/null 2>&1; sleep 1
-  local dp2; dp2=$(adb shell pidof "$PKG:RunSoLibV2RayDaemon" | tr -d '\r')
+  local dp2; dp2=$(vpn_pid)
   adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 3
   text=$(screen_text)
   echo "  VPN process killed (pid ${dp:-none}, now ${dp2:-none}); screen: $(echo "$text" | cut -c1-160)"
@@ -744,7 +747,7 @@ connect_button_case(){
   adb shell am force-stop $PKG; adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 4
   tap_text "Start service"; sleep 1; frames_reset; sleep 3
   local spin; spin=$(frames); shot button-3-ring
-  wait_until 30 tun_up; sleep 14   # login, ripple and the success toast are over
+  wait_until 30 tun_up; bar_says "Connected. Tap to check" 12; sleep 8   # login, ripple and the success toast are over
   shot button-4-still
   frames_reset; sleep 15
   local still; still=$(frames)
@@ -775,10 +778,10 @@ notification_case(){
   as_select_main smoke-notif
   adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard 2>/dev/null; adb shell svc power stayon true
   tap_text "Start service"; wait_until 20 tun_up; sleep 5
-  local i; for i in 1 2 3 4 5 6; do as_request /smoke-notif-$i; sleep 1; done &
+  local i; for i in 1 2 3 4 5 6; do as_request /smoke-notif-$i; sleep 1; done & local traffic=$!
   local busy=no big=""
   for i in $(seq 1 12); do big=$(notif android.bigText); echo "$big" | grep -q '/s   ↑' && { busy=yes; break; }; sleep 1; done
-  wait
+  wait $traffic   # not a bare wait: the test servers are background jobs too
   echo "  notification: title $(notif android.title | cut -c1-80)"
   echo "  notification: $big"
   echo "  notification: $(notif android.showChronometer | cut -c1-60)"
@@ -879,8 +882,9 @@ ssh_key_case(){
   check "ssh pinned key: the VPN is stopped" sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+'"
   tap_text "Close"; sleep 1
   bar=$(screen_text); shot button-5-failed
-  check "button: says it could not connect after a failure" sh -c "echo \"\$1\" | grep -q 'Could not connect. Tap the button'" _ "$bar"
+  check "button: says it could not connect after a failure" sh -c "echo \"\$1\" | grep -q 'Connection failed. Tap the button'" _ "$bar"
 }
+adb root >/dev/null 2>&1; sleep 3; adb wait-for-device
 connect_button_case
 notification_case
 rules_dns_case
@@ -940,7 +944,7 @@ print((words[0] if words else "-"), p.get("frequency") or "every", int(p.get("sk
   fi
   shot promo-3-reconnect
 }
-promo_case
+earlier promo_case
 
 # ---- battery: what the app has scheduled with the system while connected (evidence, not a gate).
 # Expected: WorkManager's daily stats job only; no repeating alarms of ours; no wake lock held. ----
@@ -951,7 +955,7 @@ battery_report(){
   echo "  battery: alarms set by the app: $(adb shell dumpsys alarm | grep -cE "^ *(RTC|ELAPSED)[A-Z_]* #[0-9]+: Alarm\{[^}]*$PKG")"
   echo "  battery: wake locks held now: $(adb shell dumpsys power | grep -i 'Wake Locks' -A40 | grep -c "$PKG")"
 }
-battery_report
+earlier battery_report
 
 # ---- screenshots of the main screens, for a look at the UI ----
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 3; shot main

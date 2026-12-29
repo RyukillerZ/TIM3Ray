@@ -20,6 +20,12 @@ on:
         description: "Run ID of the Build TIM3Ray run to test"
         required: true
         type: string
+      cases:
+        description: "all, or new = only the cases of the newest version"
+        required: false
+        default: "all"
+        type: choice
+        options: ["all", "new"]
 
 permissions:
   contents: write
@@ -104,7 +110,7 @@ jobs:
         target: google_apis
         disable-animations: true
         emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-        script: SSH_SMOKE=1 SMOKE_OUT=$GITHUB_WORKSPACE/smoke-out bash core/smoke-emulator.sh apk/*.apk xs/xray
+        script: SMOKE_CASES=${{ inputs.cases || 'all' }} SSH_SMOKE=1 SMOKE_OUT=$GITHUB_WORKSPACE/smoke-out bash core/smoke-emulator.sh apk/*.apk xs/xray
 
     - name: SSH server logs
       if: always()
