@@ -18,7 +18,7 @@ on:
       - '.github/workflows/tether-app.yml'
 
 permissions:
-  contents: read
+  contents: write   # screenshots to the smoke-shots pre-release, as the smoke test does
   actions: read
 
 concurrency:
@@ -166,3 +166,12 @@ jobs:
       with:
         name: tether-out-api${{ matrix.api-level }}
         path: tether-out
+    - name: Screenshots and logs to the smoke-shots pre-release
+      if: always()
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        cd tether-out 2>/dev/null || exit 0
+        for f in *.png; do [ -s "$f" ] && mv "$f" "tether${{ matrix.api-level }}-$f"; done
+        tar czf "tether${{ matrix.api-level }}-logs.tar.gz" *.txt *.log
+        gh release upload smoke-shots tether${{ matrix.api-level }}-* --clobber --repo "$GITHUB_REPOSITORY"
