@@ -229,6 +229,8 @@ open_screen; tap "Turn off"
 check "off: hotspot, helper and test network are gone" wait_for 30 off_clean
 check "off: the screen offers to turn it on" wait_for 5 says "Turn on hotspot"
 check "off: the VPN is untouched" tun_up
+notes(){ adb shell dumpsys notification --noredact | grep -oE "NotificationRecord\(.*pkg=$PKG .*id=2[23] " | grep -oE "id=2[23]" | sort -u | tr '\n' ' '; }
+check "off: no hotspot notification left" [ -z "$(notes)" ]
 check "off: no service left" not sh -c "adb shell dumpsys activity services $PKG | grep -q TetherService"
 
 # ---- 6. Direct, while the VPN is on ----
@@ -249,7 +251,9 @@ adb shell kill -9 "$(helper_pid)"
 check "helper killed: the hotspot is turned off" wait_for 40 not hotspot_on
 open_screen; check "helper killed: the screen says why" wait_for 10 says "its helper stopped"
 sleep 2; check "helper killed: nothing left running" wait_for 20 off_clean
+check "helper killed: a notification says so ($(notes))" [ "$(notes)" = "id=23 " ]
 tap "Turn on hotspot"; check "and it starts again" wait_for 60 says "Direct ·"
+check "started again: only the running notification ($(notes))" [ "$(notes)" = "id=22 " ]
 adb shell am force-stop $PKG
 check "app killed: the helper turns everything off" wait_for 40 off_clean
 adb shell setprop debug.tim3.tether.idle 20000

@@ -67,6 +67,7 @@ class TetherService : Service() {
         val now = TetherCenter.sharing.value.status.phase
         if (isCleaningUp || now == TetherPhase.STOPPING || (wanted == mode && now.isRunning)) return
         mode = wanted
+        notifications().cancel(END_NOTIFICATION_ID)
         show(TetherStatus(TetherPhase.STARTING))
         val ready = helper
         if (ready != null) ask(ready, wanted) else bindHelper()
