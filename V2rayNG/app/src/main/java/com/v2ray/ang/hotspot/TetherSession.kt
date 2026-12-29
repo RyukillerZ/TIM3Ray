@@ -126,12 +126,28 @@ internal class TetherSession(
         tethering.preferTestNetworks(false)
         tethering.preferTestNetworks(true)
         isHotspotRequested = true
-        startHotspot()
-        check(await(HOTSPOT_START_MS) { isHotspotOn && upstream == ownNetwork }) {
-            synchronized(lock) {
-                "hotspot on=$isHotspotOn, routed to $upstream instead of $ownNetwork, error=$lastError"
-            }
+        repeat(ROUTE_TRIES) { attempt ->
+            startHotspot()
+            if (awaitOwnRoute()) return
+            Log.w(TAG, "try ${attempt + 1}: ${describeRoute()}")
+            tethering.stop()
+            check(await(HOTSPOT_STOP_MS) { !isHotspotOn }) { "the hotspot did not stop for another try" }
         }
+        error(describeRoute())
+    }
+
+    /**
+     * Android picks the hotspot's route the moment it starts, and now and then before it has noticed our
+     * network; it then stays with the phone's own connection. Only starting again makes it pick again,
+     * and it must be soon: until then a device that joins would go around TIM3Ray.
+     */
+    private fun awaitOwnRoute(): Boolean {
+        if (!await(HOTSPOT_START_MS) { isHotspotOn && upstream != null }) return false
+        return await(ROUTE_SETTLE_MS) { isHotspotOn && upstream == ownNetwork }
+    }
+
+    private fun describeRoute() = synchronized(lock) {
+        "hotspot on=$isHotspotOn, routed to $upstream instead of $ownNetwork, error=$lastError"
     }
 
     private fun startHotspot() {
@@ -348,6 +364,8 @@ internal class TetherSession(
         private const val NETWORK_MS = 10_000L
         private const val HOTSPOT_START_MS = 15_000L
         private const val HOTSPOT_STOP_MS = 8_000L
+        private const val ROUTE_SETTLE_MS = 1_000L
+        private const val ROUTE_TRIES = 4
         private const val UPSTREAM_GRACE_MS = 10_000L
         private const val STOP_TRIES = 2
     }

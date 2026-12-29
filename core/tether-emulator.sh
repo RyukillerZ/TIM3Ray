@@ -194,14 +194,15 @@ check "VPN back: the device works again by itself" wait_for 5 via_vpn vpn2
 open_screen; check "VPN back: the screen says so" wait_for 10 says "Full VPN ·"
 
 # ---- 4. idle with a device connected: what it costs ----
-ticks(){ adb shell "cat /proc/$1/task/*/stat" 2>/dev/null | awk '{s+=$14+$15} END{print s+0}'; }
-switches(){ adb shell "cat /proc/$1/task/*/status" 2>/dev/null | awk '/ctxt_switches/{s+=$2} END{print s+0}'; }
+ticks(){ adb shell cat /proc/$1/stat 2>/dev/null | sed 's/.*) //' | awk '{print $12+$13}'; }   # ended threads included
+threads(){ adb shell "for t in /proc/$1/task/*; do echo \$(cat \$t/comm | tr ' ' '_') \$(grep ctxt \$t/status | tr -dc '0-9\n'); done" 2>/dev/null | tr -d '\r' | awk '{print $1, $2+$3}'; }
+busiest(){ sort before.txt | awk 'NR==FNR{a[$1]+=$2;next}{b[$1]+=$2} END{for(k in b) if (b[k]-a[k]>0) print b[k]-a[k], k}' - <(sort after.txt) | sort -rn | head -8 | tr '\n' ';'; }
 idle_cost(){ # label
   local h m d; h=$(helper_pid); m=$(adb shell pidof $PKG | tr -d '\r'); d=$(adb shell pidof $PKG:daemon | tr -d '\r')
   adb shell input keyevent HOME; adb shell input keyevent SLEEP; sleep 15
-  local a1 b1 a2 b2 c1 c2 e1 e2; a1=$(ticks $h); b1=$(switches $h); c1=$(ticks $m); e1=$(switches $m); sleep 60
-  a2=$(ticks $h); b2=$(switches $h); c2=$(ticks $m); e2=$(switches $m)
-  echo "  idle 60 s ($1): helper CPU $(( (a2-a1)*10 )) ms, $((b2-b1)) wake-ups; app CPU $(( (c2-c1)*10 )) ms, $((e2-e1)) wake-ups; helper memory $(adb shell dumpsys meminfo $h | awk '/TOTAL PSS/{print int($3/1024)}') MB"
+  local a1 a2 c1 c2; a1=$(ticks $h); threads $h > before.txt; c1=$(ticks $m); sleep 60
+  a2=$(ticks $h); threads $h > after.txt; c2=$(ticks $m)
+  echo "  idle 60 s ($1): helper CPU $(( (a2-a1)*10 )) ms, wake-ups by thread: $(busiest); app CPU $(( (c2-c1)*10 )) ms; helper memory $(adb shell dumpsys meminfo $h | awk '/TOTAL PSS/{print int($3/1024)}') MB"
   IDLE_CPU=$(( (a2-a1)*10 )); IDLE_APP=$(( (c2-c1)*10 ))
   local locks alarms; locks=$(adb shell dumpsys power | sed -n '/Wake Locks/,/Suspend Blockers/p' | grep -ciE "$PKG|uid=2000"); alarms=$(adb shell dumpsys alarm | grep -cE "^ *(RTC|ELAPSED)[A-Z_]* #[0-9]+: Alarm\{[^}]*$PKG")
   echo "  wake locks=$locks alarms=$alarms"; IDLE_HELD=$((locks+alarms))
@@ -258,6 +259,35 @@ adb shell ip link del $IF
 check "hotspot turned off outside the app: sharing ends" wait_for 30 not helper_up
 check "hotspot turned off outside the app: the screen says why" wait_for 5 says "hotspot was turned off"
 shot 7-end
+
+# ---- 8. on and off again and again: every start must end up on our route, or not at all ----
+plug; sleep 2; good=0; adb logcat -c
+for i in $(seq 1 10); do
+  open_screen; tap "Turn on hotspot" >/dev/null; wait_for 60 says "Direct ·" && good=$((good+1)); tap "Turn off" >/dev/null; wait_for 30 off_clean || echo "  round $i: not clean"
+done
+echo "  starts: $good of 10; second tries needed: $(adb logcat -d -s TIM3Hotspot | grep -c ' try [0-9]')"
+check "10 starts in a row all work" [ $good = 10 ]
+open_screen; tap "Turn on hotspot"; tap "Turn off"
+check "turned off while turning on: everything is off" wait_for 40 off_clean
+
+# ---- 9. VPN for chosen apps only: a full-VPN hotspot still works ----
+adb shell pm clear $PKG >/dev/null; adb shell appops set $PKG ACTIVATE_VPN allow; adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
+adb shell am start -W --activity-clear-task -n $PKG/com.v2ray.ang.ui.perappproxy.PerAppProxyActivity >/dev/null 2>&1; sleep 6
+tap "Enable per-app" >/dev/null; python3 - > sw.txt <<'PY'
+import re, xml.etree.ElementTree as ET
+for n in ET.parse("ui.xml").getroot().iter("node"):
+    if n.get("checkable") == "true":
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds"))); print((x1 + x2) // 2, (y1 + y2) // 2)
+PY
+adb shell input tap $(sed -n 1p sw.txt) </dev/null; sleep 1; adb shell input tap $(sed -n 3p sw.txt) </dev/null; sleep 1; shot 9-per-app
+vpn_on; shell_get(){ adb shell "su 2000 /data/local/tmp/busybox wget -q -T 6 -O /dev/null http://93.184.215.14/$1"; }
+shell_get outside >/dev/null 2>&1
+check "chosen apps only: the shell is outside the VPN at first (so this case tests something)" not grep -q /outside web.log
+open_screen; tap "Turn on hotspot"
+check "chosen apps only: Full VPN comes on" wait_for 60 says "Full VPN ·"
+join
+check "chosen apps only: the device goes through the VPN" wait_for 4 via_vpn vpn9
+tap "Turn off"; wait_for 30 off_clean
 echo "  crashes: $(adb logcat -d -b crash | grep -c "$PKG")"
 check "no crash" sh -c "[ $(adb logcat -d -b crash | grep -c "$PKG") = 0 ]"
 [ $fail = 0 ] && echo "HOTSPOT TEST: PASSED" || { echo "HOTSPOT TEST: FAILED"; helper_log 60; }
