@@ -1,0 +1,43 @@
+name: tether-engine
+
+# Fast check of the hotspot datapath (core/tether): Go tests with a second network stack as the
+# hotspot client and real sockets as the internet, then the Android library for every ABI.
+on:
+  workflow_dispatch:
+  push:
+    branches: [hotspot-shizuku]
+    paths:
+      - 'core/tether/**'
+      - 'compile-tether.sh'
+      - '.github/workflows/tether-engine.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-go@v6
+      with:
+        go-version-file: core/tether/go.mod
+        cache-dependency-path: core/tether/go.sum
+    - name: Vet and test (race detector on)
+      working-directory: core/tether
+      run: |
+        sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
+        go mod tidy && git diff --stat -- go.mod go.sum
+        go vet ./datapath
+        go test -race -count=1 -v ./datapath
+    - name: Build libtim3tether.so
+      run: |
+        export NDK_HOME=$(ls -d $ANDROID_HOME/ndk/* | tail -1)
+        ABIS="arm64-v8a armeabi-v7a x86_64" bash compile-tether.sh
+        for so in libs/*/libtim3tether.so; do
+          readelf -lW "$so" | awk '$1=="LOAD"{print $NF}' | sort -u | tr '\n' ' '; echo "$so"
+          nm -D "$so" | grep -c TetherEngine_native
+        done
+    - name: go.sum after tidy
+      run: cat core/tether/go.mod core/tether/go.sum
