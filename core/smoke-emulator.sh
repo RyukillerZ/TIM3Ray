@@ -789,7 +789,9 @@ notification_case(){
   check "notification: shows what this session used" sh -c "echo \"\$1\" | grep -q 'Used ↓'" _ "$(notif android.bigText)"
   check "notification: connection time is drawn by Android (chronometer)" sh -c "echo \"\$1\" | grep -q 'showChronometer=Boolean (true)'" _ "$(notif android.showChronometer)"
   adb shell cmd statusbar expand-notifications >/dev/null 2>&1; sleep 2; shot notification-1; adb shell cmd statusbar collapse >/dev/null 2>&1
-  sleep 20; big=$(notif android.bigText); echo "  notification when quiet: $big"
+  # Android itself sends a few bytes now and then (DNS), so a quiet moment is looked for, not assumed
+  sleep 10; for i in $(seq 1 20); do big=$(notif android.bigText); echo "$big" | grep -q 'no traffic right now' && break; sleep 2; done
+  echo "  notification when quiet: $big"
   check "notification: says there is no traffic when quiet" sh -c "echo \"\$1\" | grep -q 'no traffic right now'" _ "$big"
   battery_gate notification
   # screen off: the speed line goes away and nothing is updated, even with traffic and after a network change
