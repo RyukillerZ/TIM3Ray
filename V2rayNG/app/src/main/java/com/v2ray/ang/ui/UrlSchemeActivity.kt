@@ -17,7 +17,6 @@ import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.net.URLDecoder
 
 /**
  * Handles share intents and one-tap links:
@@ -84,7 +83,7 @@ class UrlSchemeActivity : BaseComponentActivity() {
             return
         }
 
-        var decodedUrl = URLDecoder.decode(uriString, "UTF-8")
+        var decodedUrl = OneTapLink.configText(uriString)
         val uri = Uri.parse(decodedUrl)
         if (uri != null && uri.fragment.isNullOrEmpty() && !fragment.isNullOrEmpty()) {
             decodedUrl += "#${fragment}"

@@ -731,7 +731,7 @@ connect_button_case(){
   # the VPN process killed from outside while the app is in the background: the screen must not keep saying Connected
   tap_text "Start service"; wait_until 20 bar_says "Connected. Tap to check" 1
   adb shell input keyevent KEYCODE_HOME; sleep 1
-  vpn_pid(){ adb shell ps -A -o PID,ARGS 2>/dev/null | tr -d '\r' | awk -v n="$PKG:RunSoLib" 'index($2,n)==1{print $1; exit}'; }
+  vpn_pid(){ adb shell ps -A -o PID,ARGS 2>/dev/null | tr -d '\r' | awk -v n="$PKG:daemon" 'index($2,n)==1{print $1; exit}'; }
   local dp; dp=$(vpn_pid)
   [ -n "$dp" ] && adb shell kill -9 $dp; adb shell am stopservice -n $PKG/com.v2ray.ang.service.CoreVpnService >/dev/null 2>&1; sleep 1
   local dp2; dp2=$(vpn_pid)
@@ -786,7 +786,7 @@ notification_case(){
   echo "  notification: $big"
   echo "  notification: $(notif android.showChronometer | cut -c1-60)"
   check "notification: shows down and up speed" sh -c "[ $busy = yes ]"
-  check "notification: shows what this session used" sh -c "echo \"\$1\" | grep -q 'Used   ↓'" _ "$(notif android.bigText)"
+  check "notification: shows what this session used" sh -c "echo \"\$1\" | grep -q 'Used ↓'" _ "$(notif android.bigText)"
   check "notification: connection time is drawn by Android (chronometer)" sh -c "echo \"\$1\" | grep -q 'showChronometer=Boolean (true)'" _ "$(notif android.showChronometer)"
   adb shell cmd statusbar expand-notifications >/dev/null 2>&1; sleep 2; shot notification-1; adb shell cmd statusbar collapse >/dev/null 2>&1
   sleep 20; big=$(notif android.bigText); echo "  notification when quiet: $big"
@@ -795,7 +795,7 @@ notification_case(){
   # screen off: the speed line goes away and nothing is updated, even with traffic and after a network change
   adb shell svc power stayon false; adb shell input keyevent KEYCODE_SLEEP; sleep 4
   local off1 off2 off3 cs; off1=$(notif android.bigText); echo "  notification, screen off: $off1"
-  check "battery: with the screen off the speed is not shown" sh -c "echo \"\$1\" | grep -q 'Used   ↓' && ! echo \"\$1\" | grep -q '/s'" _ "$off1"
+  check "battery: with the screen off the speed is not shown" sh -c "echo \"\$1\" | grep -q 'Used ↓' && ! echo \"\$1\" | grep -q '/s'" _ "$off1"
   for i in 1 2 3 4; do as_request /smoke-notif-off-$i; sleep 2; done
   off2=$(notif android.bigText)
   check "battery: with the screen off traffic does not update it" sh -c "[ \"\$1\" = \"\$2\" ]" _ "$off1" "$off2"
@@ -808,7 +808,7 @@ notification_case(){
   adb shell svc wifi enable; adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard 2>/dev/null; sleep 8
   for i in 1 2 3; do as_request /smoke-notif-on-$i; sleep 1; done
   big=$(notif android.bigText); echo "  notification, screen on again: $big"
-  check "notification: comes back with the screen, session total kept" sh -c "echo \"\$1\" | grep -q 'Used   ↓'" _ "$big"
+  check "notification: comes back with the screen, session total kept" sh -c "echo \"\$1\" | grep -q 'Used ↓'" _ "$big"
   as_stop
   check "notification: gone after Stop" sh -c "sleep 3; ! adb shell dumpsys notification --noredact | tr -d '\r' | grep 'NotificationRecord(' | grep -q 'pkg=$PKG .*id=1 '"
 }
@@ -817,7 +817,7 @@ host_request(){ # host, path: a plain HTTP request through the VPN with this Hos
   adb shell "printf 'GET $2 HTTP/1.0\r\nHost: $1\r\n\r\n' | nc -w 8 93.184.215.14 80" 2>/dev/null | tr -d '\r'
 }
 add_site_rule(){ # site, target label
-  tap_text "Choose a route for a website" || { echo "  (no website route entry: $(screen_text | cut -c1-160))"; return 1; }; sleep 2
+  wait_until 5 tap_text "Choose a route for a website" || { echo "  (no website route entry: $(screen_text | cut -c1-160))"; return 1; }; sleep 2
   tap_exact "Website" || true; sleep 1; adb shell input text "$1"; sleep 1
   adb shell input keyevent KEYCODE_BACK; sleep 1   # closes the keyboard
   tap_exact "$2" || echo "  (no $2 choice)"; sleep 1
@@ -855,7 +855,8 @@ rules_dns_case(){
   local d1 d2; d1=$(timeout 20 adb shell ping -c 1 -W 3 example.org 2>&1 | tr -d '\r' | head -1); d2=$(timeout 20 adb shell ping -c 1 -W 3 doubleclick.net 2>&1 | tr -d '\r' | head -1)
   echo "  dns with AdGuard: $d1 | $d2"
   check "dns: names resolve with the chosen DNS" sh -c "echo '$d1' | grep -q '^PING example.org ('"
-  check "dns: the chosen DNS is really used (AdGuard gives ad names no address)" sh -c "echo '$d2' | grep -qE '\(0\.0\.0\.0\)|unknown host|No address'"
+  # AdGuard answers 0.0.0.0 for ad names; ping prints that as 127.0.0.1. No other DNS server is reachable in this test.
+  check "dns: the chosen DNS is really used (AdGuard gives ad names no address)" sh -c "echo '$d2' | grep -qE '\((0\.0\.0\.0|127\.0\.0\.1)\)|unknown host|No address'"
   battery_gate rules
   as_stop
 }

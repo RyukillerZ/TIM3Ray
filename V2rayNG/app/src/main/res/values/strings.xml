@@ -709,8 +709,8 @@
     <string name="tim3_connection_failed">Connection failed. Tap the button to try again.</string>
     <string name="tim3_acc_selected_connected">Selected, connected</string>
     <string name="tim3_notification_action_restart">Restart</string>
-    <string name="tim3_notification_used">Used   %1$s</string>
-    <string name="tim3_notification_direct">Direct   %1$s</string>
+    <string name="tim3_notification_used">Used %1$s</string>
+    <string name="tim3_notification_direct">Direct %1$s</string>
     <string name="tim3_notification_idle">Connected, no traffic right now</string>
     <string name="tim3_title_easy_dns">DNS</string>
     <string name="tim3_easy_dns_custom">Custom (set in the DNS fields below)</string>
