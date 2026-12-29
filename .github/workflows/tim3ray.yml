@@ -13,6 +13,12 @@ on:
         default: "true"
         type: choice
         options: ["true", "false"]
+      test_app:
+        description: "true = build TIM3Ray Uji (installs beside the real app)"
+        required: false
+        default: "false"
+        type: choice
+        options: ["false", "true"]
   push:
     branches:
       - main
@@ -154,6 +160,14 @@ jobs:
           -ldflags='-s -w -buildid= -checklinkname=0' -o "$GITHUB_WORKSPACE/V2rayNG/app/libs/libv2ray.aar" ./
         ls -la "$GITHUB_WORKSPACE/V2rayNG/app/libs/"
 
+    - name: Hotspot engine (libtim3tether.so), tested first
+      run: |
+        set -euo pipefail
+        (cd core/tether && sudo sysctl -qw net.ipv4.ping_group_range="0 2147483647" && go vet ./datapath && go test -race -count=1 ./datapath)
+        export NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865
+        ABIS="arm64-v8a armeabi-v7a x86_64" bash compile-tether.sh
+        for abi in arm64-v8a armeabi-v7a x86_64; do cp libs/$abi/libtim3tether.so V2rayNG/app/libs/$abi/; done
+
     - name: Setup Java
       uses: actions/setup-java@v6.3.0
       with:
@@ -196,11 +210,12 @@ jobs:
           --tests "*SshPayloadTest*" --tests "*UdpgwSocksCodecTest*" --tests "*SshLinkTest*" --tests "*SshDnsTest*" --tests "*SshFmtTest*" --tests "*SshEditorFormTest*" --tests "*SshAlgorithmsTest*" --tests "*Ed25519JcaTest*" --tests "*SshStartReportTest*" \
           --tests "*AutoSwitchPolicyTest*" --tests "*DnsTcpCodecTest*" --tests "*AutoSwitchViewModelTest*" \
           --tests "*GroupRulesTest*" --tests "*HotspotAddressPolicyTest*" --tests "*MainImportMenuTest*" \
-          --tests "*ConnectPhasePolicyTest*" --tests "*TrafficMeterTest*" --tests "*EasyDnsTest*" --tests "*SiteRulesTest*" --tests "*MdnsCodecTest*" --tests "*SshHostKeyTest*" --tests "*OneTapLinkTest*"
+          --tests "*ConnectPhasePolicyTest*" --tests "*TrafficMeterTest*" --tests "*EasyDnsTest*" --tests "*SiteRulesTest*" --tests "*MdnsCodecTest*" --tests "*SshHostKeyTest*" --tests "*OneTapLinkTest*" \
+          --tests "*TetherPolicyTest*" --tests "*PerAppVpnRulesTest*" --tests "*TetherViewModelTest*"
         ./gradlew testPlaystoreDebugUnitTest || echo "::warning::full unit test suite has failures (the TIM3Ray tests above passed)"
         SIGN_ARGS=("-Pandroid.injected.signing.store.file=$KS" "-Pandroid.injected.signing.store.password=$KS_PASS" \
           "-Pandroid.injected.signing.key.alias=$KS_ALIAS" "-Pandroid.injected.signing.key.password=$KEY_PASS")
-        MINIFY_ARG="-PMINIFY=${{ github.event.inputs.minify || 'true' }}"
+        MINIFY_ARG="-PMINIFY=${{ github.event.inputs.minify || 'true' }} -PTEST_APP=${{ github.event.inputs.test_app || 'false' }}"
         OUT=app/build/outputs/apk/playstore/release
         # 1) x86_64 only, for the emulator smoke test; set aside before the phone build.
         ./gradlew assemblePlaystoreRelease $MINIFY_ARG "-PABI_FILTERS=x86_64" "${SIGN_ARGS[@]}"
@@ -213,7 +228,9 @@ jobs:
         ls $OUT/TIM3Ray-*.apk >/dev/null || { echo "::error::phone APK is not named TIM3Ray-<version>.apk"; exit 1; }
         # the single APK must carry both phone ABIs and no x86 libraries
         for abi in arm64-v8a armeabi-v7a; do
-          unzip -l $OUT/TIM3Ray-*.apk | grep -q "lib/$abi/libgojni.so" || { echo "::error::missing lib/$abi/libgojni.so"; exit 1; }
+          for so in libgojni.so libhev-socks5-tunnel.so libhevsockstun.so libtim3tether.so; do
+            unzip -l $OUT/TIM3Ray-*.apk | grep -q "lib/$abi/$so" || { echo "::error::missing lib/$abi/$so"; exit 1; }
+          done
         done
         if unzip -l $OUT/TIM3Ray-*.apk | grep -q "lib/x86"; then echo "::error::x86 libs leaked into the phone APK"; exit 1; fi
         echo "phone APK carries arm64-v8a + armeabi-v7a, no x86"
@@ -229,7 +246,7 @@ jobs:
           if $AAPT2 dump badging "$apk" | grep -q "application-debuggable"; then
             echo "::error::$apk is debuggable"; exit 1
           fi
-          $AAPT2 dump badging "$apk" | grep -q "name='my.tim3.ray'" || { echo "::error::wrong package name"; exit 1; }
+          $AAPT2 dump badging "$apk" | grep -q "name='my.tim3.ray${{ github.event.inputs.test_app == 'true' && '.uji' || '' }}'" || { echo "::error::wrong package name"; exit 1; }
           unzip -p "$apk" assets/geosite.dat | strings | grep -qx "CATEGORY-ADS-ALL" \
             && echo "adblock list: CATEGORY-ADS-ALL present" \
             || { echo "::error::geosite.dat lacks CATEGORY-ADS-ALL"; exit 1; }
@@ -280,10 +297,13 @@ jobs:
           # control: a class that must keep its name (stored as JSON) is found, so the search below works
           grep -a -q "Lcom/v2ray/ang/dto/entities/ProfileItem;" /tmp/dex/*.dex || { echo "::error::the dex name check does not work"; exit 1; }
           for cls in core/ssh/SshLogin core/ssh/SshTunnel core/CoreServiceManager core/CoreConfigManager core/AutoSwitchPolicy \
-                     handler/SettingsManager handler/SiteRules handler/TrafficMeter handler/HotspotNameResponder ui/main/MainViewModel fmt/VlessFmt; do
+                     handler/SettingsManager handler/SiteRules handler/TrafficMeter handler/HotspotNameResponder ui/main/MainViewModel fmt/VlessFmt \
+                     hotspot/TetherSession hotspot/TetherHelper hotspot/Tethering ui/TetherViewModel; do
             if grep -a -q "Lcom/v2ray/ang/$cls;" /tmp/dex/*.dex; then echo "::error::$cls is not obfuscated in $(basename $apk)"; exit 1; fi
           done
           echo "$(basename $apk): core, SSH, hotspot, config and screen classes carry no readable names"
+          # the emulator test's switches must not be in an app for phones
+          if grep -a -q "debug.tim3.tether" /tmp/dex/*.dex; then echo "::error::test switches are in $(basename $apk)"; exit 1; fi
         done
 
     - name: Upload phone APK (one APK for every phone)

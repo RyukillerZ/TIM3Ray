@@ -134,7 +134,7 @@ fun HotspotScreen(
                 onClick = onOpenHotspotSettings
             )
             SettingsMenuItem(
-                icon = painterResource(R.drawable.ic_widget_hotspot_24dp),
+                icon = painterResource(R.drawable.ic_tim3_hotspot_24dp),
                 title = stringResource(R.string.tim3_tether_title),
                 subtitle = stringResource(R.string.tim3_tether_entry_summary),
                 onClick = onOpenTether

@@ -204,6 +204,9 @@ idle_cost(){ # label
   a2=$(ticks $h); threads $h > after.txt; c2=$(ticks $m)
   echo "  idle 60 s ($1): helper CPU $(( (a2-a1)*10 )) ms, wake-ups by thread: $(busiest); app CPU $(( (c2-c1)*10 )) ms; helper memory $(adb shell dumpsys meminfo $h | awk '/TOTAL PSS/{print int($3/1024)}') MB"
   IDLE_CPU=$(( (a2-a1)*10 )); IDLE_APP=$(( (c2-c1)*10 ))
+  adb shell "timeout 12 strace -f -tt -p $h" > "$OUT/strace-idle.txt" 2>&1
+  echo "  12 s of system calls, idle: $(grep -E '^\[pid|^[0-9]+ ' "$OUT/strace-idle.txt" | grep -oE '[a-z_0-9]+\(' | sort | uniq -c | sort -rn | head -8 | tr -s ' ' | tr '\n' ';')"
+  tail -25 "$OUT/strace-idle.txt" | cut -c1-170 | sed 's/^/    /'
   local locks alarms; locks=$(adb shell dumpsys power | sed -n '/Wake Locks/,/Suspend Blockers/p' | grep -ciE "$PKG|uid=2000"); alarms=$(adb shell dumpsys alarm | grep -cE "^ *(RTC|ELAPSED)[A-Z_]* #[0-9]+: Alarm\{[^}]*$PKG")
   echo "  wake locks=$locks alarms=$alarms"; IDLE_HELD=$((locks+alarms))
   adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard; sleep 2

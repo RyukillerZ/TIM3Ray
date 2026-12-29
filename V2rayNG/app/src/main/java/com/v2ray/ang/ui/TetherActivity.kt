@@ -2,6 +2,8 @@ package com.v2ray.ang.ui
 
 import android.os.Bundle
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,13 +17,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -30,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -54,6 +60,8 @@ import com.v2ray.ang.ui.compose.AppDivider
 import com.v2ray.ang.ui.compose.AppTopBar
 import com.v2ray.ang.ui.compose.NavigationBarsSpacer
 import com.v2ray.ang.ui.compose.SettingsMenuItem
+import com.v2ray.ang.ui.compose.colorFabActive
+import com.v2ray.ang.ui.compose.colorFabInactiveDark
 import kotlinx.coroutines.launch
 
 /**
@@ -150,20 +158,23 @@ private fun TetherStatusCard(state: TetherViewModel.UiState, onStart: () -> Unit
         modifier = Modifier
             .fillMaxWidth()
             .padding(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isOn) MaterialTheme.colorScheme.primaryContainer
-            else MaterialTheme.colorScheme.surfaceContainerHigh
-        ),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_widget_hotspot_24dp),
-                    contentDescription = null,
-                    modifier = Modifier.size(28.dp),
-                    tint = if (isOn) MaterialTheme.colorScheme.onPrimaryContainer
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                // Same colours as the connect button: teal while it works, grey while it does not.
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .background(if (isOn) colorFabActive else colorFabInactiveDark, CircleShape),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_tim3_hotspot_24dp),
+                        contentDescription = null,
+                        tint = Color.White,
+                    )
+                }
                 Spacer(Modifier.width(16.dp))
                 Column(
                     Modifier
@@ -177,10 +188,11 @@ private fun TetherStatusCard(state: TetherViewModel.UiState, onStart: () -> Unit
                 }
             }
             if (isOn) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(12.dp))
                 Text(
                     text = "↓ ${state.bytesDown.toTrafficString()}   ↑ ${state.bytesUp.toTrafficString()}",
                     style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             // What the helper reported, small and selectable, so a user can send it on.
@@ -196,12 +208,19 @@ private fun TetherStatusCard(state: TetherViewModel.UiState, onStart: () -> Unit
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Button(
-                onClick = if (phase.isRunning) onStop else onStart,
-                enabled = if (phase.isRunning) state.canStop else state.canStart,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(if (phase.isRunning) R.string.tim3_tether_stop else R.string.tim3_tether_start))
+            if (phase.isRunning) {
+                OutlinedButton(onClick = onStop, enabled = state.canStop, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.tim3_tether_stop))
+                }
+            } else {
+                Button(
+                    onClick = onStart,
+                    enabled = state.canStart,
+                    colors = ButtonDefaults.buttonColors(containerColor = colorFabActive, contentColor = Color.White),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.tim3_tether_start))
+                }
             }
         }
     }

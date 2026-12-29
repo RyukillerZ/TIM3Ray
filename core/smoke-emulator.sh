@@ -7,7 +7,8 @@
 # usage: smoke-emulator.sh <apk> <server-xray>      (adb must already see a booted emulator)
 set -u
 APK=$(realpath "$1"); SERVER=$(realpath "$2")
-PKG=my.tim3.ray
+# the package of the APK given: the real app or "TIM3Ray Uji"
+PKG=$("$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)" dump packagename "$APK"); echo "package: $PKG"
 U=11111111-2222-4333-8444-555555555555
 PA=18801; WEB=18809
 OUT=${SMOKE_OUT:-$PWD/smoke-out}; mkdir -p "$OUT"

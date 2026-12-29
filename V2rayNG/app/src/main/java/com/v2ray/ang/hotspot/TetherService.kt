@@ -258,7 +258,7 @@ class TetherService : Service() {
         )
         val open = PendingIntent.getActivity(this, 0, Intent(this, TetherActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_widget_hotspot_24dp)
+            .setSmallIcon(R.drawable.ic_tim3_hotspot_24dp)
             .setContentTitle(AppLocaleManager.localizedContext(this).getString(R.string.tim3_tether_notification_title))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
