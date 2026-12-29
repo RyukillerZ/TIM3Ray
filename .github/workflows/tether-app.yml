@@ -14,17 +14,33 @@ on:
       - 'V2rayNG/gradle/**'
       - 'core/tether/**'
       - 'core/tether-emulator.sh'
+      - '.github/tether-build'
       - '.github/workflows/tether-app.yml'
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: tether-app-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # .github/tether-build holds the run ID of a build to test again when only the test changed; empty = build.
+  pick:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.p.outputs.run }}
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        sparse-checkout: .github
+    - id: p
+      run: echo "run=$(tr -dc '0-9' < .github/tether-build 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: pick
+    if: needs.pick.outputs.run == ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -106,7 +122,8 @@ jobs:
         path: V2rayNG/app/build/outputs/apk/playstore/release/*.apk
 
   emulator:
-    needs: build
+    needs: [pick, build]
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.pick.outputs.run != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -119,6 +136,8 @@ jobs:
       with:
         name: tether-x86_64
         path: apk
+        run-id: ${{ needs.pick.outputs.run || github.run_id }}
+        github-token: ${{ github.token }}
     - name: Shizuku, busybox and the VPN server
       env:
         GH_TOKEN: ${{ github.token }}

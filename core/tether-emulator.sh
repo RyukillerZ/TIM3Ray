@@ -177,7 +177,7 @@ check "the screen counts it" wait_for 15 says "1 device"
 check "Full VPN: the device's request goes through the VPN" wait_for 3 via_vpn vpn1
 echo "  dns for the device: $(adb shell cat /data/local/tmp/dhcp-dns | tr -d '\r'); $(lookup | tr '\n' ' ')"
 check "Full VPN: names resolve" sh -c "[ $(lookup | sed -n '/^Name/,$p' | grep -c '^Address') -ge 1 ]"
-U1=$(cli "sh -c '(echo tim3; sleep 2) | nc -u -q 3 -W 5 93.184.215.14 9999'" | head -1)
+U1=$(cli "/system/bin/sh -c '(echo tim3; sleep 2) | /system/bin/nc -u -q 3 -W 5 93.184.215.14 9999'" | head -1)
 check "Full VPN: UDP goes there and back ($U1)" [ "$U1" = "echo:tim3" ]
 shot 2-vpn-device
 [ $fail = 0 ] || { echo "HOTSPOT TEST: FAILED (stopped after the basic part)"; helper_log 40; adb shell dumpsys tethering | head -60; exit 1; }
