@@ -706,7 +706,7 @@
     <string name="tim3_hotspot_address_changed_text">The hotspot address is now %1$s. Devices set up with the old address need the new one: tap to see it and the new codes.</string>
     <!-- TIM3Ray 1.0.6 -->
     <string name="tim3_connection_connecting">Connecting…</string>
-    <string name="tim3_connection_failed">Could not connect. Tap the button to try again.</string>
+    <string name="tim3_connection_failed">Connection failed. Tap the button to try again.</string>
     <string name="tim3_acc_selected_connected">Selected, connected</string>
     <string name="tim3_notification_action_restart">Restart</string>
     <string name="tim3_notification_used">Used   %1$s</string>
