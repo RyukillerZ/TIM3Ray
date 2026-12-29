@@ -79,7 +79,7 @@ tun_up(){ adb shell ip -o link 2>/dev/null | grep -qE "^[0-9]+: tun[0-9]+"; }
 testtun_up(){ adb shell ip -o link 2>/dev/null | grep -qE "^[0-9]+: testtun[0-9]+"; }
 hotspot_ip(){ adb shell ip -o -4 addr show dev $IF 2>/dev/null | awk '{print $4}'; }
 hotspot_on(){ [ -n "$(hotspot_ip)" ]; }
-open_screen(){ adb shell am start -W -n $PKG/com.v2ray.ang.ui.TetherActivity >/dev/null 2>&1; sleep 1; }
+open_screen(){ adb shell am start -W --activity-clear-task -n $PKG/com.v2ray.ang.ui.TetherActivity >/dev/null 2>&1; sleep 1; }
 
 vpn_on(){
   local link enc; link="vless://$U@10.0.2.2:$PA?type=tcp&security=none&encryption=none#tether"
@@ -91,12 +91,11 @@ vpn_off(){ adb shell am broadcast -a $PKG.action.service -p $PKG --ei key 4 >/de
 
 # ---- the device on the hotspot: a namespace with one end of the veth pair ----
 NS=
-cli(){ adb shell "nsenter -t $NS -n $*" 2>&1 | tr -d '\r'; }
+cli(){ adb shell "nsenter -t $NS -n -- $*" 2>&1 | tr -d '\r'; }
 plug(){
   adb shell "ip link del $IF 2>/dev/null; pkill -f 'sleep 99999'; true"
-  adb shell "unshare -n sleep 99999 >/dev/null 2>&1 & sleep 1"
-  NS=$(adb shell pidof sleep | tr -d '\r' | tr ' ' '\n' | while read -r p; do
-    [ "$(adb shell readlink /proc/$p/ns/net </dev/null)" != "$(adb shell readlink /proc/1/ns/net </dev/null)" ] && echo "$p" && break; done)
+  adb shell "rm -f /data/local/tmp/ns.pid; unshare -n -- sh -c 'echo \$\$ > /data/local/tmp/ns.pid; exec sleep 99999' >/dev/null 2>&1 &"
+  sleep 1; NS=$(adb shell cat /data/local/tmp/ns.pid | tr -d '\r')
   adb shell "ip link add $IF type veth peer name cli0 && ip link set cli0 netns $NS && ip link set $IF up"
   cli "ip link set lo up"; cli "ip link set cli0 up"
 }
@@ -129,14 +128,23 @@ esac
 SH
 adb push dhcp.sh /data/local/tmp/dhcp.sh >/dev/null; adb shell chmod 755 /data/local/tmp/dhcp.sh
 
-# ---- Shizuku, started the way its instructions say: from adb as the shell user ----
-LIB=$(dirname "$(adb shell pm path moe.shizuku.privileged.api | head -1 | tr -d '\r' | sed 's/^package://')")/lib/x86_64/libshizuku.so
-echo "  adb shell is $(adb shell id -u | tr -d '\r'); starting $LIB"
-adb shell "$LIB" 2>&1 | tail -4 | sed 's/^/    /'
-sleep 3
-echo "  shizuku: $(adb shell ps -A -o PID,UID,NAME | grep -i shizuku | tr -s ' ' | tr '\n' ';')"
+# Android runs its Ethernet service only on hardware that has Ethernet: say that this one does, then
+# restart the framework so that it reads it.
 adb root >/dev/null 2>&1; sleep 4; adb wait-for-device
-echo "  after adb root: $(adb shell ps -A -o PID,UID,NAME | grep -i shizuku | tr -s ' ' | tr '\n' ';')"
+F=$(adb shell "ls /vendor/etc/permissions/*core_hardware.xml /system/etc/permissions/*core_hardware.xml /vendor/etc/permissions/*.xml 2>/dev/null" | head -1 | tr -d '\r')
+adb shell "sed 's#</permissions>#<feature name=\"android.hardware.ethernet\" /></permissions>#' $F > /data/local/tmp/features.xml; chcon \$(stat -c %C $F) /data/local/tmp/features.xml; chmod 644 /data/local/tmp/features.xml; mount -o bind /data/local/tmp/features.xml $F && grep -c hardware.ethernet $F"
+adb shell "setprop sys.boot_completed 0; stop; sleep 2; start"
+wait_for 180 sh -c "[ \"\$(adb shell getprop sys.boot_completed | tr -d '\r')\" = 1 ]"; sleep 10
+adb shell input keyevent 82
+echo "  ethernet feature: $(adb shell pm list features | grep -c hardware.ethernet); ethernet service: $(adb shell service check ethernet | tr -d '\r')"
+
+# ---- Shizuku, as the shell user in the shell's own SELinux domain, as from adb. (Started straight from
+# adb it runs as well, but ends when "adb root" restarts adb, and this test needs both.) ----
+LIB=$(dirname "$(adb shell pm path moe.shizuku.privileged.api | head -1 | tr -d '\r' | sed 's/^package://')")/lib/x86_64/libshizuku.so
+adb shell "su 2000 runcon u:r:shell:s0 sh -c $LIB" 2>&1 | tail -4 | sed 's/^/    /'
+sleep 3
+S=$(adb shell pidof shizuku_server | tr -d '\r')
+echo "  shizuku: pid $S $(adb shell "grep -E '^(Uid|CapEff)' /proc/$S/status; cat /proc/$S/attr/current" | tr -s '\t\r\n' ' ')"
 adb shell setprop debug.tim3.tether.type 5
 adb shell setenforce 1; echo "  SELinux: $(adb shell getenforce)"
 echo "  before: $(adb shell ip -o -4 addr | awk '{print $2,$4}' | tr '\n' ';')"
@@ -146,7 +154,9 @@ echo "  namespace pid: ${NS:-none}"
 adb shell dumpsys ethernet > "$OUT/ethernet-after.txt" 2>&1
 
 # ---- 1. first use: Shizuku's permission, asked and given on screen ----
-open_screen; shot 1-first
+adb shell am start -W -n $PKG/com.v2ray.ang.ui.HotspotActivity >/dev/null 2>&1; sleep 2; shot 1-hotspot-mode
+tap "Hotspot without setup"; sleep 2; shot 1-first
+check "Hotspot mode leads to the new screen" says "Turn on hotspot"
 check "the screen asks for Shizuku's permission" says "Allow TIM3Ray in Shizuku"
 tap "Allow TIM3Ray in Shizuku"; sleep 3; shot 1-permission; echo "  dialog: $(screen | cut -c1-300)"
 tap "Allow all the time" || tap "Allow"
