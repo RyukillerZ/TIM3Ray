@@ -61,4 +61,32 @@ class Ed25519JcaTest {
         val s = Signature.getInstance("Ed25519", Security.getProvider(Ed25519Jca.NAME))
         assertThrows(InvalidKeyException::class.java) { s.initVerify(ForeignKey(raw, "RSA")) }
     }
+
+    /** Like sshlib's own Ed25519PrivateKey. */
+    private class ForeignPrivateKey(private val seed: ByteArray, private val alg: String = "EdDSA") : java.security.PrivateKey {
+        override fun getAlgorithm() = alg
+        override fun getFormat() = "PKCS#8"
+        override fun getEncoded(): ByteArray = byteArrayOf(
+            0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
+        ) + seed
+    }
+
+    @Test
+    fun signsWithAPrivateKeyNoPlatformProviderKnows() {
+        val pair = Ed25519Sign.KeyPair.newKeyPair()
+        val data = "ssh login request".toByteArray()
+        Ed25519Jca.install()
+        val provider = Security.getProvider(Ed25519Jca.NAME)
+        val s = Signature.getInstance("Ed25519", provider)
+        s.initSign(ForeignPrivateKey(pair.privateKey))
+        s.update(data)
+        val sig = s.sign()
+        assertArrayEquals(Ed25519Sign(pair.privateKey).sign(data), sig)
+        // the same object can go back to verifying
+        s.initVerify(ForeignKey(pair.publicKey))
+        s.update(data)
+        assertTrue(s.verify(sig))
+        assertThrows(InvalidKeyException::class.java) { s.initSign(ForeignPrivateKey(pair.privateKey, "RSA")) }
+        assertThrows(InvalidKeyException::class.java) { s.initSign(ForeignPrivateKey(ByteArray(31))) }
+    }
 }
