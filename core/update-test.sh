@@ -24,14 +24,14 @@ fail=0; check(){ local l=$1; shift; if "$@"; then echo "OK   $l"; else echo "FAI
 text(){ adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml | grep -oE '(text|content-desc)="[^"]+"' | sed -E 's/^[a-z-]+=//' | tr '\n' ' '; }
 says(){ local i; for i in 1 2 3 4 5 6 7 8; do text | grep -qF "$1" && return 0; sleep 1; done; return 1; }
 tun(){ local i; for i in $(seq 1 40); do adb shell ip -o link | grep -qE "^[0-9]+: tun[0-9]+" && { sleep 3; return 0; }; sleep 1; done; return 1; }
-through(){ adb shell "printf 'GET /$1 HTTP/1.0\r\n\r\n' | nc -w 8 93.184.215.14 80" >/dev/null 2>&1; grep -qx "/$1" web.log; }
-link(){ python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=''))" "vless://$U@10.0.2.2:$PA?type=tcp&security=none&encryption=none#$1"; }
+through(){ local i; for i in 1 2 3; do adb shell "printf 'GET /$1 HTTP/1.0\r\n\r\n' | nc -w 8 93.184.215.14 80" >/dev/null 2>&1; grep -qx "/$1" web.log && return 0; sleep 2; done; return 1; }
+link(){ python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=''))" "vless://${2:-$U}@10.0.2.2:$PA?type=tcp&security=none&encryption=none#$1"; }
 open_app(){ adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 5; }
 version(){ adb shell dumpsys package $PKG | grep -m1 versionName | tr -d ' \r'; }
 echo "Android $(adb shell getprop ro.build.version.release | tr -d '\r')"
 adb install "$OLD" | tail -1; adb shell appops set $PKG ACTIVATE_VPN allow; adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null; adb shell pm grant $PKG android.permission.ACCESS_LOCAL_NETWORK 2>/dev/null
 echo "  old: $(version)"; open_app
-adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$(link Config-Kedua)' $PKG" >/dev/null 2>&1; sleep 4
+adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$(link Config-Kedua 99999999-2222-4333-8444-555555555555)&connect=1' $PKG" >/dev/null 2>&1; sleep 12
 adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$(link Config-Lama)&connect=1' $PKG" >/dev/null 2>&1
 check "old version connects" tun; check "old version: traffic goes through" through old
 open_app; check "old version lists both configs" says "Config-Kedua"; adb exec-out screencap -p > "$OUT/update-1-old.png"
