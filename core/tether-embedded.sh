@@ -74,8 +74,8 @@ wait_for(){ local n=$1 i; shift; for i in $(seq 1 "$n"); do "$@" && return 0; sl
 fail=0
 check(){ local label=$1; shift; if "$@"; then echo "OK   $label"; else echo "FAIL $label"; fail=1; echo "  screen: $(screen | cut -c1-400)"; fi; }
 not(){ ! "$@"; }
-helper_log(){ adb logcat -d -s TIM3Hotspot 2>/dev/null | tail -"${1:-12}" | cut -c1-260 | sed 's/^/    /'; }
-helper_pid(){ adb shell pidof "$PKG:hotspot" 2>/dev/null | tr -d '\r' | awk '{print $1}'; }
+helper_log(){ adb logcat -d -s TIM3Hotspot "$PKG" AndroidRuntime 2>/dev/null | tail -"${1:-12}" | cut -c1-260 | sed 's/^/    /'; }
+helper_pid(){ adb shell "pidof tim3_hotspot; pidof $PKG:hotspot" 2>/dev/null | tr -d '\r' | awk '{print $1; exit}'; }
 helper_up(){ [ -n "$(helper_pid)" ]; }
 tun_up(){ adb shell ip -o link 2>/dev/null | grep -qE "^[0-9]+: tun[0-9]+"; }
 testtun_up(){ adb shell ip -o link 2>/dev/null | grep -qE "^[0-9]+: testtun[0-9]+"; }
