@@ -27,6 +27,7 @@ import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.SubscriptionInfoParser
 import com.v2ray.ang.ui.AboutActivity
 import com.v2ray.ang.ui.HotspotActivity
+import com.v2ray.ang.ui.TetherViewModel
 import com.v2ray.ang.ui.backup.BackupActivity
 import com.v2ray.ang.ui.base.HelperBaseComponentActivity
 import com.v2ray.ang.ui.checkupdate.CheckUpdateActivity
@@ -47,6 +48,7 @@ import com.v2ray.ang.ui.server.ServerTrojanActivity
 import com.v2ray.ang.ui.server.ServerVlessActivity
 import com.v2ray.ang.ui.server.ServerVmessActivity
 import com.v2ray.ang.ui.server.ServerWireguardActivity
+import com.v2ray.ang.ui.settings.AutoSwitchActivity
 import com.v2ray.ang.ui.settings.SettingsActivity
 import com.v2ray.ang.ui.subscription.SubSettingActivity
 import com.v2ray.ang.ui.userasset.UserAssetActivity
@@ -61,6 +63,9 @@ class MainActivity : HelperBaseComponentActivity() {
     private val mainViewModel: MainViewModel by viewModels {
         MainViewModel.Factory(application, MainRepository(application as AngApplication))
     }
+
+    /** The Hotspot tab, and the hotspot's tile on Home. */
+    private val tetherViewModel: TetherViewModel by viewModels()
 
     private val requestVpnPermission =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -125,6 +130,7 @@ class MainActivity : HelperBaseComponentActivity() {
         if (intent?.getBooleanExtra(EXTRA_AUTO_CONNECT, false) != true) return
         intent.removeExtra(EXTRA_AUTO_CONNECT)
         mainViewModel.onAction(MainAction.RefreshGroups)
+        mainViewModel.onAction(MainAction.SelectTab(MainTab.HOME))
         if (MmkvManager.getSelectServer().isNullOrEmpty()) return
         LauncherManager.restartServiceOrStart(this, ::requestAutoConnect)
     }
@@ -151,6 +157,7 @@ class MainActivity : HelperBaseComponentActivity() {
         BackHandler { moveTaskToBack(false) }
         MainScreen(
             mainViewModel = mainViewModel,
+            tetherViewModel = tetherViewModel,
             onAction = { action ->
                 when (action) {
                     MainAction.ToggleService -> handleFabAction()
@@ -197,6 +204,7 @@ class MainActivity : HelperBaseComponentActivity() {
             MainDestination.Subscriptions -> Intent(this, SubSettingActivity::class.java)
             MainDestination.PerAppProxy -> Intent(this, PerAppProxyActivity::class.java)
             MainDestination.Routing -> Intent(this, RoutingSettingActivity::class.java)
+            MainDestination.AutoSwitch -> Intent(this, AutoSwitchActivity::class.java)
             MainDestination.Hotspot -> Intent(this, HotspotActivity::class.java)
             MainDestination.UserAssets -> Intent(this, UserAssetActivity::class.java)
             MainDestination.Settings -> Intent(this, SettingsActivity::class.java)

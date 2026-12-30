@@ -193,6 +193,16 @@ object NotificationManager {
     }
 
     /**
+     * TIM3Ray: when the running connection began (wall clock), read from its notification, so it also
+     * answers outside the VPN process. Null without a connection, or with its notification switched off.
+     */
+    fun connectedSince(context: Context): Long? {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return null
+        val shown = manager.activeNotifications.firstOrNull { it.id == NOTIFICATION_ID }?.notification ?: return null
+        return shown.`when`.takeIf { shown.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER) }
+    }
+
+    /**
      * Fulfills or refreshes the foreground-service contract before a start command can
      * return early. A duplicate startForegroundService call still requires the service
      * to enter foreground state promptly, even when the core is already running.

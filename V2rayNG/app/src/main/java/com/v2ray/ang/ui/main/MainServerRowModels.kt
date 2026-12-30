@@ -30,13 +30,16 @@ internal fun buildServerRowUiModel(
         guid = server.guid,
         profile = profile,
         remarks = profile.remarks,
-        statistics = profile.description.nullIfBlank()
-            ?: AngConfigManager.generateDescription(profile),
+        statistics = configDescription(profile),
         typeDescription = serverProtocolDescription(profile),
         testDelayMillis = server.testDelayMillis,
         subscriptionBadge = subscriptionRemarks.firstOrNull()?.toString().orEmpty(),
     )
 }
+
+/** The text under a config's name: its own description, or its address with the middle hidden. */
+internal fun configDescription(profile: ProfileItem): String =
+    profile.description.nullIfBlank() ?: AngConfigManager.generateDescription(profile)
 
 private fun serverProtocolDescription(profile: ProfileItem): String {
     if (profile.configType.isComplexType()) return profile.configType.name

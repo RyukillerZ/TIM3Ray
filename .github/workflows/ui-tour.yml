@@ -1,0 +1,134 @@
+name: ui-tour
+
+# The main screen on an emulator: screenshots, a recording of the connect animation and the checks in
+# core/ui-tour.sh. Same cached core as tether-app, so a change to a screen is seen in minutes.
+on:
+  workflow_dispatch:
+  push:
+    branches: [hotspot-shizuku]
+    paths:
+      - 'V2rayNG/app/src/**'
+      - 'core/ui-tour.sh'
+      - '.github/workflows/ui-tour.yml'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ui-tour-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: recursive
+    - name: Cache key of the native parts this branch does not change
+      run: echo "NATIVE=$(git rev-parse HEAD:AndroidLibXrayLite HEAD:core/patches HEAD:compile-hevtun.sh HEAD:hev-socks5-tunnel | sha256sum | cut -c1-16)" >> "$GITHUB_ENV"
+    - uses: actions/cache/restore@v5
+      id: native
+      with:
+        path: V2rayNG/app/libs
+        key: tether-native-x86_64-${{ env.NATIVE }}
+    - uses: android-actions/setup-android@v4
+      with:
+        log-accepted-android-sdk-licenses: false
+        cmdline-tools-version: '14742923'
+        packages: 'platforms;android-37.0 build-tools;37.0.0 platform-tools ndk;29.0.14206865'
+    - uses: actions/setup-go@v6
+      with:
+        go-version-file: AndroidLibXrayLite/go.mod
+        cache-dependency-path: core/tether/go.sum
+    - name: Xray core and tun2socks (only when not cached)
+      if: steps.native.outputs.cache-hit != 'true'
+      run: |
+        set -euo pipefail
+        export NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865 ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865
+        sed 's/^ABIS=.*/ABIS="x86_64"/' compile-hevtun.sh > "$PWD/hevtun-x86.sh"; bash hevtun-x86.sh
+        mkdir -p V2rayNG/app && cp -r libs V2rayNG/app/
+        REV=$(awk '$1=="github.com/xtls/xray-core"{print $2}' AndroidLibXrayLite/go.mod | sed 's/.*-//')
+        git clone -q --filter=blob:none https://github.com/XTLS/Xray-core "$RUNNER_TEMP/xray-core"
+        git -C "$RUNNER_TEMP/xray-core" checkout -q --detach "$REV"
+        for p in "$PWD"/core/patches/*.patch; do git -C "$RUNNER_TEMP/xray-core" apply "$p"; done
+        go install golang.org/x/mobile/cmd/gomobile@latest
+        export PATH=$PATH:$(go env GOPATH)/bin
+        cd AndroidLibXrayLite
+        go mod edit -replace github.com/xtls/xray-core="$RUNNER_TEMP/xray-core"
+        mkdir -p assets data; bash gen_assets.sh download; cp data/*.dat assets/
+        gomobile init; go mod tidy
+        gomobile bind -androidapi 24 -target android/amd64 -trimpath -ldflags='-s -w -buildid= -checklinkname=0' \
+          -o "$GITHUB_WORKSPACE/V2rayNG/app/libs/libv2ray.aar" ./
+    - uses: actions/cache/save@v5
+      if: steps.native.outputs.cache-hit != 'true'
+      with:
+        path: V2rayNG/app/libs
+        key: tether-native-x86_64-${{ env.NATIVE }}
+    - name: Hotspot engine
+      run: |
+        export NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865
+        rm -rf libs/x86_64/libtim3tether.so
+        ABIS=x86_64 bash compile-tether.sh && mkdir -p V2rayNG/app/libs/x86_64 && cp libs/x86_64/libtim3tether.so V2rayNG/app/libs/x86_64/
+        find V2rayNG/app/libs -type f | xargs ls -la
+    - uses: actions/setup-java@v6.3.0
+      with:
+        distribution: temurin
+        java-version: '21'
+    - uses: gradle/actions/setup-gradle@v6
+    - name: Unit tests and APK
+      working-directory: V2rayNG
+      run: |
+        set -euo pipefail
+        echo "sdk.dir=${ANDROID_HOME}" > local.properties; chmod 755 gradlew
+        sed -i '10i\    ndkVersion = "29.0.14206865"' app/build.gradle.kts
+        KS=$RUNNER_TEMP/t.jks
+        keytool -genkeypair -keystore "$KS" -storepass tim3raytest -keypass tim3raytest -alias test -keyalg RSA -keysize 2048 -validity 30 -dname "CN=TIM3Ray TEST ONLY"
+        ./gradlew testPlaystoreDebugUnitTest --continue || echo "::warning::unit tests: failures"
+        python3 - <<'PY'
+        import glob, xml.etree.ElementTree as E
+        n = bad = 0
+        for f in sorted(glob.glob("app/build/test-results/**/*.xml", recursive=True)):
+            r = E.parse(f).getroot(); n += int(r.get("tests")); k = int(r.get("failures")) + int(r.get("errors")); bad += k
+            if k or "HomeState" in f: print(r.get("name"), "tests", r.get("tests"), "failed", k)
+        print("unit tests:", n, "failed:", bad)
+        PY
+        ./gradlew assemblePlaystoreRelease -PABI_FILTERS=x86_64 -Pandroid.injected.signing.store.file=$KS \
+          -Pandroid.injected.signing.store.password=tim3raytest -Pandroid.injected.signing.key.alias=test -Pandroid.injected.signing.key.password=tim3raytest
+    - uses: actions/upload-artifact@v7
+      with:
+        name: ui-x86_64
+        path: V2rayNG/app/build/outputs/apk/playstore/release/*.apk
+
+  tour:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/download-artifact@v7
+      with:
+        name: ui-x86_64
+        path: apk
+    - run: |
+        curl -fsSL -o xs.zip https://github.com/XTLS/Xray-core/releases/download/v25.10.15/Xray-linux-64.zip
+        mkdir -p xs && unzip -q -o xs.zip -d xs && chmod +x xs/xray
+        sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk 2>/dev/null || true
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+    - uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: 35
+        arch: x86_64
+        target: google_apis
+        profile: pixel_7
+        disable-animations: true
+        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+        script: SMOKE_OUT=$GITHUB_WORKSPACE/ui-out bash core/ui-tour.sh apk/*.apk xs/xray
+    - uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: ui-out
+        path: ui-out

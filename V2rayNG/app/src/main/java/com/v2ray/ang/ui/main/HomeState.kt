@@ -1,0 +1,78 @@
+package com.v2ray.ang.ui.main
+
+import com.v2ray.ang.hotspot.TetherEnd
+import com.v2ray.ang.hotspot.TetherPhase
+import com.v2ray.ang.ui.TetherViewModel
+
+/** TIM3Ray: the config in use, as the Home screen names it. */
+data class SelectedConfig(val guid: String, val name: String, val description: String)
+
+/** TIM3Ray: the functions with a tile on the Home screen, as they are saved. */
+data class HomeFunctions(
+    val isBlockingAds: Boolean = false,
+    val isAutoSwitchOn: Boolean = false,
+    /** Auto-switch has at least one backup to switch to. */
+    val isAutoSwitchReady: Boolean = false,
+    /** The older hotspot sharing, over a proxy, is switched on. */
+    val isProxySharing: Boolean = false,
+)
+
+/** What the ping button on the Home screen says. */
+internal sealed interface PingState {
+    /** Not connected: there is nothing to test. */
+    data object None : PingState
+    data object Ready : PingState
+    data object Testing : PingState
+
+    /** The test of a whole list; [left] is its "3 / 20". */
+    data class Progress(val left: String) : PingState
+
+    /** [place] is the country and address the test reached, or null. */
+    data class Delay(val millis: Long, val place: String?) : PingState
+    data class Failed(val reason: String) : PingState
+}
+
+internal fun pingState(phase: ConnectPhase, status: MainStatus): PingState = when {
+    status is MainStatus.TestProgress -> PingState.Progress(status.progress)
+    status is MainStatus.Testing -> PingState.Testing
+    phase != ConnectPhase.CONNECTED -> PingState.None
+    status is MainStatus.ConnectionTest -> with(status.result) {
+        if (delayMillis < 0) PingState.Failed(errorMessage)
+        else PingState.Delay(delayMillis, listOfNotNull(country, ipAddress).joinToString(" · ").ifEmpty { null })
+    }
+
+    else -> PingState.Ready
+}
+
+/** How a tile looks: only [IN_USE] glows. */
+internal enum class TileState { OFF, ON, IN_USE }
+
+/** A function of the VPN is in use only while the VPN is. */
+internal fun vpnTileState(isOn: Boolean, phase: ConnectPhase): TileState = when {
+    !isOn -> TileState.OFF
+    phase == ConnectPhase.CONNECTED -> TileState.IN_USE
+    else -> TileState.ON
+}
+
+internal fun hotspotTileState(phase: TetherPhase, isProxySharing: Boolean, connect: ConnectPhase): TileState = when {
+    phase == TetherPhase.ON -> TileState.IN_USE
+    phase.isRunning -> TileState.ON
+    else -> vpnTileState(isProxySharing, connect)
+}
+
+/** What a tap on the hotspot tile does. */
+internal enum class HotspotTap { START, STOP, OPEN }
+
+/** One tap where one tap is enough; otherwise the Hotspot screen, which says what is missing. */
+internal fun hotspotTap(tether: TetherViewModel.UiState, isProxySharing: Boolean): HotspotTap = when {
+    tether.canStop -> HotspotTap.STOP
+    tether.status.phase.isRunning || isProxySharing -> HotspotTap.OPEN
+    tether.canStart && !tether.needsWireless && !tether.needsDebugging -> HotspotTap.START
+    else -> HotspotTap.OPEN
+}
+
+/** A hotspot started from the tile ended in a way the user has to read about. */
+internal fun needsHotspotScreen(end: TetherEnd): Boolean = when (end) {
+    TetherEnd.NONE, TetherEnd.USER, TetherEnd.IDLE, TetherEnd.HOTSPOT_OFF -> false
+    else -> true
+}

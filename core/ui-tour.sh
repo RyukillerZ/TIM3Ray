@@ -1,0 +1,156 @@
+#!/bin/bash
+# Looks at every part of the main screen on an emulator the way a user meets it, and checks what the
+# design promises: it lights up only once connected, nothing keeps moving, every function is one tap away.
+# usage: ui-tour.sh <apk> <server-xray>
+set -u
+APK=$(realpath "$1"); SERVER=$(realpath "$2"); PKG=my.tim3.ray; MAIN=$PKG/com.v2ray.ang.ui.main.MainActivity
+U=11111111-2222-4333-8444-555555555555; PA=18801; WEB=18809; MUTE=18822
+OUT=${SMOKE_OUT:-$PWD/ui-out}; mkdir -p "$OUT"; W=$(mktemp -d); cd "$W"
+python3 -m http.server $WEB --bind 127.0.0.1 >/dev/null 2>&1 & P=$!
+# accepts and never answers: an SSH login that stays on "Connecting"
+python3 -c "
+import socket,time
+s=socket.socket(); s.setsockopt(1,2,1); s.bind(('0.0.0.0',$MUTE)); s.listen(9); k=[]
+while True: k.append(s.accept())" & P="$P $!"
+cat > s.json <<J
+{"log":{"loglevel":"warning"},"inbounds":[{"listen":"0.0.0.0","port":$PA,"protocol":"vless","settings":{"clients":[{"id":"$U"}],"decryption":"none"},"streamSettings":{"network":"tcp","security":"none"}}],
+ "outbounds":[{"tag":"net","protocol":"freedom"}]}
+J
+"$SERVER" run -c s.json > server.log 2>&1 & P="$P $!"; trap 'kill $P 2>/dev/null' EXIT
+cat > ui.py <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+try: root = ET.parse("ui.xml").getroot()
+except Exception: sys.exit(1)
+want = sys.argv[1].lower()
+words = lambda n: [(n.get("text") or "").lower(), (n.get("content-desc") or "").lower()]
+for fits in (lambda n: want in words(n), lambda n: any(want in w for w in words(n))):  # exact first
+    for n in root.iter("node"):
+        if fits(n):
+            x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds"))); print((x1 + x2) // 2, (y1 + y2) // 2); sys.exit(0)
+sys.exit(1)
+PY
+fail=0; check(){ local l=$1; shift; if "$@"; then echo "OK   $l"; else echo "FAIL $l"; fail=1; echo "  screen: $(screen | cut -c1-500)"; fi; }
+not(){ ! "$@"; }
+dump(){ adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > ui.xml 2>/dev/null; }
+screen(){ dump; grep -oE '(text|content-desc)="[^"]+"' ui.xml | sed -E 's/^[a-z-]+=//' | tr '\n' ' '; }
+says(){ local i; for i in 1 2 3 4 5; do screen | grep -qF "$1" && return 0; sleep 1; done; return 1; }
+tap(){ local i xy; for i in 1 2 3 4; do dump; xy=$(python3 ui.py "$1") && { adb shell input tap $xy; sleep 1; return 0; }; sleep 1; done; echo "  not on screen: $1: $(screen | cut -c1-300)"; return 1; }
+shot(){ adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null; }
+enc(){ python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=''))" "$1"; }
+animations(){ local k; for k in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $k "$1"; done; }
+frames(){ adb shell dumpsys gfxinfo $PKG 2>/dev/null | tr -d '\r' | awk -v p="[$PKG]" 'index($0,"** Graphics info for pid"){on=index($0,p)>0} on&&/Total frames rendered/{print $NF; exit}'; }
+still(){ # seconds, most frames: what the app draws in that time
+  adb shell dumpsys gfxinfo $PKG reset >/dev/null 2>&1; sleep "$1"; DRAWN=$(frames); echo "  frames in $1 s: ${DRAWN:-?}"; [ "${DRAWN:-99}" -le "$2" ]; }
+tun(){ local i; for i in $(seq 1 30); do adb shell ip -o link | grep -qE "^[0-9]+: tun[0-9]+" && return 0; sleep 1; done; return 1; }
+open_app(){ adb shell am start -W -n $MAIN >/dev/null 2>&1; sleep 3; }
+switch_is(){ dump; python3 - "$1" "$2" <<'PY'
+import sys, xml.etree.ElementTree as ET
+for n in ET.parse("ui.xml").getroot().iter("node"):
+    t = [c.get("text") for c in n.iter("node")]
+    if n.get("checkable") == "true" and sys.argv[1] in t and len(t) < 8: sys.exit(0 if n.get("checked") == sys.argv[2] else 1)
+sys.exit(1)
+PY
+}
+bounds(){ dump; python3 - "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+b = [int(re.findall(r"\d+", n.get("bounds"))[3]) for n in ET.parse("ui.xml").getroot().iter("node") if n.get("text") == sys.argv[1]]
+print(b[0] if b else 0)
+PY
+}
+
+echo "Android $(adb shell getprop ro.build.version.release | tr -d '\r'), $(adb shell wm size | tr -d '\r'), $(adb shell wm density | tr -d '\r')"
+adb install "$APK" | tail -1
+adb shell appops set $PKG ACTIVATE_VPN allow; adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null; adb shell pm grant $PKG android.permission.ACCESS_LOCAL_NETWORK 2>/dev/null
+adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard; adb shell svc power stayon true
+open_app; shot 01-home-empty
+check "a new install: Home says there is no config" says "No config yet"
+
+L="vless://$U@10.0.2.2:$PA?type=tcp&security=none&encryption=none#TIME%20Fibre%201
+vless://$U@10.0.2.2:$PA?type=ws&path=%2Fa&host=my.tim3.org&security=none&encryption=none#Eastel%20payload
+vless://$U@172.67.9.10:443?type=ws&path=%2F&host=my.tim3.org&security=tls&sni=my.tim3.org&encryption=none#Backup%20SG
+ssh://user:pass@10.0.2.2:$MUTE#SSH%20Slow"
+adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$(enc "$L")' $PKG" >/dev/null 2>&1; sleep 4; open_app
+check "imported configs: Home names the chosen one" says "TIME Fibre 1"
+shot 02-home-off
+check "off: Home says how to connect" says "Tap to connect"
+check "Home: Block ads is on in a new install" switch_is "Block ads" true
+check "Home: Auto-switch asks to be set up" says "Set up"
+
+# ---- the four tabs, and back
+tap "Config"; shot 03-config-off; check "Config lists every config" sh -c "echo '$(screen)' | grep -q 'Eastel payload.*Backup SG.*SSH Slow'"
+check "Config: the chosen one is announced" sh -c "grep -q 'Options for TIME Fibre 1' ui.xml"
+tap "Options for Eastel payload"; shot 04-config-options
+check "a config's button offers everything" sh -c "echo '$(screen)' | grep -q 'QR.*Edit.*Move to group.*Delete'"
+adb shell input keyevent BACK; sleep 1
+tap "Search"; adb shell input text "Backup"; sleep 2; shot 05-config-search
+check "Search finds by name" sh -c "echo '$(screen)' | grep -q 'Options for Backup SG' && ! grep -q 'Options for Eastel payload' ui.xml"
+adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 1; dump
+grep -q "Options for Backup SG" ui.xml && { adb shell input keyevent BACK; sleep 1; }
+check "Back from Config goes to Home" says "Tap to connect"
+tap "Config"; check "and the search is over" says "Options for Eastel payload"
+tap "More options"; shot 06-config-menu; check "Config's menu is complete" sh -c "echo '$(screen)' | grep -q 'New group.*Restart'"; adb shell input keyevent BACK; sleep 1
+tap "Hotspot"; shot 07-hotspot; check "Hotspot: what devices use, and the proxy way" sh -c "echo '$(screen)' | grep -q 'Full VPN' && echo '$(screen)' | grep -q 'Share by proxy and QR code'"
+tap "Share by proxy and QR code"; sleep 1; check "the proxy hotspot opens" says "Share VPN with hotspot devices"; shot 08-hotspot-proxy; adb shell input keyevent BACK; sleep 1
+tap "More"; shot 09-more; check "More: everything else" sh -c "echo '$(screen)' | grep -q 'Settings.*Per-app.*Routing.*Auto-switch.*Subscription.*Asset.*Backup.*update.*About'"
+check "More: no Logcat for users" not sh -c "echo '$(screen)' | grep -q Logcat"
+tap "Settings"; sleep 1; shot 10-settings; adb shell input keyevent BACK; sleep 1
+tap "Home"
+
+# ---- tiles
+tap "Block ads"; check "Block ads: one tap turns it off" switch_is "Block ads" false; shot 11-ads-off
+adb shell am force-stop $PKG; open_app; check "and it is still off after reopening" switch_is "Block ads" false
+tap "Block ads"; check "one tap turns it on again" switch_is "Block ads" true
+tap "Auto-switch"; sleep 1; check "Auto-switch without a backup opens its screen" says "Add backups"
+tap "Add backups"; tap "Eastel payload"; tap "Add"; sleep 1; adb shell input keyevent BACK; sleep 2
+check "with a backup it is a switch, still off" switch_is "Auto-switch" false
+tap "Auto-switch"; check "one tap turns it on" switch_is "Auto-switch" true
+tap "Auto-switch"; check "and off" switch_is "Auto-switch" false
+tap "Hotspot"; sleep 1; dump
+grep -q "What devices use" ui.xml && echo "OK   Hotspot opens its screen while it is not set up" || { echo "FAIL Hotspot tile/tab"; fail=1; }
+tap "Home"
+
+# ---- connecting: the ring waits, nothing is lit, nothing moves
+animations 1
+tap "Config"; tap "SSH Slow"; tap "Home"
+# touches by hand while recording: uiautomator cannot read a screen that moves
+dump; XY=$(python3 ui.py "Start service")
+adb shell screenrecord --time-limit 9 --bit-rate 12000000 /sdcard/wait.mp4 & REC=$!; sleep 1.5
+adb shell input tap $XY; sleep 5; shot 12-connecting
+wait $REC; adb pull /sdcard/wait.mp4 "$OUT/wait.mp4" >/dev/null 2>&1
+check "while connecting nothing moves" still 3 0
+check "it says Connecting, and how to cancel" says "Tap again to cancel"
+adb shell input tap $XY; sleep 2; check "a tap cancels" says "Tap to connect"
+
+# ---- connected
+tap "Config"; tap "TIME Fibre 1"; tap "Home"
+adb shell screenrecord --time-limit 9 --bit-rate 12000000 /sdcard/on.mp4 & REC=$!; sleep 1.5
+adb shell input tap $XY; wait $REC; adb pull /sdcard/on.mp4 "$OUT/on.mp4" >/dev/null 2>&1
+check "the VPN is up" tun; sleep 4; shot 13-home-on
+check "it says since when" says "Since "
+check "connected: nothing is drawn" still 15 0
+check "Check ping is offered" says "Check ping"
+B1=$(bounds "Block ads"); tap "Check ping"; sleep 8; shot 14-ping; echo "  after the test: $(screen | cut -c1-240)"
+check "the result does not move the tiles" [ "$B1" = "$(bounds "Block ads")" ]
+tap "Config"; sleep 1; shot 15-config-on; tap "Home"; shot 16-home-again
+SINCE=$(screen | grep -oE 'Since [^"]+'); adb shell am force-stop $PKG 2>/dev/null
+adb shell am kill $PKG; open_app; echo "  since: $SINCE / $(screen | grep -oE 'Since [^"]+|Tap to [a-z]+')"
+# closing the app from recents keeps the VPN: connect again, end only the screen
+says "Tap to connect" && { tap "Start service"; tun; sleep 5; }
+SINCE=$(screen | grep -oE 'Since [^"]+'); adb shell input keyevent BACK; adb shell input keyevent HOME; sleep 1
+MP=$(adb shell pidof $PKG | tr -d '\r'); adb root >/dev/null 2>&1; sleep 3; adb wait-for-device; adb shell kill $MP; sleep 1; adb shell am start -W -n $MAIN >/dev/null 2>&1; sleep 4
+check "opened again while connected: lit at once, with the same time ($SINCE)" says "$SINCE"; shot 17-home-reopened
+check "off: one tap" tap "Stop service"; sleep 3; check "off again" says "Tap to connect"; shot 18-home-off-again
+
+# ---- other phones: small screen, large text, light theme
+adb shell wm size 720x1280; adb shell wm density 320; sleep 2; open_app; shot 20-small-home
+check "small screen (360x640): the tiles are in view" [ "$(bounds "Auto-switch")" -gt 0 ]
+adb shell settings put system font_scale 1.3; sleep 2; open_app; shot 21-small-large-text; tap "Config"; shot 22-small-config; tap "Home"
+adb shell settings put system font_scale 1.0; adb shell wm size reset; adb shell wm density reset; sleep 2; open_app
+tap "More"; tap "Settings"; sleep 1
+for i in 1 2 3 4 5 6; do dump; python3 ui.py "UI mode settings" >/dev/null && break; adb shell input swipe 500 1500 500 700 300; sleep 1; done
+tap "UI mode settings" && sleep 1 && tap "Light" && sleep 1; adb shell input keyevent BACK; sleep 1; tap "Home"; shot 30-light-home
+tap "Start service"; tun; sleep 6; shot 31-light-home-on; tap "Config"; shot 32-light-config; tap "Hotspot"; shot 33-light-hotspot; tap "More"; shot 34-light-more; tap "Home"; tap "Stop service"; sleep 2
+adb shell input keyevent HOME; sleep 1; adb shell input swipe 500 1800 500 500 300; sleep 2; shot 40-launcher
+C=$(adb logcat -d -b crash | grep -c "$PKG"); check "no crash ($C)" [ "$C" = 0 ]; [ "$C" = 0 ] || adb logcat -d -b crash | head -60
+adb logcat -d > "$OUT/logcat.txt"
+[ $fail = 0 ] && echo "UI TOUR: PASSED" || echo "UI TOUR: FAILED"; exit $fail

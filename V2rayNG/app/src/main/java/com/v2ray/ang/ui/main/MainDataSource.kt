@@ -21,6 +21,17 @@ interface MainDataSource : Closeable {
     fun getSelectServer(): String?
     fun setSelectServer(guid: String)
 
+    /** TIM3Ray: the functions shown on the Home screen. Reads every saved config, so not for the main thread. */
+    fun homeFunctions(): HomeFunctions
+    /** Saves the choice and restarts a running VPN with it. */
+    fun setBlockAds(isOn: Boolean)
+    /** Saves the choice and tells a running VPN. */
+    fun setAutoSwitch(isOn: Boolean)
+    /** The text under a config's name. */
+    fun describe(profile: ProfileItem): String
+    /** When the running connection began, or null when that is not known. */
+    fun connectedSince(): Long?
+
     fun getConfirmRemove(): Boolean
     fun getDoubleColumnDisplay(): Boolean
     /** TIM3Ray: hidden admin mode (shows the Logcat menu). */

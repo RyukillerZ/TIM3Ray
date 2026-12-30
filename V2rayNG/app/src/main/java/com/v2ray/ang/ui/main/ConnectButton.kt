@@ -1,58 +1,237 @@
 package com.v2ray.ang.ui.main
 
-import androidx.compose.animation.animateColorAsState
+import android.content.Context
+import android.os.PowerManager
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
-import com.v2ray.ang.ui.compose.colorFabActive
-import com.v2ray.ang.ui.compose.colorFabInactiveDark
-import com.v2ray.ang.ui.compose.colorFabInactiveLight
+import com.v2ray.ang.ui.compose.GlowColors
+import com.v2ray.ang.ui.compose.drawGlow
+import com.v2ray.ang.ui.compose.glowColors
+import com.v2ray.ang.ui.compose.unitGlow
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
-internal val CONNECT_BUTTON_SIZE = 56.dp
-private const val COLOR_MS = 250
+/** How far the ring goes while the connection is not there yet; it waits here, still. */
+private const val RING_WAITING = 0.75f
+private const val RING_MS = 1_700
+private const val RING_CLOSE_MIN_MS = 450
+private const val GLOW_MS = 700
+private const val RIPPLE_MS = 900
+private const val OFF_MS = 260
+
+private val BUTTON_RADIUS = 78.dp
+private val GLOW_RADIUS = 142.dp
+private val SYMBOL_SIZE = 62.dp
 
 /**
- * TIM3Ray: the round connect button. Grey while off and while connecting (the bar says which), teal once
- * connected. Battery: that one short change of colour is all that moves; nothing is redrawn while waiting.
+ * TIM3Ray: the round connect button. Grey while off. While connecting, a ring runs to three quarters
+ * and waits there. Only once the VPN is really up does it close and the button light up.
+ *
+ * Battery: every movement plays once and ends in a still picture. Nothing is drawn again while waiting
+ * or while connected. With Android's animations off, or in its battery saver, the end picture comes at once.
  */
 @Composable
-internal fun ConnectButton(
-    phase: ConnectPhase,
-    isDarkTheme: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+internal fun ConnectButton(phase: ConnectPhase, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val light = remember { ConnectLight(phase) }
+    LaunchedEffect(phase) { light.follow(phase, isStill = context.isSavingBattery()) }
+
     val showsStop = phase == ConnectPhase.CONNECTED || phase == ConnectPhase.CONNECTING
-    val color by animateColorAsState(
-        targetValue = when {
-            phase == ConnectPhase.CONNECTED -> colorFabActive
-            isDarkTheme -> colorFabInactiveDark
-            else -> colorFabInactiveLight
-        },
-        animationSpec = tween(COLOR_MS),
-        label = "connect-color",
-    )
-    FloatingActionButton(
-        onClick = onClick,
-        modifier = modifier.size(CONNECT_BUTTON_SIZE),
-        shape = CircleShape,
-        containerColor = color,
-    ) {
-        Icon(
-            painter = painterResource(if (showsStop) R.drawable.ic_stop_24dp else R.drawable.ic_play_24dp),
-            contentDescription = stringResource(if (showsStop) R.string.acc_stop else R.string.acc_start),
-            tint = Color.White,
-            modifier = Modifier.size(24.dp),
+    val label = stringResource(if (showsStop) R.string.acc_stop else R.string.acc_start)
+    val colors = glowColors()
+    val scheme = MaterialTheme.colorScheme
+    val symbol = painterResource(R.drawable.ic_glow_power_24dp)
+    val glow = remember(colors) {
+        unitGlow(
+            0.42f to colors.light.copy(alpha = 0.50f),
+            0.60f to colors.light.copy(alpha = 0.24f),
+            0.80f to colors.light.copy(alpha = 0.07f),
+            1f to colors.light.copy(alpha = 0f),
+        )
+    }
+    val core = remember(colors) { unitGlow(0f to colors.core, 1f to colors.coreRim) }
+
+    Box(modifier, contentAlignment = Alignment.Center) {
+        // Read inside the drawing only, so that a movement draws again but composes nothing.
+        Canvas(Modifier.matchParentSize()) {
+            drawLight(light, colors, glow, core, offRing = scheme.outline.copy(alpha = 0.55f), track = scheme.outlineVariant)
+            val side = SYMBOL_SIZE.toPx()
+            val ink = lerp(
+                lerp(scheme.onSurfaceVariant, scheme.onSurface, light.ring.value.coerceIn(0f, 1f)),
+                colors.coreInk,
+                light.lit.value,
+            )
+            translate(center.x - side / 2, center.y - side / 2) {
+                with(symbol) { draw(Size(side, side), colorFilter = ColorFilter.tint(ink)) }
+            }
+        }
+        Box(
+            Modifier
+                .size(BUTTON_RADIUS * 2)
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = label }
         )
     }
 }
+
+private fun DrawScope.drawLight(
+    light: ConnectLight,
+    colors: GlowColors,
+    glow: Brush,
+    core: Brush,
+    offRing: Color,
+    track: Color,
+) {
+    val radius = BUTTON_RADIUS.toPx()
+    val lit = light.lit.value
+    val bloom = light.bloom.value
+    if (bloom > 0f) {
+        val reach = GLOW_RADIUS.toPx() * (0.55f + 0.45f * bloom)
+        drawGlow(glow, center, reach, reach, alpha = bloom.coerceIn(0f, 1f))
+    }
+    val ripple = light.ripple.value
+    if (ripple in 0.001f..0.999f) {
+        drawCircle(colors.light, radius * (1f + 0.8f * ripple), center, alpha = 0.7f * (1f - ripple), style = Stroke(3.dp.toPx()))
+    }
+    drawCircle(colors.card, radius, center)
+    if (lit > 0f) drawGlow(core, center, radius, radius, alpha = lit)
+
+    val ring = light.ring.value
+    val ringAlpha = light.ringAlpha.value
+    val width = 4.dp.toPx()
+    val inner = radius - width / 2
+    drawCircle(lerp(offRing, track, ringAlpha), inner, center, style = Stroke(if (ringAlpha > 0f) width else 2.dp.toPx()))
+    if (ring > 0f && ringAlpha > 0f) {
+        drawArc(
+            color = colors.light,
+            startAngle = -90f,
+            sweepAngle = 360f * ring,
+            useCenter = false,
+            topLeft = Offset(center.x - inner, center.y - inner),
+            size = Size(inner * 2, inner * 2),
+            alpha = ringAlpha,
+            style = Stroke(width, cap = StrokeCap.Round),
+        )
+    }
+}
+
+/** What moves in the button. Starts in the end picture of [phase], so opening the screen moves nothing. */
+@Stable
+private class ConnectLight(phase: ConnectPhase) {
+    private val isLitAtFirst = phase == ConnectPhase.CONNECTED
+
+    /** Share of the ring that is drawn. */
+    val ring = Animatable(
+        when (phase) {
+            ConnectPhase.CONNECTED -> 1f
+            ConnectPhase.CONNECTING -> RING_WAITING
+            else -> 0f
+        }
+    )
+    val ringAlpha = Animatable(if (isLitAtFirst || phase == ConnectPhase.CONNECTING) 1f else 0f)
+
+    /** The light around the button; goes a little over 1 once. */
+    val bloom = Animatable(if (isLitAtFirst) 1f else 0f)
+
+    /** The light in the button. */
+    val lit = Animatable(if (isLitAtFirst) 1f else 0f)
+    val ripple = Animatable(0f)
+
+    suspend fun follow(phase: ConnectPhase, isStill: Boolean) = when (phase) {
+        ConnectPhase.CONNECTING -> if (isStill) show(RING_WAITING, 1f, 0f) else wait()
+        ConnectPhase.CONNECTED -> if (isStill) show(1f, 1f, 1f) else lightUp()
+        ConnectPhase.IDLE, ConnectPhase.FAILED -> if (isStill) show(0f, 0f, 0f) else goDark()
+    }
+
+    private suspend fun show(ring: Float, ringAlpha: Float, light: Float) {
+        this.ring.snapTo(ring)
+        this.ringAlpha.snapTo(ringAlpha)
+        bloom.snapTo(light)
+        lit.snapTo(light)
+        ripple.snapTo(0f)
+    }
+
+    private suspend fun wait() {
+        if (ring.value == RING_WAITING && ringAlpha.value == 1f && lit.value == 0f) return
+        coroutineScope {
+            launch { bloom.animateTo(0f, tween(OFF_MS)) }
+            launch { lit.animateTo(0f, tween(OFF_MS)) }
+            launch {
+                ripple.snapTo(0f)
+                ring.snapTo(0f)
+                ringAlpha.snapTo(1f)
+                ring.animateTo(RING_WAITING, tween(RING_MS, easing = FastOutSlowInEasing))
+            }
+        }
+    }
+
+    private suspend fun lightUp() {
+        if (ring.value == 1f && bloom.value == 1f && lit.value == 1f) return
+        ringAlpha.snapTo(1f)
+        // From wherever it is, at the pace it had: a quick connect does not make it rush.
+        val closing = ((1f - ring.value) * RING_MS).toInt().coerceAtLeast(RING_CLOSE_MIN_MS)
+        ring.animateTo(1f, tween(closing, easing = FastOutSlowInEasing))
+        coroutineScope {
+            launch { lit.animateTo(1f, tween(OFF_MS)) }
+            launch {
+                bloom.animateTo(1f, keyframes {
+                    durationMillis = GLOW_MS
+                    1.08f at (GLOW_MS * 0.6f).toInt() using FastOutSlowInEasing
+                })
+            }
+            launch {
+                ripple.snapTo(0f)
+                ripple.animateTo(1f, tween(RIPPLE_MS, easing = LinearOutSlowInEasing))
+            }
+        }
+    }
+
+    private suspend fun goDark() {
+        if (ringAlpha.value == 0f && bloom.value == 0f) return
+        coroutineScope {
+            launch { bloom.animateTo(0f, tween(OFF_MS)) }
+            launch { lit.animateTo(0f, tween(OFF_MS)) }
+            launch { ringAlpha.animateTo(0f, tween(OFF_MS)) }
+        }
+        ring.snapTo(0f)
+        ripple.snapTo(0f)
+    }
+}
+
+private fun Context.isSavingBattery(): Boolean =
+    (getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode == true

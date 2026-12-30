@@ -18,13 +18,17 @@ import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.extension.serializable
 import com.v2ray.ang.core.AutoSwitchPolicy
+import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.AppLocaleManager
 import com.v2ray.ang.handler.GroupRules
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.NotificationManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.SubscriptionUpdater
 import com.v2ray.ang.helper.MessageHelper
+import com.v2ray.ang.ui.settings.AutoSwitchViewModel
+import com.v2ray.ang.ui.settings.DefaultAutoSwitchStore
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.channels.Channel
@@ -130,6 +134,35 @@ class MainRepository(
     override fun getSelectServer(): String? = MmkvManager.getSelectServer()
 
     override fun setSelectServer(guid: String) = MmkvManager.setSelectServer(guid)
+
+    private val autoSwitch = DefaultAutoSwitchStore(app)
+
+    override fun homeFunctions(): HomeFunctions = HomeFunctions(
+        isBlockingAds = MmkvManager.decodeSettingsBool(AppConfig.PREF_TIM3_ADBLOCK, AppConfig.DEFAULT_TIM3_ADBLOCK),
+        isAutoSwitchOn = autoSwitch.isEnabled(),
+        isAutoSwitchReady = AutoSwitchViewModel.build(
+            enabled = autoSwitch.isEnabled(),
+            timeoutS = autoSwitch.timeoutS(),
+            order = autoSwitch.order(),
+            selectedGuid = autoSwitch.selectedGuid(),
+            profiles = autoSwitch.profiles(),
+        ).ready,
+        isProxySharing = SettingsManager.isProxySharing(),
+    )
+
+    override fun setBlockAds(isOn: Boolean) {
+        MmkvManager.encodeSettings(AppConfig.PREF_TIM3_ADBLOCK, isOn)
+        LauncherManager.restartService(app)
+    }
+
+    override fun setAutoSwitch(isOn: Boolean) {
+        autoSwitch.setEnabled(isOn)
+        autoSwitch.notifyDaemon()
+    }
+
+    override fun describe(profile: ProfileItem): String = configDescription(profile)
+
+    override fun connectedSince(): Long? = NotificationManager.connectedSince(app)
 
     override fun getConfirmRemove(): Boolean =
         MmkvManager.decodeSettingsBool(AppConfig.PREF_CONFIRM_REMOVE, false)

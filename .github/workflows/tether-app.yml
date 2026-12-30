@@ -8,10 +8,10 @@ on:
   push:
     branches: [hotspot-shizuku]
     paths:
-      - 'V2rayNG/app/src/**'
-      - 'V2rayNG/app/build.gradle.kts'
+      - 'V2rayNG/app/src/main/java/com/v2ray/ang/hotspot/**'
+      - 'V2rayNG/app/src/main/cpp/**'
+      - 'V2rayNG/app/src/main/aidl/**'
       - 'V2rayNG/app/proguard-rules.pro'
-      - 'V2rayNG/gradle/**'
       - 'core/tether/**'
       - 'core/tether-emulator.sh'
       - 'core/tether-embedded.sh'

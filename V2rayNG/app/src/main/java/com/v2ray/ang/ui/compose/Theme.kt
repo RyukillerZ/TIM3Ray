@@ -6,6 +6,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -20,100 +21,131 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.R
 import com.v2ray.ang.handler.MmkvManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-// TIM3Ray brand colour: change this one value to re-colour buttons, badges and the connect FAB.
-val BrandAccent = Color(0xFF1D9E75) // Teal
+// TIM3Ray brand colour: the amber of the logo. The accent of the dark scheme, and what glows in both.
+private val Amber = Color(0xFFFFB938)
 
-// TIM3Ray: the dark scheme uses true black (#000000) surfaces — black pixels are off on OLED screens.
 private val LightColor = lightColorScheme(
-    primary = Color(0xFF000000), // Black
+    primary = Color(0xFF7A5000), // Dark Amber, readable as text on white
     onPrimary = Color(0xFFFFFFFF), // White
-    primaryContainer = Color(0xFFE0E0E0), // Light Gray
-    onPrimaryContainer = Color(0xFF000000), // Black
-    secondary = Color(0xFF0F6E56), // Teal
+    primaryContainer = Color(0xFFFFE2A8), // Pale Amber
+    onPrimaryContainer = Color(0xFF271900), // Brown Black
+    secondary = Color(0xFF7A5000), // Dark Amber
     onSecondary = Color(0xFFFFFFFF), // White
-    secondaryContainer = Color(0xFFE1F5EE), // Pale Teal
-    onSecondaryContainer = Color(0xFF04342C), // Deep Teal
-    tertiary = Color(0xFF009966), // Green
+    secondaryContainer = Color(0xFFFFE9C2), // Pale Amber
+    onSecondaryContainer = Color(0xFF271900), // Brown Black
+    tertiary = Color(0xFF5B5341), // Warm Gray
     onTertiary = Color(0xFFFFFFFF), // White
-    tertiaryContainer = Color(0xFFA0F2D0), // Light Green
-    onTertiaryContainer = Color(0xFF00201A), // Dark Teal
+    tertiaryContainer = Color(0xFFEAE1CD), // Light Warm Gray
+    onTertiaryContainer = Color(0xFF1C1810), // Brown Black
     error = Color(0xFFBA1A1A), // Red
     errorContainer = Color(0xFFFFDAD6), // Light Red
     onError = Color(0xFFFFFFFF), // White
     onErrorContainer = Color(0xFF410002), // Dark Red
     background = Color(0xFFFFFFFF), // White
-    onBackground = Color(0xFF1C1B1F), // Near Black
+    onBackground = Color(0xFF1E1B16), // Near Black
     surface = Color(0xFFFFFFFF), // White
-    onSurface = Color(0xFF1C1B1F), // Near Black
-    surfaceVariant = Color(0xFFE7E0EC), // Light Purple Gray
-    onSurfaceVariant = Color(0xFF49454F), // Dark Gray
-    outline = Color(0xFF79747E), // Medium Gray
-    outlineVariant = Color(0xFFCAC4D0), // Light Gray
-    inverseSurface = Color(0xFF313033), // Dark Gray
-    inverseOnSurface = Color(0xFFF4EFF4), // Very Light Gray
-    inversePrimary = Color(0xFFC0C0C0), // Silver Gray
+    onSurface = Color(0xFF1E1B16), // Near Black
+    surfaceVariant = Color(0xFFEFE7D9), // Light Warm Gray
+    onSurfaceVariant = Color(0xFF5A5347), // Warm Gray
+    outline = Color(0xFF7D7567), // Medium Warm Gray
+    outlineVariant = Color(0xFFDCD4C6), // Light Warm Gray
+    inverseSurface = Color(0xFF34302A), // Dark Gray
+    inverseOnSurface = Color(0xFFF8F0E5), // Very Light Gray
+    inversePrimary = Amber,
     scrim = Color(0xFF000000), // Black
-    surfaceTint = Color(0xFF000000), // Black
+    surfaceTint = Color(0xFF7A5000), // Dark Amber
     surfaceContainerLowest = Color(0xFFFFFFFF), // White
-    surfaceContainerLow = Color(0xFFF7F7F7), // Very Light Gray
-    surfaceContainer = Color(0xFFF1F1F1), // Light Gray
-    surfaceContainerHigh = Color(0xFFEBEBEB), // Light Gray
-    surfaceContainerHighest = Color(0xFFE5E5E5), // Light Gray
+    surfaceContainerLow = Color(0xFFFBF8F3), // Very Light Gray
+    surfaceContainer = Color(0xFFF7F3EC), // Light Gray
+    surfaceContainerHigh = Color(0xFFF2EDE4), // Light Gray
+    surfaceContainerHighest = Color(0xFFECE6DB), // Light Gray
 )
 
+// TIM3Ray: the dark scheme uses true black (#000000) surfaces: black pixels are off on OLED screens.
 private val DarkColor = darkColorScheme(
-    primary = Color(0xFFC0C0C0), // Silver Gray
-    onPrimary = Color(0xFF303030), // Dark Gray
-    primaryContainer = Color(0xFF474747), // Gray
-    onPrimaryContainer = Color(0xFFE0E0E0), // Light Gray
-    secondary = Color(0xFF5DCAA5), // Mint Teal
-    onSecondary = Color(0xFF04342C), // Deep Teal
-    secondaryContainer = Color(0xFF085041), // Dark Teal
-    onSecondaryContainer = Color(0xFF9FE1CB), // Light Teal
-    tertiary = Color(0xFF83D6B5), // Mint Green
-    onTertiary = Color(0xFF00382E), // Dark Teal
-    tertiaryContainer = Color(0xFF005143), // Teal
-    onTertiaryContainer = Color(0xFFA0F2D0), // Light Green
-    error = Color(0xFFFFB4AB), // Light Red
-    errorContainer = Color(0xFF93000A), // Dark Red
-    onError = Color(0xFF690005), // Deep Red
-    onErrorContainer = Color(0xFFFFDAD6), // Light Red
+    primary = Amber,
+    onPrimary = Color(0xFF271900), // Brown Black
+    primaryContainer = Color(0xFF4A3209), // Dark Amber
+    onPrimaryContainer = Color(0xFFFFE2A8), // Pale Amber
+    secondary = Amber,
+    onSecondary = Color(0xFF271900), // Brown Black
+    secondaryContainer = Color(0xFF3A2A0C), // Dark Amber
+    onSecondaryContainer = Color(0xFFFFE2A8), // Pale Amber
+    tertiary = Color(0xFFD8CBB2), // Light Warm Gray
+    onTertiary = Color(0xFF2E2A20), // Dark Gray
+    tertiaryContainer = Color(0xFF3A352A), // Warm Gray
+    onTertiaryContainer = Color(0xFFF1E6D0), // Light Warm Gray
+    error = Color(0xFFFFA595), // Light Red
+    errorContainer = Color(0xFF7A1F12), // Dark Red
+    onError = Color(0xFF5C0F05), // Deep Red
+    onErrorContainer = Color(0xFFFFDAD3), // Light Red
     background = Color(0xFF000000), // True Black
-    onBackground = Color(0xFFE6E1E5), // Light Gray
+    onBackground = Color(0xFFFAF6EF), // Warm White
     surface = Color(0xFF000000), // True Black
-    onSurface = Color(0xFFE6E1E5), // Light Gray
-    surfaceVariant = Color(0xFF1C1C1C), // Near Black
-    onSurfaceVariant = Color(0xFFCAC4D0), // Light Gray
-    outline = Color(0xFF938F99), // Grayish Purple
-    outlineVariant = Color(0xFF2C2C2C), // Near Black
-    inverseSurface = Color(0xFFE6E1E5), // Light Gray
-    inverseOnSurface = Color(0xFF1C1B1F), // Near Black
-    inversePrimary = Color(0xFF000000), // Black
+    onSurface = Color(0xFFFAF6EF), // Warm White
+    surfaceVariant = Color(0xFF1C1914), // Near Black
+    onSurfaceVariant = Color(0xFFB9B0A3), // Warm Gray
+    outline = Color(0xFF857C6D), // Medium Warm Gray
+    outlineVariant = Color(0xFF332E25), // Dark Warm Gray
+    inverseSurface = Color(0xFFFAF6EF), // Warm White
+    inverseOnSurface = Color(0xFF1E1B16), // Near Black
+    inversePrimary = Color(0xFF7A5000), // Dark Amber
     scrim = Color(0xFF000000), // Black
-    surfaceTint = Color(0xFFC0C0C0), // Silver Gray
+    surfaceTint = Amber,
     surfaceContainerLowest = Color(0xFF000000), // True Black
-    surfaceContainerLow = Color(0xFF0A0A0A), // Near Black
-    surfaceContainer = Color(0xFF101010), // Near Black
-    surfaceContainerHigh = Color(0xFF181818), // Near Black
-    surfaceContainerHighest = Color(0xFF202020), // Near Black
+    surfaceContainerLow = Color(0xFF0B0A08), // Near Black
+    surfaceContainer = Color(0xFF100E0B), // Near Black
+    surfaceContainerHigh = Color(0xFF16130F), // Near Black
+    surfaceContainerHighest = Color(0xFF201C16), // Near Black
 )
 
-// Semantic Colors
-val colorPing = Color(0xFF009966) // Green
-val colorPingRed = Color(0xFFFF0099) // Pink Red
-val colorConfigType = BrandAccent
-val colorFabActive = BrandAccent
-val colorFabInactiveLight = Color(0xFF9C9C9C) // Gray
-val colorFabInactiveDark = Color(0xFF646464) // Dark Gray
-val dividerColorLight = Color(0xFFE0E0E0) // Light Gray
-val dividerColorDark = Color(0xFF2C2C2C) // Near black
+private val Outfit = FontFamily(
+    Font(R.font.outfit_regular, FontWeight.Normal),
+    Font(R.font.outfit_medium, FontWeight.Medium),
+    Font(R.font.outfit_semibold, FontWeight.SemiBold),
+)
+
+private fun text(size: Int, line: Int, weight: FontWeight) = TextStyle(
+    fontFamily = Outfit,
+    fontWeight = weight,
+    fontSize = size.sp,
+    lineHeight = line.sp,
+    letterSpacing = 0.sp,
+)
+
+/** TIM3Ray: four sizes on every screen. 22 titles, 17 names, 15 text, 13 labels. */
+private val AppTypography = run {
+    val title = text(22, 28, FontWeight.SemiBold)
+    val name = text(17, 23, FontWeight.Medium)
+    val body = text(15, 22, FontWeight.Normal)
+    val label = text(13, 18, FontWeight.Normal)
+    Typography(
+        displayLarge = title, displayMedium = title, displaySmall = title,
+        headlineLarge = title, headlineMedium = title, headlineSmall = title,
+        titleLarge = title,
+        titleMedium = name.copy(fontWeight = FontWeight.SemiBold),
+        titleSmall = body.copy(fontWeight = FontWeight.SemiBold),
+        bodyLarge = name,
+        bodyMedium = body,
+        bodySmall = label,
+        labelLarge = body.copy(fontWeight = FontWeight.Medium),
+        labelMedium = label.copy(fontWeight = FontWeight.Medium),
+        labelSmall = label.copy(fontWeight = FontWeight.Medium),
+    )
+}
 
 // Toast Colors 85%
 val toastNormalBgLight = Color(0xD9353A3E) // Dark Gray
@@ -199,7 +231,8 @@ fun AppTheme(
         LocalAppSnackbar provides snackbarController
     ) {
         MaterialTheme(
-            colorScheme = colorScheme
+            colorScheme = colorScheme,
+            typography = AppTypography,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 AppSnackbarBridge(controller = snackbarController)

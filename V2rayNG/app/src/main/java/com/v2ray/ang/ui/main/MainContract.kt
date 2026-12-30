@@ -19,6 +19,13 @@ sealed interface MainStatus {
  * Main UI state
  */
 data class MainUiState(
+    /** TIM3Ray: the open part of the main screen. */
+    val tab: MainTab = MainTab.HOME,
+    /** TIM3Ray: what [selectedGuid] stands for, or null when no config is chosen. */
+    val selectedConfig: SelectedConfig? = null,
+    /** TIM3Ray: when this connection began (wall clock), or null when not connected or not known. */
+    val connectedSince: Long? = null,
+    val functions: HomeFunctions = HomeFunctions(),
     val groups: List<GroupMapItem> = emptyList(),
     val selectedGroupId: String = "",
     val selectedGuid: String? = null,
@@ -55,6 +62,10 @@ data class GroupDeletePrompt(val groupId: String, val info: com.v2ray.ang.handle
  * All possible user interaction intents
  */
 sealed interface MainAction {
+    data class SelectTab(val tab: MainTab) : MainAction
+    /** Applies at once: a running VPN restarts, as it does after a change in Settings. */
+    data class SetBlockAds(val isOn: Boolean) : MainAction
+    data class SetAutoSwitch(val isOn: Boolean) : MainAction
     data object Initialize : MainAction
     data object RefreshGroups : MainAction
     data object ToggleService : MainAction

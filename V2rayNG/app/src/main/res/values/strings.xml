@@ -814,4 +814,36 @@
     <string name="tim3_pair_wrong">That code did not work. Type the one Android shows now.</string>
     <string name="tim3_pair_timed_out">Setup stopped: no pairing code appeared. Tap Set up to try again.</string>
     <string name="tim3_pair_cancel">Cancel</string>
+
+    <!-- TIM3Ray 1.0.9: Home, tabs -->
+    <string name="tim3_tab_home">Home</string>
+    <string name="tim3_tab_hotspot">Hotspot</string>
+    <string name="tim3_tab_more">More</string>
+    <string name="tim3_home_connected">Connected</string>
+    <string name="tim3_home_failed">Connection failed</string>
+    <string name="tim3_home_tap_connect">Tap to connect</string>
+    <string name="tim3_home_tap_cancel">Tap again to cancel</string>
+    <string name="tim3_home_tap_disconnect">Tap to disconnect</string>
+    <string name="tim3_home_tap_retry">Tap to try again</string>
+    <string name="tim3_home_since">Since %1$s</string>
+    <string name="tim3_home_no_ping">No ping yet</string>
+    <string name="tim3_home_check_ping">Check ping</string>
+    <string name="tim3_home_no_config">No config yet</string>
+    <string name="tim3_home_no_config_hint">Tap + at the top to add one</string>
+    <string name="tim3_acc_change_config">Change config</string>
+    <string name="tim3_tile_auto_switch">Auto-switch</string>
+    <string name="tim3_tile_on">On</string>
+    <string name="tim3_tile_off">Off</string>
+    <string name="tim3_tile_set_up">Set up</string>
+    <string name="tim3_tile_starting">Turning on…</string>
+    <string name="tim3_tile_stopping">Turning off…</string>
+    <string name="tim3_tile_waiting">Waiting</string>
+    <string name="tim3_config_test_failed">Failed</string>
+    <string name="tim3_acc_config_options">Options for %1$s</string>
+    <string name="tim3_more_connection">Connection</string>
+    <string name="tim3_more_configs">Configs</string>
+    <string name="tim3_more_app">App</string>
+    <string name="tim3_tether_mode_title">What devices use</string>
+    <string name="tim3_tether_proxy_entry">Share by proxy and QR code</string>
+    <string name="tim3_tether_proxy_entry_summary">The older way, for any Android version. Each device is set up once.</string>
 </resources>

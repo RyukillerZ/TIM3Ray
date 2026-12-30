@@ -139,6 +139,7 @@ class MainViewModel(
         when (event) {
             MainServiceEvent.StateRunning -> {
                 onConnectEvent(ConnectPhasePolicy.Event.CONNECTED, clearTestingText = false)
+                readConnectedSince()
                 // The VPN is already on (screen opened while connected, or the tunnel came back):
                 // the promo can be fetched through it now. Once per screen session.
                 requestPromo(PromoSession.Event.VPN_RUNNING)
@@ -150,6 +151,7 @@ class MainViewModel(
             MainServiceEvent.StateStartSuccess -> {
                 toastSuccess(R.string.toast_services_success)
                 onConnectEvent(ConnectPhasePolicy.Event.CONNECTED)
+                _uiState.update { it.copy(connectedSince = it.connectedSince ?: System.currentTimeMillis()) }
                 // A new connect: the promo may show again (its frequency rule still decides).
                 requestPromo(PromoSession.Event.NEW_CONNECT)
                 countPhoneIfDue()
@@ -307,6 +309,13 @@ class MainViewModel(
     // ---------- Action handler ----------
     fun onAction(action: MainAction) {
         when (action) {
+            is MainAction.SelectTab -> _uiState.update { it.copy(tab = action.tab) }
+            is MainAction.SetBlockAds -> setHomeFunction("save ad blocking", { it.copy(isBlockingAds = action.isOn) }) {
+                dataSource.setBlockAds(action.isOn)
+            }
+            is MainAction.SetAutoSwitch -> setHomeFunction("save auto-switch", { it.copy(isAutoSwitchOn = action.isOn) }) {
+                dataSource.setAutoSwitch(action.isOn)
+            }
             MainAction.Initialize -> initialize()
             MainAction.RefreshGroups -> setupGroupTab(forceRefresh = true)
             MainAction.TestAllServers -> testAllRealPing(true)
@@ -395,6 +404,52 @@ class MainViewModel(
                 adminMode = dataSource.getAdminMode()
             )
         }
+        refreshHome()
+    }
+
+    // ---------- TIM3Ray Home screen ----------
+    private var homeJob: Job? = null
+
+    /** Reads the chosen config and the functions again; the newest call wins. */
+    private fun refreshHome() {
+        homeJob?.cancel()
+        homeJob = viewModelScope.launch(ioDispatcher) {
+            try {
+                val guid = dataSource.getSelectServer()
+                val config = guid?.let { dataSource.decodeServerConfig(it) }
+                    ?.let { SelectedConfig(guid, it.remarks, dataSource.describe(it)) }
+                val functions = dataSource.homeFunctions()
+                ensureActive()
+                _uiState.update { it.copy(selectedConfig = config, functions = functions) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                LogUtil.e(AppConfig.TAG, "Home: failed to read the chosen config (component=tim3-home)", error)
+            }
+        }
+    }
+
+    /** Shows the choice at once and saves it; what could not be saved goes back to what is stored. */
+    private fun setHomeFunction(operation: String, change: (HomeFunctions) -> HomeFunctions, save: () -> Unit) {
+        _uiState.update { it.copy(functions = change(it.functions)) }
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                save()
+            } catch (error: Exception) {
+                LogUtil.e(AppConfig.TAG, "Home: failed to $operation (component=tim3-home)", error)
+                toastError(R.string.tim3_toast_setting_not_saved)
+                refreshHome()
+            }
+        }
+    }
+
+    /** The screen was opened while connected, so it did not see the connection begin. */
+    private fun readConnectedSince() {
+        if (_uiState.value.connectedSince != null) return
+        viewModelScope.launch(ioDispatcher) {
+            val since = dataSource.connectedSince() ?: return@launch
+            _uiState.update { if (it.isRunning && it.connectedSince == null) it.copy(connectedSince = since) else it }
+        }
     }
 
     // ---------- In-app promo ----------
@@ -411,6 +466,8 @@ class MainViewModel(
      */
     private fun onAppForeground() {
         requestPromo(PromoSession.Event.FOREGROUND)
+        // The hotspot widget or a tile may have changed what the Home screen shows.
+        refreshHome()
         // The VPN process can end without a message (killed by the system), so do not trust an old
         // "connected" when the screen comes back. One broadcast, no polling.
         if (_uiState.value.connectPhase != ConnectPhase.IDLE) dataSource.checkServiceState()
@@ -645,6 +702,7 @@ class MainViewModel(
                         selectedGuid = dataSource.getSelectServer(),
                     )
                 }
+                refreshHome()
                 groups.forEach { mutableServerGroupState(it.id) }
 
                 if (groups.isEmpty()) {
@@ -947,10 +1005,12 @@ class MainViewModel(
     fun updateSelectedGuid(guid: String) {
         dataSource.setSelectServer(guid)
         _uiState.update { it.copy(selectedGuid = guid) }
+        refreshHome()
     }
 
     fun refreshSelectedGuid() {
         _uiState.update { it.copy(selectedGuid = dataSource.getSelectServer()) }
+        refreshHome()
     }
 
     fun removeServerAndRefresh(guid: String) {
@@ -1017,7 +1077,7 @@ class MainViewModel(
                 dataSource.deleteGroup(groupId)
                 cacheMutex.withLock { groupDataCache.clear() }
                 setupGroupTab(forceRefresh = true).join()
-                _uiState.update { it.copy(selectedGuid = dataSource.getSelectServer()) }
+                refreshSelectedGuid()
             } catch (e: Exception) {
                 LogUtil.e(AppConfig.TAG, "Groups: could not delete group (id=$groupId)", e)
                 toastError(R.string.toast_failure)
@@ -1207,6 +1267,7 @@ class MainViewModel(
             state.copy(
                 isRunning = running,
                 connectPhase = phase,
+                connectedSince = state.connectedSince.takeIf { running },
                 isTesting = testRequests.isTesting,
                 status = if (!clearTestingText && before == phase) state.status else statusFor(phase)
             )
