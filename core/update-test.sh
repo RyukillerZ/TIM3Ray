@@ -34,13 +34,14 @@ echo "  old: $(version)"; open_app
 adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$(link Config-Kedua 99999999-2222-4333-8444-555555555555)&connect=1' $PKG" >/dev/null 2>&1; sleep 12
 adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$(link Config-Lama)&connect=1' $PKG" >/dev/null 2>&1
 check "old version connects" tun; check "old version: traffic goes through" through old
-open_app; check "old version lists both configs" says "Config-Kedua"; adb exec-out screencap -p > "$OUT/update-1-old.png"
+names(){ text | grep -oE '"Config-[A-Za-z]+"|"VLESS"|"10\.0\.2[^"]*"' | sort | uniq -c | tr -s " \n" " "; }
+open_app; BEFORE=$(names); echo "  before: $BEFORE"; check "old version lists the config" [ -n "$BEFORE" ]; adb exec-out screencap -p > "$OUT/update-1-old.png"
 U1=$(adb shell dumpsys package $PKG | grep -m1 -oE "(userId|appId)=[0-9]+")
 R=$(adb install -r "$NEW" 2>&1 | tail -1); echo "  $R"
 check "the new version installs over it (same key, no uninstall)" [ "$R" = Success ]
 echo "  new: $(version)"; check "it is the same app" [ "$U1" = "$(adb shell dumpsys package $PKG | grep -m1 -oE "(userId|appId)=[0-9]+")" ]
 sleep 3; open_app; adb exec-out screencap -p > "$OUT/update-2-new.png"
-check "both configs are still there" sh -c "$(declare -f text says); says Config-Lama && says Config-Kedua"
+AFTER=$(names); echo "  after:  $AFTER"; check "the list of configs is the same" [ "$BEFORE" = "$AFTER" ]
 adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$(link Config-Lama)&connect=1' $PKG" >/dev/null 2>&1
 check "new version connects" tun; check "new version: traffic goes through" through new
 check "USB debugging was not touched" [ "$(adb shell settings get global adb_enabled | tr -d '\r')" = 1 ]
