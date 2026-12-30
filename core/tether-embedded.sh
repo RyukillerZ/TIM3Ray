@@ -70,6 +70,7 @@ PY
 dump(){ adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > ui.xml 2>/dev/null; }
 screen(){ dump; grep -o 'text="[^"]\+"' ui.xml | sed 's/^text=//' | tr '\n' ' '; }
 says(){ screen | grep -qF "$1"; }
+seen(){ dump; python3 ui.py "$1" >/dev/null; }
 tap(){ local i xy; for i in 1 2 3 4 5; do dump; xy=$(python3 ui.py "$1") && { adb shell input tap $xy; return 0; }; sleep 1; done
   echo "  not on screen: '$1': $(screen | cut -c1-300)"; return 1; }
 shot(){ adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null; }
@@ -196,7 +197,8 @@ fi
 check "a new install offers the setup" says "Set up (once)"
 shot 0-setup
 dump; BUTTON=$(python3 ui.py "Set up (once)")
-tap "Set up (once)"; sleep 4; shot 1-settings
+tap "Set up (once)"; sleep 3; seen "Allow TIM3Ray to send you notifications" && { echo "  Android asks about notifications: Allow"; tap "Allow"; sleep 2; }
+sleep 2; shot 1-settings; CODE=
 code_dialog(){ # Wireless debugging on, then Android's pairing dialog
   dump; python3 ui.py "Pair device with pairing code" >/dev/null || { tap "Wireless debugging"; sleep 2; }
   dump; if ! python3 ui.py "Pair device with pairing code" >/dev/null; then
@@ -210,13 +212,25 @@ for n in ET.parse("ui.xml").getroot().iter("node"):
 PY
 ); [ -n "$X" ] && adb shell input tap $X; sleep 2; }
   fi
+  local i; for i in 1 2 3; do seen "Pair device with pairing code" && break; adb shell input swipe 160 520 160 220 400; sleep 1; done
   tap "Pair device with pairing code" || return 1; sleep 2; dump
   CODE=$(grep -oE 'text="[0-9]{6}"' ui.xml | head -1 | tr -dc 0-9); [ ${#CODE} = 6 ]
 }
 check "Android's pairing dialog shows a code" code_dialog || true
 [ -n "$CODE" ] || { echo "EMBEDDED TEST: FAILED (no pairing dialog)"; shot 2-dialog; exit 1; }
 shot 2-dialog
-type_code(){ adb shell cmd statusbar expand-notifications; sleep 2; tap "Enter code" || return 1; sleep 1
+type_code(){ adb shell cmd statusbar expand-notifications; sleep 2
+  # below another notification ours is folded, as for any user
+  seen "Enter code" || { XY=$(python3 - <<'PY'
+import re, xml.etree.ElementTree as ET
+mid = lambda n: [(a + b) // 2 for a, b in zip(*[iter([int(v) for v in re.findall(r"\d+", n.get("bounds"))][i] for i in (0, 2, 1, 3))] * 2)]
+nodes = list(ET.parse("ui.xml").getroot().iter("node"))
+ours = [mid(n) for n in nodes if (n.get("text") or "").startswith("TIM3Ray hotspot setup")]
+folds = [mid(n) for n in nodes if (n.get("content-desc") or "") == "Expand"]
+if ours and folds: print(*min(folds, key=lambda f: abs(f[1] - ours[0][1])))
+PY
+); echo "  unfolding the notification at ${XY:-?}"; [ -n "$XY" ] && adb shell input tap $XY; sleep 1; }
+  tap "Enter code" || return 1; sleep 1
   adb shell input text "$1"; sleep 1; shot "$2"; adb shell input keyevent 66; sleep 1; adb shell cmd statusbar collapse; }
 wrong_told(){ adb shell dumpsys notification --noredact 2>/dev/null | grep -q "That code did not work"; }
 notified(){ adb shell dumpsys notification --noredact 2>/dev/null | grep -q "Type the six digits"; }

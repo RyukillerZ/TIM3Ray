@@ -142,7 +142,8 @@ class PairingService : Service() {
             .setShowWhen(false)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         if (state == PairingState.DONE) return builder.setContentIntent(open).setAutoCancel(true).build()
-        builder.setOngoing(true).setOnlyAlertOnce(state != PairingState.CODE_WANTED)
+        // Only the call for the code makes itself heard; Android quietens an app that does so too often.
+        builder.setOngoing(true).setSilent(state != PairingState.CODE_WANTED)
         if (state == PairingState.CODE_WANTED || state == PairingState.WRONG_CODE) builder.addAction(codeAction())
         if (state != PairingState.WORKING) builder.addAction(0, text(R.string.tim3_pair_cancel), servicePending(ACTION_CANCEL))
         return builder.build()
