@@ -25,7 +25,7 @@ class TetherViewModelTest {
         override val isSupported: Boolean = true,
         var saved: TetherMode = TetherMode.VPN,
         state: ShizukuState = ShizukuState.READY,
-        var embedded: Boolean = false,
+        var embeddedState: Boolean = false,
         var paired: Boolean = false,
         var pairResult: String? = null,
     ) : TetherGateway {
@@ -39,8 +39,8 @@ class TetherViewModelTest {
         override fun saveMode(mode: TetherMode) { saved = mode }
         override fun prepareFullVpn() { calls += "prepare"; if (isPrepareFailing) error("disk") }
         override fun resolveShizuku() { calls += "shizuku" }
-        override fun isEmbedded(): Boolean = embedded
-        override fun setEmbedded(value: Boolean) { embedded = value; calls += "embedded $value" }
+        override fun isEmbedded(): Boolean = embeddedState
+        override fun setEmbedded(value: Boolean) { embeddedState = value; calls += "embedded $value" }
         override fun isPaired(): Boolean = paired
         override suspend fun pair(code: String): String? { calls += "pair $code"; if (pairResult == null) paired = true; return pairResult }
         override fun start(mode: TetherMode) { calls += "start $mode" }
@@ -164,7 +164,7 @@ class TetherViewModelTest {
 
     @Test
     fun embeddedWithoutPairing_cannotStart_shizukuStateIrrelevant() {
-        val gateway = FakeGateway(embedded = true, paired = false, state = ShizukuState.NOT_INSTALLED)
+        val gateway = FakeGateway(embeddedState = true, paired = false, state = ShizukuState.NOT_INSTALLED)
         val vm = viewModel(gateway)
         assertTrue(vm.state.value.isEmbedded)
         assertFalse(vm.state.value.canStart)
@@ -174,7 +174,7 @@ class TetherViewModelTest {
 
     @Test
     fun embeddedPaired_canStart_withoutShizuku() {
-        val gateway = FakeGateway(embedded = true, paired = true, state = ShizukuState.NOT_INSTALLED, saved = TetherMode.DIRECT)
+        val gateway = FakeGateway(embeddedState = true, paired = true, state = ShizukuState.NOT_INSTALLED, saved = TetherMode.DIRECT)
         val vm = viewModel(gateway)
         assertTrue(vm.state.value.canStart)
         vm.start()
@@ -183,7 +183,7 @@ class TetherViewModelTest {
 
     @Test
     fun pairing_marksPaired_onSuccess_andReportsError_onFailure() {
-        val ok = FakeGateway(embedded = true)
+        val ok = FakeGateway(embeddedState = true)
         val vmOk = viewModel(ok)
         vmOk.pair("123456")
         assertTrue(vmOk.state.value.isPaired)
@@ -191,7 +191,7 @@ class TetherViewModelTest {
         assertNull(vmOk.state.value.pairError)
         assertEquals(listOf("pair 123456"), ok.calls)
 
-        val bad = FakeGateway(embedded = true, pairResult = "wrong code")
+        val bad = FakeGateway(embeddedState = true, pairResult = "wrong code")
         val vmBad = viewModel(bad)
         vmBad.pair("000000")
         assertFalse(vmBad.state.value.isPaired)
@@ -200,7 +200,7 @@ class TetherViewModelTest {
 
     @Test
     fun pairing_ignoresBadCodeLength() {
-        val gateway = FakeGateway(embedded = true)
+        val gateway = FakeGateway(embeddedState = true)
         val vm = viewModel(gateway)
         vm.pair("12")
         assertEquals(emptyList<String>(), gateway.calls)
@@ -208,7 +208,7 @@ class TetherViewModelTest {
 
     @Test
     fun choosingTransport_persists_andGatesStart() {
-        val gateway = FakeGateway(embedded = false, state = ShizukuState.READY)
+        val gateway = FakeGateway(embeddedState = false, state = ShizukuState.READY)
         val vm = viewModel(gateway)
         // shizuku ready -> can start on the shizuku transport
         assertTrue(vm.state.value.canStart)
