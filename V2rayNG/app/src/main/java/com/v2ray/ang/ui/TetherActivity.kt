@@ -187,7 +187,8 @@ private fun TetherStatusCard(state: TetherViewModel.UiState, onStart: () -> Unit
                     )
                 }
             }
-            if (isOn) {
+            // From the start, not only once it is on: the button below must not move under a finger.
+            if (phase.isRunning) {
                 Spacer(Modifier.height(12.dp))
                 Text(
                     text = "↓ ${state.bytesDown.toTrafficString()}   ↑ ${state.bytesUp.toTrafficString()}",
