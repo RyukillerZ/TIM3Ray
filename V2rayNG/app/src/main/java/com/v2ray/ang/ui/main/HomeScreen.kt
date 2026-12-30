@@ -321,7 +321,7 @@ private fun ConfigCard(config: SelectedConfig?, hasConfigs: Boolean, isInUse: Bo
 
 /** Rows of three; an incomplete row keeps its tiles at the same width. */
 @Composable
-private fun Tiles(tiles: List<HomeTile>, gap: Dp = 12.dp) {
+private fun Tiles(tiles: List<HomeTile>, gap: Dp = 10.dp) {
     Column(verticalArrangement = Arrangement.spacedBy(gap)) {
         tiles.chunked(TILES_PER_ROW).forEach { row ->
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap)) {
@@ -345,7 +345,7 @@ private fun Tile(tile: HomeTile, modifier: Modifier) {
                 stateDescription = tile.stateText
             }
             .heightIn(min = 92.dp)
-            .padding(horizontal = 6.dp, vertical = 12.dp),
+            .padding(horizontal = 2.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

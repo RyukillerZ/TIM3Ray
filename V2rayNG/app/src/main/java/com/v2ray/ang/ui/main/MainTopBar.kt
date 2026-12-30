@@ -74,7 +74,7 @@ fun MainTopBar(
                     expanded = showMenu,
                     onDismissRequest = { showMenu = false },
                     scrollState = moreMenuScrollState,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
                         .heightIn(max = maxMenuHeight)
                         .verticalScrollbar(moreMenuScrollState)
@@ -102,7 +102,7 @@ internal fun ImportMenuButton(onAction: (MainAction) -> Unit) {
             expanded = isOpen,
             onDismissRequest = { isOpen = false },
             scrollState = scrollState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier
                 .heightIn(max = maxMenuHeight())
                 .verticalScrollbar(scrollState)

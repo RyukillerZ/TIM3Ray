@@ -127,9 +127,10 @@ class MainActivity : HelperBaseComponentActivity() {
 
     /** TIM3Ray: connect (or reconnect to the newly selected server) after a one-tap link. */
     private fun handleAutoConnect(intent: Intent?) {
+        // Set by every import from a link: show what it brought, connect only when it asks to.
+        if (intent?.hasExtra(EXTRA_AUTO_CONNECT) == true) mainViewModel.onAction(MainAction.RefreshGroups)
         if (intent?.getBooleanExtra(EXTRA_AUTO_CONNECT, false) != true) return
         intent.removeExtra(EXTRA_AUTO_CONNECT)
-        mainViewModel.onAction(MainAction.RefreshGroups)
         mainViewModel.onAction(MainAction.SelectTab(MainTab.HOME))
         if (MmkvManager.getSelectServer().isNullOrEmpty()) return
         LauncherManager.restartServiceOrStart(this, ::requestAutoConnect)

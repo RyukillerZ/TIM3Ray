@@ -89,7 +89,7 @@ internal fun ConnectButton(phase: ConnectPhase, areaHeight: Dp, onClick: () -> U
             1f to colors.light.copy(alpha = 0f),
         )
     }
-    val core = remember(colors) { unitGlow(0f to colors.core, 1f to colors.coreRim) }
+    val core = remember(colors) { unitGlow(0f to colors.core, 0.97f to colors.coreRim, 0.98f to colors.coreRim.copy(alpha = 0f), 1f to colors.coreRim.copy(alpha = 0f)) }
 
     Box(modifier.fillMaxWidth().height(areaHeight), contentAlignment = Alignment.Center) {
         // Read inside the drawing only, so that a movement draws again but composes nothing.
@@ -135,6 +135,7 @@ private fun DrawScope.drawLight(
         drawCircle(colors.light, radius * (1f + 0.8f * ripple), center, alpha = 0.7f * (1f - ripple), style = Stroke(3.dp.toPx()))
     }
     drawCircle(colors.card, radius, center)
+    // Ends just inside the ring, which covers the step.
     if (lit > 0f) drawGlow(core, center, radius, radius, alpha = lit)
 
     val ring = light.ring.value

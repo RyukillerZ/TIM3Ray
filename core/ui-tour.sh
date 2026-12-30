@@ -114,7 +114,7 @@ grep -q "What devices use" ui.xml && echo "OK   Hotspot opens its screen while i
 tap "Home"
 
 # ---- connecting: the ring waits, nothing is lit, nothing moves
-animations 1
+animations 1; adb shell am force-stop $PKG; open_app
 tap "Config"; tap "SSH Slow"; tap "Home"
 # touches by hand while recording: uiautomator cannot read a screen that moves
 dump; XY=$(python3 ui.py "Start service")
@@ -141,7 +141,7 @@ adb shell am kill $PKG; open_app; echo "  since: $SINCE / $(screen | grep -oE 'S
 # closing the app from recents keeps the VPN: connect again, end only the screen
 says "Tap to connect" && { tap "Start service"; tun; sleep 5; }
 SINCE=$(screen | grep -oE 'Since [^"]+'); adb shell input keyevent BACK; adb shell input keyevent HOME; sleep 1
-MP=$(adb shell pidof $PKG | tr -d '\r'); adb root >/dev/null 2>&1; sleep 3; adb wait-for-device; adb shell kill $MP; sleep 1; adb shell am start -W -n $MAIN >/dev/null 2>&1; sleep 4
+MP=$(adb shell pidof $PKG | tr -d '\r'); adb root >/dev/null 2>&1; sleep 3; adb wait-for-device; adb shell kill -9 $MP; sleep 1; adb shell am start -W -n $MAIN >/dev/null 2>&1; sleep 4
 check "opened again while connected: lit at once, with the same time ($SINCE)" says "$SINCE"; shot 17-home-reopened
 check "off: one tap" tap "Stop service"; sleep 3; check "off again" says "Tap to connect"; shot 18-home-off-again
 

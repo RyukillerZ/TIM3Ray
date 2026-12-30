@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -118,6 +119,7 @@ internal fun DrawScope.drawGlow(brush: Brush, center: Offset, radiusX: Float, ra
         translate(center.x, center.y)
         scale(radiusX, radiusY, pivot = Offset.Zero)
     }) {
-        drawCircle(brush = brush, radius = 1f, center = Offset.Zero, alpha = alpha)
+        // A square: the gradient ends inside it, and a circle's edge would be drawn as faint ticks.
+        drawRect(brush = brush, topLeft = Offset(-1f, -1f), size = Size(2f, 2f), alpha = alpha)
     }
 }

@@ -78,7 +78,7 @@ internal fun SiteRuleDialog(
             }) { Text(stringResource(R.string.routing_settings_save)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     )
 }
 
