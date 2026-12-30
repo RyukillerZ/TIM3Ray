@@ -92,7 +92,7 @@ class TetherPolicyTest {
     fun codesCrossToAnotherProcess_soTheyNeverChange() {
         assertEquals(mapOf("VPN" to 1, "DIRECT" to 2), TetherMode.entries.associate { it.name to it.code })
         assertEquals(listOf(0, 1, 2, 3, 4), TetherPhase.entries.map { it.code })
-        assertEquals(listOf(0, 1, 2, 3, 4, 5, 6, 7), TetherEnd.entries.map { it.code })
+        assertEquals(listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9), TetherEnd.entries.map { it.code })
         assertNull(TetherMode.of(0))
         assertEquals(TetherPhase.OFF, TetherPhase.of(99))
         assertEquals(TetherEnd.FAILED, TetherEnd.of(99))
