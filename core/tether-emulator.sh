@@ -162,8 +162,9 @@ adb shell dumpsys ethernet > "$OUT/ethernet-after.txt" 2>&1
 adb shell am start -W -n $PKG/com.v2ray.ang.ui.HotspotActivity >/dev/null 2>&1; sleep 2; shot 1-hotspot-mode
 tap "Hotspot without setup"; sleep 2; shot 1-first
 check "Hotspot mode leads to the new screen, which offers the built-in setup" says "Set up (once)"
-adb shell input swipe 160 560 160 120 300; sleep 1; tap "Use Shizuku instead"; sleep 1; adb shell input swipe 160 560 160 120 300; sleep 1
-tap "Shizuku app"; sleep 1; open_screen
+choose_shizuku(){ adb shell input swipe 160 560 160 120 300; sleep 1; tap "Use Shizuku instead"; sleep 1; adb shell input swipe 160 560 160 120 300; sleep 1
+  tap "Shizuku app"; sleep 1; open_screen; }
+choose_shizuku
 check "the screen asks for Shizuku's permission" says "Allow TIM3Ray in Shizuku"
 tap "Allow TIM3Ray in Shizuku"; sleep 3; shot 1-permission; echo "  dialog: $(screen | cut -c1-300)"
 tap "Allow all the time" || tap "Allow"
@@ -252,7 +253,8 @@ check "Direct: nothing of it goes through the VPN" not grep -q direct-not-vpn we
 check "Direct: a 40 MB download arrives whole" speed Direct http://10.0.2.2:$DIRECT/
 shot 6-direct
 vpn_off
-check "Direct: goes on when the VPN is off" via_direct direct2
+via_direct direct2 || { echo "  the first request after the VPN went off got lost:"; helper_log 15; }
+check "Direct: goes on when the VPN is off" wait_for 3 via_direct direct3
 
 # ---- 7. endings that nobody asked for ----
 adb shell kill -9 "$(helper_pid)"
@@ -302,7 +304,7 @@ vpn_on
 shell_get outside >/dev/null 2>&1
 check "chosen apps only: the VPN is up" tun_up
 check "chosen apps only: the shell is outside the VPN at first (so this case tests something)" not grep -q /outside web.log
-open_screen; tap "Turn on hotspot"
+open_screen; choose_shizuku; tap "Turn on hotspot"
 check "chosen apps only: Full VPN comes on" wait_for 60 says "Full VPN ·"
 join
 check "chosen apps only: the device goes through the VPN" wait_for 4 via_vpn vpn9

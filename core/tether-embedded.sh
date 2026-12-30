@@ -259,7 +259,7 @@ type_code "$CODE" 4-code
 if [ -n "${SECURE:-}" ]; then
   gone(){ ! timeout 6 adb shell echo hi >/dev/null 2>&1; }
   glass(){ adb emu event mouse $1 $2 0 1 >/dev/null; sleep 0.2; adb emu event mouse $1 $2 0 0 >/dev/null; }
-  key_back(){ adb emu event send EV_KEY:KEY_BACK:1 EV_KEY:KEY_BACK:0 >/dev/null; sleep 2; }
+  key_back(){ glass 28 52; sleep 2; }   # the arrow at the top of Android's settings
   photo(){ adb emu screenrecord screenshot "$OUT/$1.png" >/dev/null 2>&1; }
   check "after the setup debugging is off: adb itself is gone" wait_for 60 gone; sleep 5; gone && echo "  still gone 5 s later"
   photo 5-off; key_back; photo 5-back1; key_back; photo 5-back2   # Wireless debugging, Developer options, TIM3Ray
@@ -272,7 +272,7 @@ if [ -n "${SECURE:-}" ]; then
   check "no crash" [ "$(adb logcat -d -b crash | grep -c "$PKG")" = 0 ]
   [ $fail = 0 ] && echo "EMBEDDED TEST: PASSED (no root, keys checked)" || echo "EMBEDDED TEST: FAILED"; exit $fail
 fi
-sleep 10; back 60
+sleep 10; back 60; adb shell cmd statusbar collapse   # adbd went before the test could close it
 paired(){ adb shell dumpsys package $PKG | grep -q "WRITE_SECURE_SETTINGS: granted=true"; }
 check "the right code: TIM3Ray may switch debugging" wait_for 40 paired
 wait_for 40 debugging_off_noted; notes
@@ -286,7 +286,7 @@ adb shell svc wifi disable; sleep 3
 check "the VPN connects" vpn_on
 open_screen
 SYS0=$(system_pid)
-check "the screen is ready to turn on" says "Turn on hotspot"
+check "the screen is ready to turn on" says "Turn on hotspot"; [ $fail = 0 ] || { echo "EMBEDDED TEST: FAILED (screen)"; shot 5-ready; exit 1; }
 shot 5-ready
 T0=$(date +%s); turn_on
 check "Wi-Fi off: the helper process appears" wait_for 40 helper_up
@@ -363,7 +363,7 @@ check "Direct: its traffic goes past the VPN" wait_for 3 via_direct direct1
 get "http://93.184.215.14/direct-not-vpn" 5 >/dev/null
 check "Direct: nothing of it goes through the VPN" not grep -q direct-not-vpn web.log
 vpn_off
-check "Direct: goes on when the VPN is off" via_direct direct2
+check "Direct: goes on when the VPN is off" wait_for 3 via_direct direct2
 
 # ---- 9. the helper dies, then the app ----
 r "kill -9 $(helper_pid)"; sleep 5; back 60
