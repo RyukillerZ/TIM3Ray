@@ -2,10 +2,12 @@ package com.v2ray.ang.hotspot
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.LinkAddress
 import android.net.LinkProperties
 import android.net.Network
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import androidx.annotation.RequiresApi
@@ -27,6 +29,17 @@ private fun Method.call(target: Any?, vararg args: Any?): Any? = try {
     invoke(target, *args)
 } catch (e: InvocationTargetException) {
     throw e.targetException ?: e
+}
+
+/**
+ * Reports the phone's own connection: the default network without any VPN, which is also what tethering
+ * takes by itself. (The SDK's "best matching network" can be another one while two are connected.)
+ */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+internal fun ConnectivityManager.followPhoneNetwork(callback: ConnectivityManager.NetworkCallback, handler: Handler) {
+    ConnectivityManager::class.java
+        .getMethod("registerSystemDefaultNetworkCallback", ConnectivityManager.NetworkCallback::class.java, Handler::class.java)
+        .call(this, callback, handler)
 }
 
 /** A TUN that Android made for us, and its name. */

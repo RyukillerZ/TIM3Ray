@@ -284,6 +284,8 @@ check "turned off while turning on: everything is off" wait_for 40 off_clean
 # ---- 9. VPN for chosen apps only: a full-VPN hotspot still works ----
 adb shell pm clear $PKG >/dev/null; adb shell appops set $PKG ACTIVATE_VPN allow; adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
 adb shell pm grant $PKG android.permission.ACCESS_LOCAL_NETWORK 2>/dev/null
+adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1
+wait_for 30 adb shell ls /data/data/$PKG/app_assets/geoip-only-cn-private.dat >/dev/null 2>&1; sleep 3   # the app unpacks its lists on first start
 adb shell am start -W --activity-clear-task -n $PKG/com.v2ray.ang.ui.perappproxy.PerAppProxyActivity >/dev/null 2>&1; sleep 6
 tap "Enable per-app" >/dev/null; python3 - > sw.txt <<'PY'
 import re, xml.etree.ElementTree as ET
@@ -294,6 +296,7 @@ PY
 adb shell input tap $(sed -n 1p sw.txt) </dev/null; sleep 1; adb shell input tap $(sed -n 3p sw.txt) </dev/null; sleep 1; shot 9-per-app
 vpn_on
 shell_get outside >/dev/null 2>&1
+check "chosen apps only: the VPN is up" tun_up
 check "chosen apps only: the shell is outside the VPN at first (so this case tests something)" not grep -q /outside web.log
 open_screen; tap "Turn on hotspot"
 check "chosen apps only: Full VPN comes on" wait_for 60 says "Full VPN ·"

@@ -58,6 +58,7 @@ internal class TetherSession(
 
     // Worker thread only.
     private var isOwnRequested = false
+    private var takenInstead: Network? = null
     private var isHotspotRequested = false
     private var isStarted = false
     private var isFinished = false
@@ -133,6 +134,7 @@ internal class TetherSession(
             startHotspot()
             if (awaitOwnRoute()) return
             Log.w(TAG, "try ${attempt + 1}: ${describeRoute()}")
+            takenInstead = synchronized(lock) { upstream }
             tethering.stop()
             check(await(HOTSPOT_STOP_MS) { !isHotspotOn }) { "the hotspot did not stop for another try" }
             TetherEngine.stop()
@@ -174,20 +176,18 @@ internal class TetherSession(
         }
     }
 
-    /** The connection tethering would take by itself: the best one that is not a VPN. */
+    /** The connection tethering would take by itself, and did take if a try has already failed. */
     private fun phoneNetwork(): Network? {
+        takenInstead?.let { return it }
         var best: Network? = null
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) = update { best = network }
         }
-        connectivity.registerBestMatchingNetworkCallback(internetRequest(), callback, events)
+        connectivity.followPhoneNetwork(callback, events)
         await(ORDER_MS) { best != null }
         connectivity.unregisterNetworkCallback(callback)
         return synchronized(lock) { best }
     }
-
-    private fun internetRequest() =
-        NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
 
     /** The networks in the order Android reports them. */
     private fun reportOrder(): List<Network> {
@@ -267,16 +267,12 @@ internal class TetherSession(
 
     /**
      * VPN mode follows the shell user's default network, which is the VPN exactly while one covers it.
-     * Direct mode follows the best network that is not a VPN.
+     * Direct mode follows the phone's own connection, whatever the VPN does.
      */
     private fun followOutgoing() {
         when (mode) {
             TetherMode.VPN -> connectivity.registerDefaultNetworkCallback(outgoingCallback, events)
-            TetherMode.DIRECT -> connectivity.registerBestMatchingNetworkCallback(
-                internetRequest(),
-                outgoingCallback,
-                events,
-            )
+            TetherMode.DIRECT -> connectivity.followPhoneNetwork(outgoingCallback, events)
         }
     }
 
