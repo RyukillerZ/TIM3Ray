@@ -1,6 +1,6 @@
 name: adb-probe
 
-# Research only: how wireless debugging behaves on each Android version (see core/probe/adb-probe.sh).
+# Research only: how wireless debugging behaves on each Android version (see core/probe/).
 on:
   push:
     branches: [hotspot-shizuku]
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api-level: [34, 36, '37.0']
+        api-level: ['37.0', '37.1', '37.2']
     steps:
     - uses: actions/checkout@v7
     - uses: actions/setup-java@v6.3.0
@@ -32,6 +32,8 @@ jobs:
         sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk 2>/dev/null || true
         echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
         sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+    - name: Emulator images there are
+      run: $(ls -d $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager | tail -1) --list 2>/dev/null | grep -E 'system-images;android-(3[3-9]|CANARY)[^;]*;google_apis(_playstore)?;x86_64' | awk '{print $1}' | sort -u
     - uses: reactivecircus/android-emulator-runner@v2
       with:
         api-level: ${{ matrix.api-level }}
@@ -39,4 +41,4 @@ jobs:
         target: google_apis
         disable-animations: true
         emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-        script: bash core/probe/adb-probe.sh shizuku/*.apk out/classes.dex
+        script: bash core/probe/debug-settings-probe.sh shizuku/*.apk out/classes.dex
