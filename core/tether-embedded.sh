@@ -148,6 +148,7 @@ esac
 SH
 adb push dhcp.sh /data/local/tmp/dhcp.sh >/dev/null; adb shell chmod 755 /data/local/tmp/dhcp.sh
 
+if [ -z "${SECURE:-}" ]; then
 adb root >/dev/null 2>&1; sleep 4; adb wait-for-device
 F=$(adb shell "ls /vendor/etc/permissions/*core_hardware.xml /system/etc/permissions/*core_hardware.xml /vendor/etc/permissions/*.xml 2>/dev/null" | head -1 | tr -d '\r')
 adb shell "sed 's#</permissions>#<feature name=\"android.hardware.ethernet\" /></permissions>#' $F > /data/local/tmp/features.xml; chcon \$(stat -c %C $F) /data/local/tmp/features.xml; chmod 644 /data/local/tmp/features.xml; mount -o bind /data/local/tmp/features.xml $F && grep -c hardware.ethernet $F"
@@ -156,7 +157,9 @@ wait_for 180 sh -c "[ \"\$(adb shell getprop sys.boot_completed | tr -d '\r')\" 
 adb shell input keyevent 82
 adb shell appops set $PKG ACTIVATE_VPN allow
 adb shell setprop debug.tim3.tether.type 5     # an Ethernet hotspot
+fi
 adb shell setprop debug.tim3.adb.port 5555     # the port this test comes in by
+if [ -z "${SECURE:-}" ]; then
 adb shell setenforce 1; echo "  SELinux: $(adb shell getenforce)"
 cat > guard.sh <<'SH'
 #!/system/bin/sh
@@ -180,14 +183,19 @@ adb push guard.sh /data/local/tmp/guard.sh >/dev/null
 adb unroot >/dev/null 2>&1; sleep 4; back 60; echo "  adbd runs as: $(adb shell id -u | tr -d '\r'); root through su: $(r id -u | tr -d '\r')"
 r "setsid sh /data/local/tmp/guard.sh >/dev/null 2>&1 &"
 plug; sleep 2; echo "  namespace pid: ${NS:-none}"
+else echo "  a phone's kind of Android: $(adb shell getprop ro.build.type), adb keys checked: $(adb shell getprop ro.adb.secure), root: none"; adb shell input keyevent 82; fi
 
 # ---- 1. the setup, as a user does it ----
 adb shell settings put global development_settings_enabled 1
 adb shell svc wifi enable; wait_for 40 sh -c "adb shell cmd wifi status | grep -q 'connected to'"; adb shell cmd wifi status | head -2 | sed 's/^/  /'
 adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 6; adb shell input keyevent HOME; sleep 1
-note_new; open_screen
+if [ -z "${SECURE:-}" ]; then note_new; open_screen; else
+  adb shell input keyevent WAKEUP; adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 3
+  tap "Hotspot mode" || { tap "Open navigation drawer" || tap "menu"; sleep 1; adb shell input swipe 160 500 160 200 300; tap "Hotspot mode"; }; sleep 2; tap "Hotspot without setup"; sleep 2
+fi
 check "a new install offers the setup" says "Set up (once)"
 shot 0-setup
+dump; BUTTON=$(python3 ui.py "Set up (once)")
 tap "Set up (once)"; sleep 4; shot 1-settings
 code_dialog(){ # Wireless debugging on, then Android's pairing dialog
   dump; python3 ui.py "Pair device with pairing code" >/dev/null || { tap "Wireless debugging"; sleep 2; }
@@ -219,6 +227,24 @@ tap "OK" || adb shell input keyevent BACK; sleep 2   # Android's own "Pairing un
 check "a new dialog shows a new code" code_dialog
 wait_for 20 notified
 type_code "$CODE" 4-code
+
+# ---- on a phone's kind of Android: no root, and adbd checks keys. The test only has the screen's glass left. ----
+if [ -n "${SECURE:-}" ]; then
+  gone(){ ! timeout 6 adb shell echo hi >/dev/null 2>&1; }
+  glass(){ adb emu event mouse $1 $2 0 1 >/dev/null; sleep 0.2; adb emu event mouse $1 $2 0 0 >/dev/null; }
+  key_back(){ adb emu event send EV_KEY:KEY_BACK:1 EV_KEY:KEY_BACK:0 >/dev/null; sleep 2; }
+  photo(){ adb emu screenrecord screenshot "$OUT/$1.png" >/dev/null 2>&1; }
+  check "after the setup debugging is off: adb itself is gone" wait_for 60 gone; sleep 5; gone && echo "  still gone 5 s later"
+  photo 5-off; key_back; photo 5-back1; key_back; photo 5-back2   # Wireless debugging, Developer options, TIM3Ray
+  T0=$(date +%s); glass $BUTTON; sleep 3; photo 6-tapped
+  check "one tap on the hotspot: TIM3Ray turns USB debugging on by itself" back 90
+  echo "  back after $(( $(date +%s) - T0 )) s; usb=$(adb shell settings get global adb_enabled) wireless=$(adb shell settings get global adb_wifi_enabled) port=$(adb shell getprop service.adb.tcp.port)"
+  helper_seen(){ adb shell ps -A -o USER,NAME 2>/dev/null | grep -q "shell *tim3_hotspot" || adb logcat -d -s TIM3Hotspot | grep -q "handover to .* accepted=true"; }
+  check "its key is accepted by adbd and the helper runs as the shell user" wait_for 40 helper_seen
+  adb logcat -d -s TIM3Hotspot | tail -15 | cut -c1-240 | sed 's/^/    /'; screen | cut -c1-300; echo; shot 7-end
+  check "no crash" [ "$(adb logcat -d -b crash | grep -c "$PKG")" = 0 ]
+  [ $fail = 0 ] && echo "EMBEDDED TEST: PASSED (no root, keys checked)" || echo "EMBEDDED TEST: FAILED"; exit $fail
+fi
 sleep 10; back 60
 paired(){ adb shell dumpsys package $PKG | grep -q "WRITE_SECURE_SETTINGS: granted=true"; }
 check "the right code: TIM3Ray may switch debugging" wait_for 40 paired

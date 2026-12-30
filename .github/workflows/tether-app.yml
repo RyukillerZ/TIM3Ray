@@ -147,7 +147,7 @@ jobs:
       fail-fast: false
       matrix:
         api-level: [34, 36, '37.0']
-        path: [shizuku, builtin]   # each on a fresh emulator: they must not inherit each other's state
+        path: [shizuku, builtin, secure]   # each on a fresh emulator: they must not inherit each other's state
     steps:
     - uses: actions/checkout@v7
     - uses: actions/download-artifact@v7
@@ -175,11 +175,11 @@ jobs:
       with:
         api-level: ${{ matrix.api-level }}
         arch: x86_64
-        target: google_apis
+        target: ${{ matrix.path == 'secure' && 'google_apis_playstore' || 'google_apis' }}   # secure: like a phone, no root
         disable-animations: true
         emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
         script: |
-          if [ "${{ matrix.path }}" = shizuku ]; then SMOKE_OUT=$GITHUB_WORKSPACE/tether-out bash core/tether-emulator.sh apk/*.apk xs/xray shizuku/*.apk busybox; else SMOKE_OUT=$GITHUB_WORKSPACE/tether-out bash core/tether-embedded.sh apk/*.apk xs/xray busybox; fi
+          if [ "${{ matrix.path }}" = shizuku ]; then SMOKE_OUT=$GITHUB_WORKSPACE/tether-out bash core/tether-emulator.sh apk/*.apk xs/xray shizuku/*.apk busybox; else SECURE=${{ matrix.path == 'secure' && '1' || '' }} SMOKE_OUT=$GITHUB_WORKSPACE/tether-out bash core/tether-embedded.sh apk/*.apk xs/xray busybox; fi
     - uses: actions/upload-artifact@v7
       if: always()
       with:
