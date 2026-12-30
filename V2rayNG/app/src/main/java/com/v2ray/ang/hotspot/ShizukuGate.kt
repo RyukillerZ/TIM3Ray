@@ -3,7 +3,7 @@ package com.v2ray.ang.hotspot
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
+import androidx.core.net.toUri
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.channels.awaitClose
@@ -46,7 +46,7 @@ object ShizukuGate {
     /** The next step towards READY: get Shizuku, start it, or allow TIM3Ray. */
     fun resolve(context: Context) {
         when (current(context)) {
-            ShizukuState.NOT_INSTALLED -> open(context, Intent(Intent.ACTION_VIEW, Uri.parse(SITE)))
+            ShizukuState.NOT_INSTALLED -> open(context, Intent(Intent.ACTION_VIEW, SITE.toUri()))
             ShizukuState.NOT_RUNNING -> open(context, context.packageManager.getLaunchIntentForPackage(MANAGER))
             // Shizuku asks at most twice; after a permanent refusal only its own screen can allow it.
             ShizukuState.NOT_ALLOWED ->

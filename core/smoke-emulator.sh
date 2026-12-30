@@ -163,6 +163,9 @@ hotspot_case(){
   local i up=no
   sleep 4
   for i in $(seq 1 20); do adb shell ip -o link 2>/dev/null | grep -qE "^[0-9]+: tun[0-9]+" && { up=yes; break; }; sleep 2; done
+  # the tunnel seen above can still be the old one: wait until the restarted core listens for others
+  for i in $(seq 1 30); do adb shell netstat -ltn 2>/dev/null | awk '$NF=="LISTEN"{print $4}' | grep -E ':10808$' | grep -qv '127\.0\.0\.1:' && break; sleep 1; done
+  echo "  sharing was in effect $((4 + i)) s or less after the switch"
   sleep 3
   local text; text=$(screen_text); shot hotspot-2-on
   local port; port=$(echo "$text" | grep -o 'Port: [0-9]*' | head -1 | grep -o '[0-9]*')

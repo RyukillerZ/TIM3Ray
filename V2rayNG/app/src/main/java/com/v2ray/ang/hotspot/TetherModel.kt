@@ -1,5 +1,8 @@
 package com.v2ray.ang.hotspot
 
+/** The helper logs under this name: `adb logcat -s TIM3Hotspot`. */
+internal const val HELPER_LOG_TAG = "TIM3Hotspot"
+
 /** Where the devices on the hotspot go out. Codes cross to the helper process: never renumber. */
 enum class TetherMode(val code: Int) {
     /** Through the phone's VPN. Without a VPN the devices get nothing. */

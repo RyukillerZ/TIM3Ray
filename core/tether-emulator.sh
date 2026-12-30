@@ -273,11 +273,11 @@ shot 7-end
 
 # ---- 8. on and off again and again: every start must end up on our route, or not at all ----
 plug; sleep 2; good=0; adb logcat -c
-for i in $(seq 1 10); do
+for i in $(seq 1 20); do
   open_screen; tap "Turn on hotspot" >/dev/null; wait_for 60 says "Direct ·" && good=$((good+1)); tap "Turn off" >/dev/null; wait_for 30 off_clean || echo "  round $i: not clean"
 done
-echo "  starts: $good of 10; second tries needed: $(adb logcat -d -s TIM3Hotspot | grep -c ' try [0-9]')"
-check "10 starts in a row all work" [ $good = 10 ]
+echo "  starts: $good of 20; second tries needed: $(adb logcat -d -s TIM3Hotspot | grep -c ' try [0-9]'); networks made until one fits: $(adb logcat -d -s TIM3Hotspot | grep -oE 'after [0-9]+ tries' | grep -oE '[0-9]+' | tr '\n' ' ')"
+check "20 starts in a row all work" [ $good = 20 ]
 open_screen; tap "Turn on hotspot"; tap "Turn off"
 check "turned off while turning on: everything is off" wait_for 40 off_clean
 
@@ -305,11 +305,8 @@ tap "Turn off"; wait_for 30 off_clean
 open_screen; tap "Direct"; sleep 1; tap "Turn on hotspot"; wait_for 60 says "Direct ·"; join
 adb shell 'kill -9 $(pidof shizuku_server)'; sleep 4
 echo "  after Shizuku stopped: helper $(helper_up && echo running || echo gone), hotspot $(hotspot_on && echo on || echo off), screen: $(screen | cut -c1-200)"
-if helper_up; then
-  check "Shizuku stopped: sharing goes on" via_direct direct10
-  tap "Turn off"
-fi
-check "Shizuku stopped: it still turns off, and the helper leaves" wait_for 60 off_clean
+check "Shizuku stopped: the hotspot goes off with it, nothing is left" wait_for 60 off_clean
+check "Shizuku stopped: the screen says the helper stopped" wait_for 20 says "its helper stopped"
 echo "  crashes: $(adb logcat -d -b crash | grep -c "$PKG")"
 check "no crash" sh -c "[ $(adb logcat -d -b crash | grep -c "$PKG") = 0 ]"
 [ $fail = 0 ] && echo "HOTSPOT TEST: PASSED" || { echo "HOTSPOT TEST: FAILED"; helper_log 60; }

@@ -57,6 +57,20 @@ class TetherPolicyTest {
     }
 
     @Test
+    fun ourNetworkMustBeReportedBeforeEveryRival() {
+        val wifi = "wifi" to true
+        val vpn = "vpn" to false
+        val ours = "ours" to false
+        assertTrue(TetherPolicy.isSeenInTime(listOf(ours, wifi), "ours"))
+        assertTrue(TetherPolicy.isSeenInTime(listOf(vpn, ours, wifi), "ours"))
+        assertTrue(TetherPolicy.isSeenInTime(listOf(vpn, ours), "ours"))
+        assertFalse(TetherPolicy.isSeenInTime(listOf(wifi, ours), "ours"))
+        assertFalse(TetherPolicy.isSeenInTime(listOf(wifi, ours, "data" to true), "ours"))
+        assertFalse(TetherPolicy.isSeenInTime(listOf(wifi), "ours"))
+        assertFalse(TetherPolicy.isSeenInTime(emptyList<Pair<String, Boolean>>(), null))
+    }
+
+    @Test
     fun dns_usesTheNetworksOwn_thenOnePublic() {
         assertEquals(listOf("10.0.0.1", "1.1.1.1"), dns("10.0.0.1"))
         assertEquals(listOf("10.0.0.1", "10.0.0.2", "1.1.1.1"), dns("10.0.0.1", "10.0.0.2", "10.0.0.3"))

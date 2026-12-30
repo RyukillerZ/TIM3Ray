@@ -6,7 +6,9 @@ import android.app.Service
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.ServiceConnection
+import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -66,6 +68,9 @@ class TetherService : Service() {
     private fun startSharing(wanted: TetherMode) {
         val now = TetherCenter.sharing.value.status.phase
         if (isCleaningUp || now == TetherPhase.STOPPING || (wanted == mode && now.isRunning)) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return end(TetherStatus(end = TetherEnd.FAILED, detail = "needs Android 13"))
+        }
         mode = wanted
         notifications().cancel(END_NOTIFICATION_ID)
         show(TetherStatus(TetherPhase.STARTING))
@@ -98,8 +103,26 @@ class TetherService : Service() {
         }
     }
 
-    private fun endUnbound(detail: String) =
-        end(TetherStatus(end = if (isCleaningUp) TetherEnd.LEFT_ON else TetherEnd.FAILED, detail = detail))
+    private fun endUnbound(detail: String) {
+        if (!isCleaningUp) return end(TetherStatus(end = TetherEnd.FAILED, detail = detail))
+        // No helper to ask. The one that ended may still have turned the hotspot off: look for a while.
+        deadline?.cancel()
+        deadline = scope.launch {
+            repeat(LOOK_TRIES) {
+                if (!isAnyHotspotOn()) return@launch end(TetherStatus(end = TetherEnd.HELPER_LOST))
+                delay(LOOK_EVERY_MS)
+            }
+            end(TetherStatus(end = TetherEnd.LEFT_ON, detail = detail))
+        }
+    }
+
+    /** Android's last tethering broadcast, which every app may read. */
+    private fun isAnyHotspotOn(): Boolean {
+        val state = ContextCompat.registerReceiver(
+            this, null, IntentFilter(ACTION_TETHER_STATE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        return !state?.getStringArrayListExtra(EXTRA_ACTIVE_TETHER).isNullOrEmpty()
+    }
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -279,6 +302,12 @@ class TetherService : Service() {
         private const val CHANNEL_ID = "TIM3_TETHER_CH_V1"
         private const val NOTIFICATION_ID = 22
         private const val END_NOTIFICATION_ID = 23
+
+        /** Hidden constants of ConnectivityManager; the values are stable platform strings. */
+        private const val ACTION_TETHER_STATE_CHANGED = "android.net.conn.TETHER_STATE_CHANGED"
+        private const val EXTRA_ACTIVE_TETHER = "tetherArray"
+        private const val LOOK_TRIES = 15
+        private const val LOOK_EVERY_MS = 1_000L
 
         private const val BIND_LIMIT_MS = 30_000L
         private const val START_LIMIT_MS = 120_000L

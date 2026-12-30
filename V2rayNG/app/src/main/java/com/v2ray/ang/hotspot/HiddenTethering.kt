@@ -5,8 +5,10 @@ import android.content.Context
 import android.net.LinkAddress
 import android.net.LinkProperties
 import android.net.Network
+import android.os.Build
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
+import androidx.annotation.RequiresApi
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
@@ -31,6 +33,7 @@ private fun Method.call(target: Any?, vararg args: Any?): Any? = try {
 internal class TestTun(val name: String, val descriptor: ParcelFileDescriptor)
 
 /** android.net.TestNetworkManager: turns a TUN of ours into a network tethering can use. */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @SuppressLint("PrivateApi", "WrongConstant")
 internal class TestNetworks(context: Context) {
 
@@ -71,6 +74,7 @@ internal class TestNetworks(context: Context) {
 }
 
 /** android.net.TetheringManager for one kind of hotspot ([type], 0 for Wi-Fi). */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @SuppressLint("PrivateApi", "WrongConstant")
 internal class Tethering(private val context: Context, private val type: Int, private val executor: Executor) {
 

@@ -46,6 +46,16 @@ object TetherPolicy {
         clients == 0 && carriedNow == carriedBefore
 
     /**
+     * Whether Android reports our network before every network tethering could take instead.
+     * @param order networks as reported; true for those rivals. An order without ours proves nothing.
+     */
+    fun <N> isSeenInTime(order: List<Pair<N, Boolean>>, own: N?): Boolean {
+        val ours = order.indexOfFirst { it.first == own }
+        val firstRival = order.indexOfFirst { it.second }
+        return ours >= 0 && (firstRival < 0 || ours < firstRival)
+    }
+
+    /**
      * DNS servers handed to the hotspot: the outgoing network's own, so ad blocking and the VPN's
      * DNS apply to the devices too, then a public one. IPv4 only, as the hotspot is.
      */

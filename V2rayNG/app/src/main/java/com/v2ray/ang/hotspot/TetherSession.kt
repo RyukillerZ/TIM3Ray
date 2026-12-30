@@ -1,5 +1,6 @@
 package com.v2ray.ang.hotspot
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
@@ -56,6 +57,7 @@ internal class TetherSession(
     private var tun: TestTun? = null
 
     // Worker thread only.
+    private var isOwnRequested = false
     private var isHotspotRequested = false
     private var isStarted = false
     private var isFinished = false
@@ -65,6 +67,11 @@ internal class TetherSession(
 
     @Volatile
     private var isCancelled = false
+
+    /** True once everything is turned off. */
+    @Volatile
+    var isClosed = false
+        private set
 
     /** Set when another session takes over: this one still cleans up, but reports nothing more. */
     @Volatile
@@ -108,38 +115,89 @@ internal class TetherSession(
             check(await(HOTSPOT_STOP_MS) { !isHotspotOn }) { "the running hotspot did not stop" }
         }
 
-        val made = testNetworks.createTun(InetAddress.getByName(TUN_ADDRESS), TUN_PREFIX)
-        tun = made
         await(FIRST_STATE_MS) { outgoing != null }
         val dns = synchronized(lock) { outgoing }?.let { connectivity.getLinkProperties(it)?.dnsServers }
+        val servers = TetherPolicy.dnsServers(dns.orEmpty())
         // Requested before it exists: the request also keeps Android from dropping it as unused.
-        val request = NetworkRequest.Builder().clearCapabilities().addTransportType(TRANSPORT_TEST).build()
-        connectivity.requestNetwork(request, ownNetworkCallback, events)
-        testNetworks.publish(made, TetherPolicy.dnsServers(dns.orEmpty()), life)
-        check(await(NETWORK_MS) { ownNetwork != null }) { "the test network did not appear" }
+        connectivity.requestNetwork(testNetworkRequest(), ownNetworkCallback, events)
+        isOwnRequested = true
 
-        TetherEngine.start(made.descriptor.fd, MTU)
-        synchronized(lock) { TetherEngine.use(outgoing?.networkHandle) }
-
-        // Off first: tethering only looks again when the value changes, and a helper that was killed
-        // may have left it on.
-        tethering.preferTestNetworks(false)
-        tethering.preferTestNetworks(true)
-        isHotspotRequested = true
         repeat(ROUTE_TRIES) { attempt ->
+            makeOwnNetwork(servers)
+            TetherEngine.start(checkNotNull(tun).descriptor.fd, MTU)
+            synchronized(lock) { TetherEngine.use(outgoing?.networkHandle) }
+            // Off first: a helper that was killed may have left it on.
+            tethering.preferTestNetworks(false)
+            tethering.preferTestNetworks(true)
+            isHotspotRequested = true
             startHotspot()
             if (awaitOwnRoute()) return
             Log.w(TAG, "try ${attempt + 1}: ${describeRoute()}")
             tethering.stop()
             check(await(HOTSPOT_STOP_MS) { !isHotspotOn }) { "the hotspot did not stop for another try" }
+            TetherEngine.stop()
+            dropOwnNetwork()
         }
         error(describeRoute())
     }
 
+    @SuppressLint("WrongConstant") // a hidden transport, not in the SDK's list
+    private fun testNetworkRequest() =
+        NetworkRequest.Builder().clearCapabilities().addTransportType(TRANSPORT_TEST).build()
+
     /**
-     * Android picks the hotspot's route the moment it starts, and now and then before it has noticed our
-     * network; it then stays with the phone's own connection. Only starting again makes it pick again,
-     * and it must be soon: until then a device that joins would go around TIM3Ray.
+     * Makes the network that Android will route the hotspot into, one that Android will notice in time.
+     *
+     * When the hotspot starts, tethering asks for all networks, takes the phone's own connection, and
+     * looks again when that connection is reported to it. If ours was reported before, it switches to
+     * ours; if not, it stays with the phone's. Android reports networks in the same (arbitrary) order to
+     * everyone, so the order can be read beforehand, and a network that would come too late is replaced.
+     */
+    private fun makeOwnNetwork(dns: List<InetAddress>) {
+        repeat(ORDER_TRIES) { attempt ->
+            val made = testNetworks.createTun(InetAddress.getByName(TUN_ADDRESS), TUN_PREFIX)
+            tun = made
+            testNetworks.publish(made, dns, life)
+            check(await(NETWORK_MS) { ownNetwork != null }) { "the test network did not appear" }
+            val own = synchronized(lock) { ownNetwork }
+            if (attempt == ORDER_TRIES - 1 || TetherPolicy.isSeenInTime(reportOrder(), own)) {
+                Log.i(TAG, "network ${made.name} after ${attempt + 1} tries")
+                return
+            }
+            dropOwnNetwork()
+        }
+    }
+
+    /** The networks in the order Android reports them; true marks those tethering could take instead of ours. */
+    private fun reportOrder(): List<Pair<Network, Boolean>> {
+        val order = mutableListOf<Pair<Network, Boolean>>()
+        var isComplete = false
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                val isRival = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                update { if (order.none { it.first == network }) order += network to isRival }
+            }
+        }
+        connectivity.registerNetworkCallback(NetworkRequest.Builder().clearCapabilities().build(), callback, events)
+        // The reports come together; one more task behind them on the same thread marks their end.
+        await(ORDER_MS) { order.any { it.first == ownNetwork } }
+        events.postDelayed({ synchronized(lock) { isComplete = true; lock.notifyAll() } }, ORDER_SETTLE_MS)
+        await(ORDER_MS) { isComplete }
+        connectivity.unregisterNetworkCallback(callback)
+        return synchronized(lock) { order.toList() }
+    }
+
+    private fun dropOwnNetwork() {
+        val network = synchronized(lock) { ownNetwork.also { ownNetwork = null } }
+        step("tear down the test network") { network?.let(testNetworks::tearDown) }
+        step("close the TUN") { tun?.descriptor?.close() }
+        tun = null
+    }
+
+    /**
+     * Whether the hotspot was routed to us. If not, the wait is short: until it is stopped, a device that
+     * joins would go around TIM3Ray.
      */
     private fun awaitOwnRoute(): Boolean {
         if (!await(HOTSPOT_START_MS) { isHotspotOn && upstream != null }) return false
@@ -306,11 +364,11 @@ internal class TetherSession(
         step("stop listening to tethering") { tethering.stopListening() }
         step("stop following networks") { connectivity.unregisterNetworkCallback(outgoingCallback) }
         step("stop the engine") { TetherEngine.stop() }
-        step("release the test network") { if (tun != null) connectivity.unregisterNetworkCallback(ownNetworkCallback) }
-        step("tear down the test network") { synchronized(lock) { ownNetwork }?.let(testNetworks::tearDown) }
-        step("close the TUN") { tun?.descriptor?.close() }
+        step("release the test network") { if (isOwnRequested) connectivity.unregisterNetworkCallback(ownNetworkCallback) }
+        dropOwnNetwork()
 
         Log.i(TAG, "ended: $end $detail hotspotOff=$isOff")
+        isClosed = true
         publish(TetherStatus(TetherPhase.OFF, if (isOff) end else TetherEnd.LEFT_ON, detail = detail))
     }
 
@@ -349,24 +407,27 @@ internal class TetherSession(
         if (!isSilent) onStatus(status)
     }
 
-    companion object {
-        const val TAG = "TIM3Hotspot"
+    private companion object {
+        const val TAG = HELPER_LOG_TAG
 
         /** From the block reserved for documentation (RFC 5737): it cannot clash with a real network. */
-        private const val TUN_ADDRESS = "192.0.2.2"
-        private const val TUN_PREFIX = 24
-        private const val MTU = 1500
+        const val TUN_ADDRESS = "192.0.2.2"
+        const val TUN_PREFIX = 24
+        const val MTU = 1500
 
         /** NetworkCapabilities.TRANSPORT_TEST, hidden. */
-        private const val TRANSPORT_TEST = 7
+        const val TRANSPORT_TEST = 7
 
-        private const val FIRST_STATE_MS = 2_000L
-        private const val NETWORK_MS = 10_000L
-        private const val HOTSPOT_START_MS = 15_000L
-        private const val HOTSPOT_STOP_MS = 8_000L
-        private const val ROUTE_SETTLE_MS = 1_000L
-        private const val ROUTE_TRIES = 4
-        private const val UPSTREAM_GRACE_MS = 10_000L
-        private const val STOP_TRIES = 2
+        const val FIRST_STATE_MS = 2_000L
+        const val NETWORK_MS = 10_000L
+        const val HOTSPOT_START_MS = 15_000L
+        const val HOTSPOT_STOP_MS = 8_000L
+        const val ROUTE_SETTLE_MS = 1_000L
+        const val ROUTE_TRIES = 4
+        const val ORDER_TRIES = 12
+        const val ORDER_MS = 1_000L
+        const val ORDER_SETTLE_MS = 30L
+        const val UPSTREAM_GRACE_MS = 10_000L
+        const val STOP_TRIES = 2
     }
 }
