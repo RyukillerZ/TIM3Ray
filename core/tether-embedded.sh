@@ -201,8 +201,9 @@ tap "Set up (once)"; sleep 3; seen "Allow TIM3Ray to send you notifications" && 
 wait_for 15 elsewhere; sleep 2
 dev_on(){ [ "$(adb shell settings get global development_settings_enabled | tr -d '\r')" = 1 ]; }
 if ! dev_on; then # Developer options as a user turns them on
-  local_i=0; while [ $local_i -lt 6 ] && ! seen "Build number"; do adb shell input swipe 160 560 160 120 300; sleep 1; local_i=$((local_i+1)); done; shot 1-about
-  dump; XY=$(python3 ui.py "Build number"); for i in 1 2 3 4 5 6 7 8; do adb shell input tap $XY; sleep 0.3; done; sleep 1
+  # its clock never rests, so uiautomator cannot read this screen: Build number is the last line
+  for i in 1 2 3 4 5 6 7 8; do adb shell input swipe 160 560 160 120 200; sleep 0.5; done; sleep 1; shot 1-about
+  for i in 1 2 3 4 5 6 7 8; do adb shell input tap 100 580; sleep 0.3; done; sleep 1
   check "TIM3Ray leads to About phone, where Developer options are turned on" dev_on
   adb shell input keyevent BACK; sleep 1; shot 1-first; seen "Set up (once)" || { adb shell input keyevent BACK; sleep 1; }
   tap "Set up (once)"; wait_for 15 elsewhere; sleep 2
@@ -245,11 +246,11 @@ PY
 wrong_told(){ adb shell dumpsys notification --noredact 2>/dev/null | grep -q "That code did not work"; }
 notified(){ adb shell dumpsys notification --noredact 2>/dev/null | grep -q "Type the six digits"; }
 check "the notification asks for the code" wait_for 20 notified
-type_code 000000 3-wrong
+FIRST=$CODE; type_code 000000 3-wrong
 check "a wrong code is told, and the setup goes on" wait_for 20 wrong_told
-wait_for 20 seen "Pairing unsuccessful"; tap "OK" || adb shell input keyevent BACK; sleep 2   # Android's own dialog
-check "a new dialog shows a new code" code_dialog
-wait_for 20 notified
+read_code(){ dump; local c; c=$(grep -oE 'text="[0-9]{6}"' ui.xml | head -1 | tr -dc 0-9); [ ${#c} = 6 ] && CODE=$c; }
+if read_code; then echo "  Android's dialog is still open, with the code $([ "$CODE" = "$FIRST" ] && echo unchanged || echo changed)"
+else tap "OK"; sleep 2; check "a new dialog shows a new code" code_dialog; wait_for 20 notified; fi
 type_code "$CODE" 4-code
 
 # ---- on a phone's kind of Android: no root, and adbd checks keys. The test only has the screen's glass left. ----

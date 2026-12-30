@@ -801,7 +801,7 @@
     <string name="tim3_pair_enter">Enter code</string>
     <string name="tim3_pair_working">Setting up…</string>
     <string name="tim3_pair_done">Ready. Open TIM3Ray and turn on the hotspot. Debugging is off again.</string>
-    <string name="tim3_pair_wrong">That code did not work. Tap \"Pair device with pairing code\" again and type the new one.</string>
+    <string name="tim3_pair_wrong">That code did not work. Type the one Android shows now.</string>
     <string name="tim3_pair_timed_out">Setup stopped: no pairing code appeared. Tap Set up to try again.</string>
     <string name="tim3_pair_cancel">Cancel</string>
 </resources>
