@@ -51,7 +51,13 @@ enum class TetherEnd(val code: Int) {
     HELPER_LOST(6),
 
     /** The hotspot could not be turned off: the user has to do it. */
-    LEFT_ON(7);
+    LEFT_ON(7),
+
+    /** The built-in starter needs Wireless debugging once more: the phone was restarted. */
+    NEEDS_WIRELESS(8),
+
+    /** The phone no longer knows (or never knew) TIM3Ray's key. */
+    NEEDS_PAIRING(9);
 
     companion object {
         fun of(code: Int): TetherEnd = entries.firstOrNull { it.code == code } ?: FAILED

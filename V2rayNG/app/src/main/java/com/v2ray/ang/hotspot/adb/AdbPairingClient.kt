@@ -44,8 +44,6 @@ private class PeerInfo(
             put(type)
             put(data)
         }
-
-        Log.d(TAG, "write PeerInfo ${toStringShort()}")
     }
 
     override fun toString(): String {
@@ -280,7 +278,6 @@ class AdbPairingClient(private val host: String, private val port: Int, private 
             return false
         }
         val theirPeerInfo = PeerInfo.readFrom(ByteBuffer.wrap(decrypted))
-        Log.d(TAG, theirPeerInfo.toString())
         return true
     }
 

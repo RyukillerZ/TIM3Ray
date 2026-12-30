@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.lifecycle.Observer
@@ -42,6 +44,8 @@ class AdbMdns(
 
     private fun onDiscoveryStart() {
         registered = true
+        // Stopped before Android had started it: a search left behind would keep the Wi-Fi busy.
+        if (!running) nsdManager.stopServiceDiscovery(listener)
     }
 
     private fun onDiscoveryStop() {
@@ -56,13 +60,20 @@ class AdbMdns(
         if (info.serviceName == serviceName) observer.onChanged(-1)
     }
 
+    /** Older Android resolves one service at a time, and other phones on this Wi-Fi may show up too. */
+    private fun onResolveFailed(info: NsdServiceInfo, error: Int) {
+        if (error != NsdManager.FAILURE_ALREADY_ACTIVE) return
+        Handler(Looper.getMainLooper()).postDelayed({ if (running) onServiceFound(info) }, RESOLVE_RETRY_MS)
+    }
+
     private fun onServiceResolved(resolvedService: NsdServiceInfo) {
+        val address = resolvedService.host?.hostAddress ?: return
         if (running && NetworkInterface.getNetworkInterfaces()
                 .asSequence()
                 .any { networkInterface ->
                     networkInterface.inetAddresses
                         .asSequence()
-                        .any { resolvedService.host.hostAddress == it.hostAddress }
+                        .any { address == it.hostAddress }
                 }
             && isPortAvailable(resolvedService.port)
         ) {
@@ -115,7 +126,7 @@ class AdbMdns(
     }
 
     internal class ResolveListener(private val adbMdns: AdbMdns) : NsdManager.ResolveListener {
-        override fun onResolveFailed(nsdServiceInfo: NsdServiceInfo, i: Int) {}
+        override fun onResolveFailed(nsdServiceInfo: NsdServiceInfo, i: Int) = adbMdns.onResolveFailed(nsdServiceInfo, i)
 
         override fun onServiceResolved(nsdServiceInfo: NsdServiceInfo) {
             adbMdns.onServiceResolved(nsdServiceInfo)
@@ -127,5 +138,6 @@ class AdbMdns(
         const val TLS_CONNECT = "_adb-tls-connect._tcp"
         const val TLS_PAIRING = "_adb-tls-pairing._tcp"
         const val TAG = "AdbMdns"
+        private const val RESOLVE_RETRY_MS = 300L
     }
 }

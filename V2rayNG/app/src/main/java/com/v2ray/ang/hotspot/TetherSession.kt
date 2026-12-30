@@ -53,6 +53,10 @@ internal class TetherSession(
     private var outgoing: Network? = null
     private var lastError = 0
 
+    /** Direct: the app follows the phone's connection, so late callbacks no longer count. */
+    @Volatile
+    private var isToldByApp = false
+
     @Volatile
     private var tun: TestTun? = null
 
@@ -116,6 +120,7 @@ internal class TetherSession(
             check(await(HOTSPOT_STOP_MS) { !isHotspotOn }) { "the running hotspot did not stop" }
         }
 
+        if (mode == TetherMode.VPN) lookAtVpn() // a callback may be late
         await(FIRST_STATE_MS) { outgoing != null }
         val dns = synchronized(lock) { outgoing }?.let { connectivity.getLinkProperties(it)?.dnsServers }
         val servers = TetherPolicy.dnsServers(dns.orEmpty())
@@ -166,7 +171,7 @@ internal class TetherSession(
             val next = testNetworks.createTun(InetAddress.getByName(TUN_ADDRESS), TUN_PREFIX)
             tun = next
             testNetworks.publish(next, dns, life)
-            check(await(NETWORK_MS) { ownNetwork != null }) { "the test network did not appear" }
+            check(awaitOwnNetwork(next.name)) { "the test network did not appear" }
             made++
             val own = synchronized(lock) { ownNetwork }
             val took = SystemClock.elapsedRealtime() - began
@@ -180,6 +185,21 @@ internal class TetherSession(
             dropOwnNetwork()
         }
     }
+
+    /** Android may hold the callback back (see [look]), so between short waits this looks for itself. */
+    private fun awaitOwnNetwork(name: String): Boolean {
+        repeat((NETWORK_MS / NETWORK_LOOK_MS).toInt()) {
+            if (await(NETWORK_LOOK_MS) { ownNetwork != null }) return true
+            val found = networkOf(name) ?: return@repeat
+            synchronized(lock) { if (ownNetwork == null) ownNetwork = found }
+        }
+        return synchronized(lock) { ownNetwork != null }
+    }
+
+    /** Deprecated in favour of callbacks, which are what does not arrive here. To go once they do. */
+    @Suppress("DEPRECATION")
+    private fun networkOf(name: String): Network? =
+        connectivity.allNetworks.firstOrNull { connectivity.getLinkProperties(it)?.interfaceName == name }
 
     /** The connection tethering would take by itself, and did take if a try has already failed. */
     private fun phoneNetwork(): Network? {
@@ -290,11 +310,39 @@ internal class TetherSession(
 
     private val outgoingCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-            val isVpn = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-            useOutgoing(network.takeIf { isVpn == (mode == TetherMode.VPN) })
+            if (mode == TetherMode.VPN) {
+                lookAtVpn()
+            } else if (!isToldByApp) {
+                useOutgoing(network.takeIf { !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) })
+            }
         }
 
-        override fun onLost(network: Network) = useOutgoing(null)
+        override fun onLost(network: Network) {
+            if (mode == TetherMode.VPN) lookAtVpn() else if (!isToldByApp) useOutgoing(null)
+        }
+    }
+
+    /**
+     * From Android 16 on, the shell user is frozen like any idle app, and its network callbacks can come
+     * minutes late. The app is not, so it says when to look: at the VPN of this moment, or at the phone's
+     * own connection, which only the app can name. From any thread.
+     */
+    fun look(phoneNetwork: Long) {
+        if (isCancelled || isClosed) return
+        if (mode == TetherMode.VPN) {
+            lookAtVpn()
+        } else if (phoneNetwork >= 0) {
+            isToldByApp = true
+            useOutgoing(if (phoneNetwork == 0L) null else Network.fromNetworkHandle(phoneNetwork))
+        }
+    }
+
+    /** Read and used in one go, or an older answer from another thread could win. */
+    private fun lookAtVpn() = synchronized(lock) { useOutgoing(vpnNow()) }
+
+    /** The network this process goes out over if it is a VPN: only then does one cover it. */
+    private fun vpnNow(): Network? = connectivity.activeNetwork?.takeIf {
+        connectivity.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
     }
 
     /** At once and on the callback's thread, so nothing leaves over a network that is no longer meant. */
@@ -445,6 +493,7 @@ internal class TetherSession(
 
         const val FIRST_STATE_MS = 2_000L
         const val NETWORK_MS = 10_000L
+        const val NETWORK_LOOK_MS = 500L
         const val HOTSPOT_START_MS = 15_000L
         const val HOTSPOT_STOP_MS = 8_000L
         const val ROUTE_SETTLE_MS = 1_000L

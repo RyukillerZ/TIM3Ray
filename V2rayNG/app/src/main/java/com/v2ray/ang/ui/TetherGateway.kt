@@ -2,11 +2,14 @@ package com.v2ray.ang.ui
 
 import android.app.Application
 import android.os.Build
+import androidx.core.app.NotificationManagerCompat
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.hotspot.PerAppVpnRules
-import com.v2ray.ang.hotspot.EmbeddedBootstrap
+import com.v2ray.ang.hotspot.PairingCenter
+import com.v2ray.ang.hotspot.PairingService
+import com.v2ray.ang.hotspot.PairingState
 import com.v2ray.ang.hotspot.ShizukuGate
 import com.v2ray.ang.hotspot.ShizukuState
 import com.v2ray.ang.hotspot.TetherCenter
@@ -36,11 +39,16 @@ interface TetherGateway {
     fun isEmbedded(): Boolean
     fun setEmbedded(embedded: Boolean)
 
-    /** Built-in starter needs the device paired once over wireless debugging. */
+    /** Built-in starter: the phone was paired once over wireless debugging. */
     fun isPaired(): Boolean
 
-    /** Pairs with the phone using the six-digit code; null on success, else a short reason. */
-    suspend fun pair(code: String): String?
+    /** The one-time setup: runs in the background and takes the code in a notification. */
+    val pairing: Flow<PairingState>
+    fun startPairing()
+    fun enterCode(code: String)
+
+    /** Whether TIM3Ray may show notifications; without, the code has to be typed on the screen. */
+    fun canNotify(): Boolean
 
     fun start(mode: TetherMode)
     fun stop()
@@ -77,26 +85,25 @@ class DefaultTetherGateway(private val application: Application) : TetherGateway
     }
 
     override fun resolveShizuku() = ShizukuGate.resolve(application)
-    override fun isEmbedded(): Boolean = com.v2ray.ang.hotspot.EmbeddedTest.isManual() || MmkvManager.decodeSettingsBool(AppConfig.PREF_TIM3_TETHER_EMBEDDED, false)
+    override fun isEmbedded(): Boolean = MmkvManager.decodeSettingsBool(AppConfig.PREF_TIM3_TETHER_EMBEDDED, true)
 
     override fun setEmbedded(embedded: Boolean) {
         MmkvManager.encodeSettings(AppConfig.PREF_TIM3_TETHER_EMBEDDED, embedded)
     }
 
-    override fun isPaired(): Boolean = com.v2ray.ang.hotspot.EmbeddedTest.isManual() || MmkvManager.decodeSettingsBool(AppConfig.PREF_TIM3_TETHER_PAIRED, false)
+    override fun isPaired(): Boolean = MmkvManager.decodeSettingsBool(AppConfig.PREF_TIM3_TETHER_PAIRED, false)
 
-    override suspend fun pair(code: String): String? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return "needs Android 11+"
-        return when (val result = EmbeddedBootstrap.pair(application, code)) {
-            EmbeddedBootstrap.Result.Started -> {
-                MmkvManager.encodeSettings(AppConfig.PREF_TIM3_TETHER_PAIRED, true)
-                setEmbedded(true)
-                null
-            }
-            is EmbeddedBootstrap.Result.Failed -> result.detail
-            EmbeddedBootstrap.Result.NeedsPairing -> "no pairing service found"
-        }
+    override val pairing = PairingCenter.state
+
+    override fun startPairing() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) PairingService.start(application)
     }
+
+    override fun enterCode(code: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) PairingService.enter(application, code)
+    }
+
+    override fun canNotify(): Boolean = NotificationManagerCompat.from(application).areNotificationsEnabled()
 
     override fun start(mode: TetherMode) = TetherService.start(application, mode, isEmbedded())
     override fun stop() = TetherService.stop(application)

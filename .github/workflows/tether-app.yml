@@ -105,7 +105,7 @@ jobs:
         set -euo pipefail
         echo "sdk.dir=${ANDROID_HOME}" > local.properties; chmod 755 gradlew
         sed -i '10i\    ndkVersion = "29.0.14206865"' app/build.gradle.kts
-        ./gradlew testPlaystoreDebugUnitTest --tests "*TetherPolicyTest*" --tests "*PerAppVpnRulesTest*" --tests "*TetherViewModelTest*" --tests "*HotspotViewModelTest*"
+        ./gradlew testPlaystoreDebugUnitTest --tests "*TetherPolicyTest*" --tests "*PerAppVpnRulesTest*" --tests "*TetherViewModelTest*" --tests "*DebugSwitchTest*" --tests "*HotspotViewModelTest*"
         python3 - <<'PY'
         import glob, xml.etree.ElementTree as E
         for f in sorted(glob.glob("app/build/test-results/**/*.xml", recursive=True)):
@@ -142,7 +142,7 @@ jobs:
     needs: [pick, build]
     if: ${{ !cancelled() && (needs.build.result == 'success' || needs.pick.outputs.run != '') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:

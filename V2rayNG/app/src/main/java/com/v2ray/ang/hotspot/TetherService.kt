@@ -16,12 +16,14 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.handler.AppLocaleManager
+import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.helper.NotificationHelper
 import com.v2ray.ang.ui.TetherActivity
 import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -41,6 +43,8 @@ class TetherService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var mode: TetherMode? = null
+    /** Also read by the callbacks of [networks]. */
+    @Volatile
     private var helper: ITetherHelper? = null
     private var isBinding = false
     private var isEmbedded = false
@@ -50,6 +54,7 @@ class TetherService : Service() {
     private var isCleaningUp = false
     private var isEnded = false
     private var deadline: Job? = null
+    private var networks: TetherNetworks? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -59,7 +64,6 @@ class TetherService : Service() {
         when (intent?.action) {
             ACTION_START -> {
                 isEmbedded = intent.getBooleanExtra(EXTRA_EMBEDDED, false)
-                trace("onStart embedded=$isEmbedded mode=${intent.getIntExtra(EXTRA_MODE, 0)}")
                 TetherMode.of(intent.getIntExtra(EXTRA_MODE, 0))?.let(::startSharing) ?: endIfUnused()
             }
             ACTION_STOP -> stopSharing()
@@ -68,16 +72,12 @@ class TetherService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun trace(msg: String) {
-        if (BuildConfig.HOTSPOT_TEST) android.util.Log.w("TIM3Hotspot", "svc: $msg")
-    }
 
     private fun endIfUnused() {
         if (mode == null) end(TetherStatus())
     }
 
     private fun startSharing(wanted: TetherMode) {
-        trace("startSharing wanted=$wanted now=${TetherCenter.sharing.value.status.phase} helper=${helper!=null}")
         val now = TetherCenter.sharing.value.status.phase
         if (isCleaningUp || now == TetherPhase.STOPPING || (wanted == mode && now.isRunning)) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
@@ -119,26 +119,32 @@ class TetherService : Service() {
         }
     }
 
-    /** The embedded starter: the helper comes up as the shell user and hands its binder to TetherProvider. */
+    /** The built-in starter: the helper comes up as the shell user and hands its binder to TetherProvider. */
     private fun bindEmbedded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return endUnbound("needs Android 11")
         limit(EMBED_LIMIT_MS) { endUnbound("the built-in starter did not bring the helper up") }
         embedJob?.cancel()
-        // The shell helper hands its binder to TetherProvider, which drops it into EmbeddedHelper.
-        val waiter = scope.launch { onHelper(EmbeddedHelper.binders.first()) }
-        if (EmbeddedTest.isManual()) return // the test launches the starter itself
+        EmbeddedHelper.clear()
         embedJob = scope.launch {
-            val result = withContext(Dispatchers.IO) { EmbeddedBootstrap.start(applicationContext) }
-            if (result != EmbeddedBootstrap.Result.Started && helper == null) {
-                waiter.cancel()
-                val detail = (result as? EmbeddedBootstrap.Result.Failed)?.detail ?: "needs pairing"
-                endUnbound(detail)
+            launch { onHelper(EmbeddedHelper.binders.first()) }
+            when (val result = EmbeddedBootstrap.start(applicationContext)) {
+                EmbeddedBootstrap.Result.Started -> Unit
+                EmbeddedBootstrap.Result.NeedsWireless -> endUnbound("wireless debugging is off", TetherEnd.NEEDS_WIRELESS)
+                EmbeddedBootstrap.Result.NeedsPairing -> {
+                    MmkvManager.encodeSettings(AppConfig.PREF_TIM3_TETHER_PAIRED, false)
+                    PairingCenter.publish(PairingState.OFF)
+                    endUnbound("not paired", TetherEnd.NEEDS_PAIRING)
+                }
+
+                is EmbeddedBootstrap.Result.Failed -> endUnbound(result.detail)
             }
         }
     }
 
-    private fun endUnbound(detail: String) {
-        trace("endUnbound detail=$detail")
-        if (!isCleaningUp) return end(TetherStatus(end = TetherEnd.FAILED, detail = detail))
+    private fun endUnbound(detail: String, reason: TetherEnd = TetherEnd.FAILED) {
+        if (!isBinding) return
+        isBinding = false
+        if (!isCleaningUp) return end(TetherStatus(end = reason, detail = detail))
         // No helper to ask. The one that ended may still have turned the hotspot off: look for a while.
         deadline?.cancel()
         deadline = scope.launch {
@@ -177,7 +183,6 @@ class TetherService : Service() {
             cleanUp(ready)
             return
         }
-        trace("onHelper got binder; attaching")
         helper = ready
         TetherCenter.attach(ready)
         try {
@@ -185,7 +190,28 @@ class TetherService : Service() {
         } catch (e: Exception) {
             return onHelperLost(e.toString())
         }
-        mode?.let { ask(ready, it) }
+        mode?.let {
+            followNetworks(it)
+            ask(ready, it)
+        }
+    }
+
+    /** The helper may hear of network changes late, see [TetherNetworks]. */
+    private fun followNetworks(mode: TetherMode) {
+        networks?.stop()
+        networks = TetherNetworks(this, mode) { phoneNetwork ->
+            tellHelper(phoneNetwork)
+            // A VPN may be announced a moment before the helper is moved to it.
+            if (mode == TetherMode.VPN) scope.launch {
+                delay(SETTLE_MS)
+                tellHelper(phoneNetwork)
+            }
+        }.also { it.follow() }
+    }
+
+    /** One-way, so it does not wait for the helper. A dead one is noticed by its death link. */
+    private fun tellHelper(phoneNetwork: Long) {
+        runCatching { helper?.look(phoneNetwork) }
     }
 
     private fun ask(ready: ITetherHelper, wanted: TetherMode) {
@@ -206,7 +232,6 @@ class TetherService : Service() {
     }
 
     private fun onReport(status: TetherStatus) {
-        trace("onReport phase=${status.phase} end=${status.end} detail=${status.detail}")
         if (isEnded || isCleaningUp) return
         when (status.phase) {
             TetherPhase.OFF -> end(status)
@@ -221,7 +246,6 @@ class TetherService : Service() {
     /** The hotspot may still be on, now without the VPN: a new helper turns it off. */
     private fun onHelperLost(why: String) {
         if (isEnded || isCleaningUp || helper == null) return
-        trace("onHelperLost why=$why")
         LogUtil.e(AppConfig.TAG, "Hotspot: the helper ended by itself: $why (component=tim3-tether)")
         helper = null
         TetherCenter.attach(null)
@@ -253,13 +277,21 @@ class TetherService : Service() {
     }
 
     private fun end(status: TetherStatus) {
-        trace("end end=${status.end} detail=${status.detail}")
         if (isEnded) return
         isEnded = true
         deadline?.cancel()
         LogUtil.i(AppConfig.TAG, "Hotspot: sharing ended (${status.end}) ${status.detail} (component=tim3-tether)")
+        val running = letGo()
+        if (!isEmbedded) return finish(status)
+        if (mode != null) show(TetherStatus(TetherPhase.STOPPING))
+        scope.launch {
+            leaveBuiltIn(applicationContext, running)
+            finish(status)
+        }
+    }
+
+    private fun finish(status: TetherStatus) {
         TetherCenter.publish(TetherCenter.Sharing(mode, status))
-        release()
         stopForeground(STOP_FOREGROUND_REMOVE)
         // The user is not looking at the screen when these happen, and each needs a look.
         val notice = TetherText.endNotice(status.end)
@@ -270,25 +302,21 @@ class TetherService : Service() {
         stopSelf()
     }
 
-    private fun release() {
-        trace("release embedded=$isEmbedded helper=${helper!=null}")
+    /** @return the helper that was held; the built-in one still has to be told to go. */
+    private fun letGo(): ITetherHelper? {
         val running = helper
         helper = null
         TetherCenter.attach(null)
-        if (isEmbedded && running != null) {
-            // The embedded shell helper has no bind to drop; ask it to exit so nothing lingers.
-            scope.launch(Dispatchers.IO) { runCatching { running.destroy() } }
-        }
+        networks?.let { runCatching { it.stop() } }
+        networks = null
         unbind()
+        return running
     }
 
     private fun unbind() {
         embedJob?.cancel()
         embedJob = null
-        if (isEmbedded) {
-            EmbeddedHelper.clear()
-            return
-        }
+        if (isEmbedded) return EmbeddedHelper.clear()
         try {
             // The first call ends the helper, the second lets go of this connection object.
             Shizuku.unbindUserService(helperArgs(), connection, true)
@@ -299,10 +327,11 @@ class TetherService : Service() {
     }
 
     override fun onDestroy() {
-        trace("onDestroy isEnded=$isEnded")
         if (!isEnded) {
             isEnded = true
-            release()
+            val running = letGo()
+            // Outlives the service on purpose: a hotspot and USB debugging left on are worse. It is short.
+            if (isEmbedded) CoroutineScope(NonCancellable).launch { leaveBuiltIn(applicationContext, running) }
             TetherCenter.publish(TetherCenter.Sharing(mode, TetherStatus(end = TetherEnd.USER)))
         }
         scope.cancel()
@@ -347,6 +376,13 @@ class TetherService : Service() {
     private fun notifications() = getSystemService(SystemNotificationManager::class.java)
 
     companion object {
+        /** The helper turns the hotspot off if it is still on and leaves; only then USB debugging goes off. */
+        private suspend fun leaveBuiltIn(context: Context, helper: ITetherHelper?) =
+            withContext(Dispatchers.IO + NonCancellable) {
+                runCatching { helper?.destroy() } // throws as the process ends
+                DebugSwitch.turnOff(context)
+            }
+
         private const val ACTION_START = "com.v2ray.ang.hotspot.START"
         private const val ACTION_STOP = "com.v2ray.ang.hotspot.STOP"
         private const val EXTRA_MODE = "mode"
@@ -365,7 +401,8 @@ class TetherService : Service() {
         private const val START_LIMIT_MS = 120_000L
         private const val STOP_LIMIT_MS = 40_000L
         private const val CLEAN_UP_LIMIT_MS = 30_000L
-        private const val EMBED_LIMIT_MS = 60_000L
+        private const val EMBED_LIMIT_MS = 90_000L
+        private const val SETTLE_MS = 1_000L
 
         private fun intent(context: Context, action: String) =
             Intent(context, TetherService::class.java).setAction(action)

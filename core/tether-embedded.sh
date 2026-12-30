@@ -1,13 +1,14 @@
 #!/bin/bash
-# End-to-end test of the BUILT-IN hotspot starter (no Shizuku app) with the real APK on an emulator.
+# End-to-end test of the BUILT-IN hotspot (no Shizuku app) with the real APK on an emulator, the way a user
+# does it: the real setup with Android's six-digit code typed in the notification, then the hotspot with
+# Wi-Fi off, USB debugging that goes on and off with it, and everything that can go wrong in between.
 #
-# The only thing that differs from the Shizuku path is how the shell-uid helper is started and how it
-# hands its binder back to the app: here the app would run libtim3starter.so over its own paired adb,
-# and BootstrapMain hands the binder to TetherProvider. Emulators have no Wi-Fi and the harness cannot
-# type Android's pairing code, so a TIM3Ray Uji build set with `debug.tim3.embedded=1` treats the
-# built-in transport as paired and simply waits for that binder; this test launches the starter itself
-# as the shell user (uid 2000, shell SELinux domain) -- exactly the process the app's own adb would
-# spawn. Everything after the handover (test network, helper, Go engine, tethering) is the shared path.
+# Differences from a phone, both named by `debug.tim3.*` properties that only this build reads: the
+# emulator has no Wi-Fi hotspot, so an Ethernet one is shared with a network namespace as the device; and
+# adbd keeps port 5555, through which this test talks to the emulator.
+#
+# TIM3Ray really turns USB debugging off, which cuts this test off too. guard.sh runs outside adbd, notes
+# what Android looked like at that moment, and lets the test back in.
 #
 # usage: tether-embedded.sh <apk> <server-xray> <static-busybox>
 set -u
@@ -58,10 +59,12 @@ import re, sys, xml.etree.ElementTree as ET
 try: root = ET.parse("ui.xml").getroot()
 except Exception: sys.exit(1)
 want = sys.argv[1].lower()
-for n in root.iter("node"):
-    if want in ((n.get("text") or "") + "\n" + (n.get("content-desc") or "")).lower():
-        x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
-        print((x1 + x2) // 2, (y1 + y2) // 2); sys.exit(0)
+words = lambda n: [(n.get("text") or "").lower(), (n.get("content-desc") or "").lower()]
+for fits in (lambda n: want in words(n), lambda n: any(want in w for w in words(n))):  # exact first
+    for n in root.iter("node"):
+        if fits(n):
+            x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
+            print((x1 + x2) // 2, (y1 + y2) // 2); sys.exit(0)
 sys.exit(1)
 PY
 dump(){ adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > ui.xml 2>/dev/null; }
@@ -80,28 +83,28 @@ why(){ # what Android itself says when something died
   echo "  system_server: was ${SYS0:-?}, now $(system_pid)"
   adb logcat -d -b crash 2>/dev/null | grep -v "^---" | head -60 | cut -c1-230 | sed 's/^/    crash: /'
   adb logcat -d 2>/dev/null | grep -E "FATAL EXCEPTION IN SYSTEM|TetheringService|Tethering:|EthernetTether|am_kill|Killing .*my.tim3|has died|Force stopping|TestNetwork|DEBUG +:" | tail -40 | cut -c1-230 | sed 's/^/    sys: /'; }
-helper_pid(){ adb shell "pidof tim3_hotspot; pidof $PKG:hotspot" 2>/dev/null | tr -d '\r' | awk '{print $1; exit}'; }
+helper_pid(){ r "pidof tim3_hotspot; pidof $PKG:hotspot" 2>/dev/null | tr -d '\r' | awk '{print $1; exit}'; }
 helper_up(){ [ -n "$(helper_pid)" ]; }
 tun_up(){ adb shell ip -o link 2>/dev/null | grep -qE "^[0-9]+: tun[0-9]+"; }
 testtun_up(){ adb shell ip -o link 2>/dev/null | grep -qE "^[0-9]+: testtun[0-9]+"; }
 hotspot_ip(){ adb shell ip -o -4 addr show dev $IF 2>/dev/null | awk '{print $4}'; }
 hotspot_on(){ [ -n "$(hotspot_ip)" ]; }
-open_screen(){ adb shell am start -W --activity-clear-task -n $PKG/com.v2ray.ang.ui.TetherActivity >/dev/null 2>&1; sleep 1; }
+open_screen(){ r "am start -W --activity-clear-task -n $PKG/com.v2ray.ang.ui.TetherActivity" >/dev/null 2>&1; sleep 1; }
 
-# ---- the built-in starter: what the app's own paired adb would run, as uid 2000 in the shell domain ----
-STARTER=; APKSRC=; VC=
-find_starter(){
-  STARTER=$(adb shell "ls /data/app/*/$PKG*/lib/x86_64/libtim3starter.so 2>/dev/null; find /data/app -name libtim3starter.so 2>/dev/null" | tr -d '\r' | grep -m1 .)
-  APKSRC=$(adb shell pm path $PKG | grep base.apk | head -1 | sed 's/package://;s/\r//')
-  VC=$(adb shell dumpsys package $PKG | grep -m1 versionCode | tr -d '\r' | sed 's/.*versionCode=//;s/ .*//')
-}
-start_helper(){ # run the starter; BootstrapMain hands its binder to TetherProvider -> EmbeddedHelper
-  [ -n "$STARTER" ] || find_starter
-  adb shell "su 2000 runcon u:r:shell:s0 sh -c '$STARTER --apk=$APKSRC --pkg=$PKG --v=$VC'" 2>&1 | tail -4 | sed 's/^/    starter: /'
-}
-choose_direct(){ adb shell input swipe 160 560 160 150 400; sleep 1; tap "Kongsi data telefon terus"; sleep 1; adb shell input swipe 160 150 160 600 400; sleep 1; }
-turn_on(){ # the app waits for the binder (manual mode), so start the helper right after the tap
-  tap "Turn on hotspot"; sleep 1; start_helper; }
+r(){ adb shell "su 0 sh -c $(printf '%q' "$*")"; }   # as root; adbd itself runs as the shell user, as on a phone
+# After adbd was away: until the emulator answers again.
+back(){ local i; for i in $(seq 1 "${1:-60}"); do adb reconnect offline >/dev/null 2>&1
+  [ "$(timeout 5 adb shell echo hi 2>/dev/null | tr -d '\r')" = hi ] && { sleep 1; return 0; }; sleep 1; done; echo "  the emulator does not answer"; return 1; }
+G=/data/local/tmp/guard.log
+notes(){ r "cat $G 2>/dev/null" | tr -d '\r' | sed 's/^/    guard: /'; }
+note_new(){ r ": > $G"; }
+noted(){ r "cat $G" 2>/dev/null | grep -qE "$1"; }
+debugging_off_noted(){ noted "adbd gone: usb=0 wireless=0 helper=none"; }
+tap_later(){ dump; local xy; xy=$(python3 ui.py "$1") || return 1; r "echo $xy > /data/local/tmp/guard.tap"; }
+
+choose_direct(){ tap "Kongsi data telefon terus"; sleep 1; }
+turn_on(){ tap "Turn on hotspot"; sleep 2; back 60; }
+turn_off(){ tap "Turn off"; sleep 6; back 60; }
 
 vpn_on(){
   local link enc; link="vless://$U@10.0.2.2:$PA?type=tcp&security=none&encryption=none#tether"
@@ -112,12 +115,12 @@ vpn_on(){
 vpn_off(){ adb shell am broadcast -a $PKG.action.service -p $PKG --ei key 4 >/dev/null 2>&1; wait_for 20 not tun_up; }
 
 NS=
-cli(){ adb shell "/data/local/tmp/busybox nsenter --net=/proc/$NS/ns/net $*" 2>&1 | tr -d '\r'; }
-plug(){
-  adb shell "ip link del $IF 2>/dev/null; pkill -f 'sleep 99999'; true"
-  adb shell "rm -f /data/local/tmp/ns.pid; unshare -n -- sh -c 'echo \$\$ > /data/local/tmp/ns.pid; exec sleep 99999' >/dev/null 2>&1 &"
-  sleep 1; NS=$(adb shell cat /data/local/tmp/ns.pid | tr -d '\r')
-  adb shell "ip link add $IF type veth peer name cli0 && ip link set cli0 netns $NS && ip link set $IF up"
+cli(){ r "/data/local/tmp/busybox nsenter --net=/proc/$NS/ns/net $*" 2>&1 | tr -d '\r'; }
+plug(){ # the holder leaves adbd's group, or it would end with adbd
+  r "ip link del $IF 2>/dev/null; pkill -f 'sleep 99999'; rm -f /data/local/tmp/ns.pid; true"
+  r "setsid unshare -n sh -c 'echo \$\$ > /sys/fs/cgroup/cgroup.procs; echo \$\$ > /data/local/tmp/ns.pid; exec sleep 99999' >/dev/null 2>&1 &"
+  sleep 1; NS=$(r "cat /data/local/tmp/ns.pid" | tr -d '\r')
+  r "ip link add $IF type veth peer name cli0 && ip link set cli0 netns $NS && ip link set $IF up"
   cli "ip link set lo up"; cli "ip link set cli0 up"
 }
 join(){ cli "/data/local/tmp/busybox udhcpc -i cli0 -n -q -t 8 -T 2 -s /data/local/tmp/dhcp.sh" | tail -3 | sed 's/^/    dhcp: /'
@@ -152,34 +155,98 @@ adb shell "setprop sys.boot_completed 0; stop; sleep 2; start"
 wait_for 180 sh -c "[ \"\$(adb shell getprop sys.boot_completed | tr -d '\r')\" = 1 ]"; sleep 10
 adb shell input keyevent 82
 adb shell appops set $PKG ACTIVATE_VPN allow
-adb shell setprop debug.tim3.tether.type 5       # test-network datapath, as the emulator needs
-adb shell setprop debug.tim3.embedded 1          # built-in transport, manual (test) handover
+adb shell setprop debug.tim3.tether.type 5     # an Ethernet hotspot
+adb shell setprop debug.tim3.adb.port 5555     # the port this test comes in by
 adb shell setenforce 1; echo "  SELinux: $(adb shell getenforce)"
-find_starter; echo "  starter: ${STARTER:-NOT FOUND}; apk: $APKSRC; versionCode: $VC"
-check "the built-in starter is packaged in the APK" [ -n "$STARTER" ]
-plug; sleep 3; echo "  namespace pid: ${NS:-none}"
+cat > guard.sh <<'SH'
+#!/system/bin/sh
+echo $$ > /sys/fs/cgroup/cgroup.procs
+T=/data/local/tmp; L=$T/guard.log
+while :; do
+  sleep 1
+  pidof adbd >/dev/null && continue
+  usb=$(settings get global adb_enabled)
+  [ "$usb" = 0 ] || continue          # only a restart of adbd
+  echo "adbd gone: usb=$usb wireless=$(settings get global adb_wifi_enabled) helper=$(pidof tim3_hotspot || echo none) hotspot=[$(ip -o -4 addr show dev eth5 2>/dev/null | awk '{print $4}')]" >> $L
+  # what a user does next, while debugging is off: tap a button of the app
+  if [ -f $T/guard.tap ]; then sleep 2; input tap $(cat $T/guard.tap); rm -f $T/guard.tap; echo "tapped" >> $L; echo 60 > $T/guard.wait; fi
+  wait=3; [ -f $T/guard.wait ] && wait=$(cat $T/guard.wait); rm -f $T/guard.wait
+  n=0; while [ $n -lt $wait ] && ! pidof adbd >/dev/null; do sleep 1; n=$((n+1)); done
+  if pidof adbd >/dev/null; then echo "adbd back by the app after $n s" >> $L
+  else settings put global adb_enabled 1; echo "adbd back by the test" >> $L; fi
+done
+SH
+adb push guard.sh /data/local/tmp/guard.sh >/dev/null
+adb unroot >/dev/null 2>&1; sleep 4; back 60; echo "  adbd runs as: $(adb shell id -u | tr -d '\r'); root through su: $(r id -u | tr -d '\r')"
+r "setsid sh /data/local/tmp/guard.sh >/dev/null 2>&1 &"
+plug; sleep 2; echo "  namespace pid: ${NS:-none}"
 
-# ---- 1. the handover itself: tap Turn on, run the starter, the helper must appear and VPN hotspot come up ----
+# ---- 1. the setup, as a user does it ----
+adb shell settings put global development_settings_enabled 1
+adb shell svc wifi enable; wait_for 40 sh -c "adb shell cmd wifi status | grep -q 'connected to'"; adb shell cmd wifi status | head -2 | sed 's/^/  /'
 adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 6; adb shell input keyevent HOME; sleep 1
+note_new; open_screen
+check "a new install offers the setup" says "Set up (once)"
+shot 0-setup
+tap "Set up (once)"; sleep 4; shot 1-settings
+code_dialog(){ # Wireless debugging on, then Android's pairing dialog
+  dump; python3 ui.py "Pair device with pairing code" >/dev/null || { tap "Wireless debugging"; sleep 2; }
+  dump; if ! python3 ui.py "Pair device with pairing code" >/dev/null; then
+    tap "Use wireless debugging" || tap "wireless debugging"; sleep 2; dump
+    python3 ui.py "Always allow on this network" >/dev/null && tap "Always allow on this network"
+    dump; python3 ui.py "Allow" >/dev/null && { X=$(python3 - <<'PY'
+import re, xml.etree.ElementTree as ET
+for n in ET.parse("ui.xml").getroot().iter("node"):
+    if n.get("text") == "Allow":
+        a, b, c, d = map(int, re.findall(r"\d+", n.get("bounds"))); print((a + c) // 2, (b + d) // 2); break
+PY
+); [ -n "$X" ] && adb shell input tap $X; sleep 2; }
+  fi
+  tap "Pair device with pairing code"; sleep 2; dump
+  CODE=$(grep -oE 'text="[0-9]{6}"' ui.xml | head -1 | tr -dc 0-9); [ ${#CODE} = 6 ]
+}
+check "Android's pairing dialog shows a code" code_dialog
+shot 2-dialog
+type_code(){ adb shell cmd statusbar expand-notifications; sleep 2; tap "Enter code" || return 1; sleep 1
+  adb shell input text "$1"; sleep 1; shot "$2"; adb shell input keyevent 66; sleep 1; adb shell cmd statusbar collapse; }
+wrong_told(){ adb shell dumpsys notification --noredact 2>/dev/null | grep -q "That code did not work"; }
+notified(){ adb shell dumpsys notification --noredact 2>/dev/null | grep -q "Type the six digits"; }
+check "the notification asks for the code" wait_for 20 notified
+type_code 000000 3-wrong
+check "a wrong code is told, and the setup goes on" wait_for 20 wrong_told
+adb shell input keyevent BACK; sleep 1
+check "a new dialog shows a new code" code_dialog
+wait_for 20 notified
+type_code "$CODE" 4-code
+sleep 10; back 60
+paired(){ adb shell dumpsys package $PKG | grep -q "WRITE_SECURE_SETTINGS: granted=true"; }
+check "the right code: TIM3Ray may switch debugging" wait_for 40 paired
+wait_for 40 debugging_off_noted; notes
+check "after the setup USB and wireless debugging are off (a bank app would run)" debugging_off_noted
+check "adbd keeps a port for later" [ "$(adb shell getprop service.adb.tcp.port | tr -d '\r')" = 5555 ]
+adb logcat -d | grep -E "GoLog|v2ray.ang" | grep -iE "tim3-embedded|starter" | tail -8 | cut -c1-240 | sed 's/^/    app: /'
+
+# ---- 2. the hotspot, now without any Wi-Fi ----
+adb shell svc wifi disable; sleep 3
 check "the VPN connects" vpn_on
-shell_get(){ adb shell "su 2000 /data/local/tmp/busybox wget -q -T 6 -O /dev/null http://93.184.215.14/$1"; }
-shell_get control >/dev/null 2>&1; grep -qx /control web.log && echo "  (shell traffic routes via the VPN)" || echo "  (note: shell-uid routing check skipped; the device-through-VPN check below is the real proof)"
 open_screen
 SYS0=$(system_pid)
-check "the screen shows the built-in transport paired and ready" says "Turn on hotspot"
-turn_on
-check "built-in starter: the helper process appears" wait_for 40 helper_up
-echo "  helper: pid $(helper_pid) uid $(adb shell stat -c %u /proc/$(helper_pid) 2>/dev/null | tr -d '\r')"
-check "Full VPN: the hotspot comes on via the built-in starter" wait_for 60 says "Full VPN ·"
-shot 1-vpn-on; helper_log 20
+check "the screen is ready to turn on" says "Turn on hotspot"
+shot 5-ready
+T0=$(date +%s); turn_on
+check "Wi-Fi off: the helper process appears" wait_for 40 helper_up
+echo "  helper: pid $(helper_pid) uid $(r "stat -c %u /proc/$(helper_pid)" 2>/dev/null | tr -d '\r')"
+check "Full VPN: the hotspot comes on" wait_for 60 says "Full VPN ·"
+echo "  on after $(( $(date +%s) - T0 )) s"
+shot 6-vpn-on; helper_log 20
 check "a device joins and gets an address" join
 check "the screen counts it" wait_for 15 says "1 device"
 check "Full VPN: the device's request goes through the VPN" wait_for 3 via_vpn vpn1
-U1=$(cli "/system/bin/sh -c '(echo tim3; sleep 2) | /system/bin/nc -u -q 3 -W 5 93.184.215.14 9999'" | head -1)
-check "Full VPN: UDP goes there and back ($U1)" [ "$U1" = "echo:tim3" ]
-[ $fail = 0 ] || { echo "EMBEDDED TEST: FAILED (stopped after the handover part)"; helper_log 60; why; adb shell dumpsys tethering | head -40; exit 1; }
+udp(){ printf "(echo tim3; sleep 2) | /system/bin/nc -u -q 3 -W 5 93.184.215.14 9999\n" > udp.sh; adb push udp.sh /data/local/tmp/udp.sh >/dev/null; cli "/system/bin/sh /data/local/tmp/udp.sh" | head -1; }
+U1=$(udp); check "Full VPN: UDP goes there and back ($U1)" [ "$U1" = "echo:tim3" ]
+[ $fail = 0 ] || { echo "EMBEDDED TEST: FAILED (stopped after the first part)"; notes; helper_log 60; why; adb shell dumpsys tethering | head -40; exit 1; }
 
-# ---- 2. the VPN drops: no leak, then recovery ----
+# ---- 3. the VPN drops: no leak, then recovery ----
 vpn_off; open_screen
 check "VPN off: the screen says it is waiting" wait_for 10 says "Waiting for the VPN"
 check "VPN off: nothing of the device gets out" not leaks
@@ -187,8 +254,8 @@ check "VPN off: the hotspot itself stays on" hotspot_on
 vpn_on
 check "VPN back: the device works again" wait_for 5 via_vpn vpn2
 
-# ---- 3. idle battery cost (the top goal) ----
-ticks(){ adb shell cat /proc/$1/stat 2>/dev/null | sed 's/.*) //' | awk '{print $12+$13}'; }
+# ---- 4. idle battery cost (the top goal) ----
+ticks(){ r "cat /proc/$1/stat" 2>/dev/null | sed 's/.*) //' | awk '{print $12+$13}'; }
 idle_cost(){
   local h m; h=$(helper_pid); m=$(adb shell pidof $PKG | tr -d '\r')
   adb shell input keyevent HOME; adb shell input keyevent SLEEP; sleep 15
@@ -204,38 +271,73 @@ check "idle: the helper uses at most 100 ms CPU a minute" [ "${IDLE_CPU:-999}" -
 check "idle: the app uses at most 200 ms CPU a minute" [ "${IDLE_APP:-999}" -le 200 ]
 check "idle: no wake locks, no alarms" [ "${IDLE_HELD:-9}" = 0 ]
 
-# ---- 4. throughput ----
+# ---- 5. throughput ----
 speed(){ local h t0 t1 c0 c1 n; h=$(helper_pid); c0=$(ticks $h); t0=$(date +%s%N)
   n=$(cli "sh -c '/data/local/tmp/busybox wget -q -T 60 -O - \"$2?big=41943040\" | wc -c'" | tail -1); t1=$(date +%s%N); c1=$(ticks $h)
   echo "  speed ($1): $n bytes in $(( (t1-t0)/1000000 )) ms, helper CPU $(( (c1-c0)*10 )) ms"; [ "$n" = 41943040 ]; }
 check "Full VPN: a 40 MB download arrives whole" speed "Full VPN" http://93.184.215.14/
 
-# ---- 5. off is clean ----
+# ---- 6. off is clean, and debugging goes with it; on again brings it back ----
 off_clean(){ not hotspot_on && not helper_up && not testtun_up; }
-open_screen; tap "Turn off"
+open_screen; note_new; turn_off
 check "off: hotspot, helper and test network are gone" wait_for 30 off_clean
+check "off: USB debugging went off, after the helper had left" debugging_off_noted
 check "off: the VPN is untouched" tun_up
 check "off: no service left" not sh -c "adb shell dumpsys activity services $PKG | grep -q TetherService"
+sleep 1; shot 7-off
+tap_later "Turn on hotspot"; note_new
+# debugging is on again for this test only: turn it off from outside, then the guard taps the button
+r "setsid sh -c 'sleep 2; settings put global adb_enabled 0' >/dev/null 2>&1 &"; sleep 12; back 90
+check "debugging off, one tap: TIM3Ray turns it on by itself" noted "back by the app"
+check "and the hotspot comes on" wait_for 60 says "Full VPN ·"
+notes
 
-# ---- 6. Direct, and a fresh starter run brings the helper back after off ----
+# ---- 7. debugging turned off by hand while the hotspot is on: no hotspot without the VPN ----
+join; note_new; r "echo 45 > /data/local/tmp/guard.wait"
+T0=$(date +%s); r "setsid sh -c 'sleep 2; settings put global adb_enabled 0' >/dev/null 2>&1 &"; sleep 8; back 90
+check "debugging turned off by hand: the hotspot is turned off" wait_for 40 not hotspot_on
+echo "  off after about $(( $(date +%s) - T0 )) s"; sleep 6; back 30; notes
+check "and nothing is left running" wait_for 20 off_clean
+check "the screen says why" says "Hotspot turned off"
+
+# ---- 8. Direct ----
 choose_direct; turn_on
-check "Direct: the hotspot comes on via a fresh starter run" wait_for 60 says "Direct ·"
+check "Direct: the hotspot comes on" wait_for 60 says "Direct ·"
 check "Direct: a device joins" join
 check "Direct: its traffic goes past the VPN" wait_for 3 via_direct direct1
 get "http://93.184.215.14/direct-not-vpn" 5 >/dev/null
 check "Direct: nothing of it goes through the VPN" not grep -q direct-not-vpn web.log
 vpn_off
 check "Direct: goes on when the VPN is off" via_direct direct2
-tap "Turn off"; wait_for 30 off_clean
 
-# ---- 7. helper killed: the hotspot ends; a new starter run restarts it ----
-vpn_on; open_screen; choose_direct; turn_on; wait_for 60 says "Direct ·"; join
-adb shell kill -9 "$(helper_pid)"
+# ---- 9. the helper dies, then the app ----
+r "kill -9 $(helper_pid)"; sleep 5; back 60
 check "helper killed: the hotspot is turned off" wait_for 40 not hotspot_on
-sleep 2; check "helper killed: nothing left running" wait_for 20 off_clean
+sleep 5; back 30; check "helper killed: nothing left running" wait_for 20 off_clean
 turn_on
-check "and it starts again with a fresh starter run" wait_for 60 says "Direct ·"
-tap "Turn off"; wait_for 30 off_clean
+check "and it starts again" wait_for 60 says "Direct ·"
+note_new; adb shell am force-stop $PKG; sleep 6; back 60
+check "app killed: the hotspot and the helper are gone" wait_for 40 off_clean
+check "app killed: debugging went off too" wait_for 10 debugging_off_noted
+notes
+
+# ---- 10. after a restart of the phone (Android's counter moved on, so the port counts as gone) ----
+BOOT=$(adb shell settings get global boot_count | tr -d '\r')
+open_screen; turn_on; wait_for 60 says "Direct ·"; note_new
+r "settings put global boot_count $((BOOT + 1))"
+adb shell am force-stop $PKG; sleep 6; back 60
+r "am broadcast -a android.intent.action.BOOT_COMPLETED -n $PKG/com.v2ray.ang.receiver.BootReceiver" >/dev/null 2>&1; sleep 4; back 30
+open_screen; tap "Turn on hotspot"; sleep 25; back 60
+check "restarted, no Wi-Fi: the screen asks for Wi-Fi" wait_for 20 says "Join a Wi-Fi"
+shot 8-restart
+adb shell svc wifi enable; wait_for 40 sh -c "adb shell cmd wifi status | grep -q 'connected to'"; sleep 3
+tap "Turn on hotspot"; sleep 8; back 60
+if wait_for 40 says "Direct ·"; then echo "OK   restarted, on Wi-Fi: one tap is enough (Android $(adb shell getprop ro.build.version.sdk | tr -d '\r'))"
+else echo "INFO restarted, on Wi-Fi: Android wants Wireless debugging turned on by hand"; screen | cut -c1-300; echo
+  code_free(){ tap "Open Wireless debugging"; sleep 3; tap "Wireless debugging"; sleep 2; dump; python3 ui.py "Pair device with pairing code" >/dev/null || { tap "Use wireless debugging"; sleep 3; }; }
+  code_free; open_screen; tap "Turn on hotspot"; sleep 8; back 60
+  check "restarted, Wireless debugging on: the hotspot comes on without pairing again" wait_for 60 says "Direct ·"; fi
+turn_off; wait_for 30 off_clean
 
 check "Android itself never restarted" [ "$SYS0" = "$(system_pid)" ]
 echo "  crashes: $(adb logcat -d -b crash | grep -c "$PKG")"

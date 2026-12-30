@@ -1,11 +1,20 @@
 package com.v2ray.ang.ui
 
+import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
@@ -25,7 +34,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -53,12 +61,16 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.extension.toTrafficString
+import com.v2ray.ang.hotspot.PairingService
+import com.v2ray.ang.hotspot.PairingState
 import com.v2ray.ang.hotspot.ShizukuState
 import com.v2ray.ang.hotspot.TetherEnd
 import com.v2ray.ang.hotspot.TetherMode
@@ -67,20 +79,26 @@ import com.v2ray.ang.hotspot.TetherText
 import com.v2ray.ang.ui.base.BaseComponentActivity
 import com.v2ray.ang.ui.compose.AppDivider
 import com.v2ray.ang.ui.compose.AppTopBar
+import com.v2ray.ang.ui.compose.CollapsiblePreferenceGroupHeader
 import com.v2ray.ang.ui.compose.NavigationBarsSpacer
 import com.v2ray.ang.ui.compose.PreferenceGroupHeader
 import com.v2ray.ang.ui.compose.SettingsMenuItem
 import com.v2ray.ang.ui.compose.colorFabActive
 import com.v2ray.ang.ui.compose.colorFabInactiveDark
+import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 /**
  * TIM3Ray "Hotspot without setup": devices only join the phone's hotspot. Full VPN carries them
- * through the VPN, Direct straight over the phone's own data. Works through Shizuku.
+ * through the VPN, Direct straight over the phone's own data. Works by itself, or through Shizuku.
  */
 class TetherActivity : BaseComponentActivity() {
 
     private val viewModel: TetherViewModel by viewModels()
+
+    /** Whatever the answer: without notifications the code is typed on this screen instead. */
+    private val setupPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { beginSetup() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -89,15 +107,29 @@ class TetherActivity : BaseComponentActivity() {
         }
     }
 
-    private fun openDeveloperOptions() {
-        val candidates = listOf(
-            Intent("android.settings.APPLICATION_DEVELOPMENT_SETTINGS"),
-            Intent(android.provider.Settings.ACTION_SETTINGS),
-        )
-        for (intent in candidates) {
+    private fun setUp() {
+        val wanted = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
+            // The search for Android's pairing dialog
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) add(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        }.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        if (wanted.isEmpty()) beginSetup() else setupPermissions.launch(wanted.toTypedArray())
+    }
+
+    private fun beginSetup() {
+        viewModel.startSetup()
+        openWirelessDebugging()
+    }
+
+    /** Developer options, at Wireless debugging. Where they are still hidden, Android says so. */
+    private fun openWirelessDebugging() {
+        val intent = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+            .putExtra(":settings:fragment_args_key", "toggle_adb_wireless")
+        for (next in listOf(intent, Intent(Settings.ACTION_SETTINGS))) {
             try {
-                startActivity(intent); return
-            } catch (_: Exception) {
+                return startActivity(next)
+            } catch (e: ActivityNotFoundException) {
+                LogUtil.w(AppConfig.TAG, "Hotspot: no such settings screen (component=tim3-embedded)", e)
             }
         }
     }
@@ -110,11 +142,12 @@ class TetherActivity : BaseComponentActivity() {
             onBackClick = { finish() },
             onChooseMode = viewModel::chooseMode,
             onChooseTransport = viewModel::chooseTransport,
-            onPair = viewModel::pair,
+            onSetUp = ::setUp,
+            onEnterCode = viewModel::enterCode,
             onStart = viewModel::start,
             onStop = viewModel::stop,
             onResolveShizuku = viewModel::resolveShizuku,
-            onOpenDeveloperOptions = { openDeveloperOptions() },
+            onOpenWirelessDebugging = ::openWirelessDebugging,
         )
     }
 }
@@ -125,11 +158,12 @@ fun TetherScreen(
     onBackClick: () -> Unit,
     onChooseMode: (TetherMode) -> Unit,
     onChooseTransport: (Boolean) -> Unit,
-    onPair: (String) -> Unit,
+    onSetUp: () -> Unit,
+    onEnterCode: (String) -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onResolveShizuku: () -> Unit,
-    onOpenDeveloperOptions: () -> Unit,
+    onOpenWirelessDebugging: () -> Unit,
 ) {
     Scaffold(
         contentWindowInsets = WindowInsets(0),
@@ -139,47 +173,33 @@ fun TetherScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
         ) {
             if (!state.isSupported) {
                 TetherNote(stringResource(R.string.tim3_tether_unsupported))
                 return@Column
             }
-            TetherStatusCard(state, onStart, onStop)
-
-            // How TIM3Ray controls the hotspot: built-in (no Shizuku app) or the Shizuku app.
-            if (state.canChooseTransport || !state.transportReady) {
-                PreferenceGroupHeader(stringResource(R.string.tim3_tether_transport_title))
-                Column(Modifier.selectableGroup()) {
-                    TetherModeRow(
-                        title = stringResource(R.string.tim3_tether_transport_builtin),
-                        summary = stringResource(R.string.tim3_tether_transport_builtin_summary),
-                        isSelected = state.isEmbedded,
-                        isEnabled = state.canChooseTransport,
-                        onSelect = { onChooseTransport(true) },
-                    )
-                    TetherModeRow(
-                        title = stringResource(R.string.tim3_tether_transport_shizuku),
-                        summary = stringResource(R.string.tim3_tether_transport_shizuku_summary),
-                        isSelected = !state.isEmbedded,
-                        isEnabled = state.canChooseTransport,
-                        onSelect = { onChooseTransport(false) },
+            TetherStatusCard(state, onSetUp, onStart, onStop)
+            if (state.needsSetup) SetupSteps(state, onEnterCode)
+            if (state.needsWireless) {
+                SettingsMenuItem(
+                    icon = painterResource(R.drawable.ic_settings_24dp),
+                    title = stringResource(R.string.tim3_tether_open_wireless),
+                    subtitle = stringResource(R.string.tim3_tether_open_wireless_summary),
+                    onClick = onOpenWirelessDebugging,
+                )
+            }
+            if (!state.isEmbedded) {
+                shizukuHint(state)?.let { (title, summary) ->
+                    SettingsMenuItem(
+                        icon = painterResource(R.drawable.ic_lock_24dp),
+                        title = stringResource(title),
+                        subtitle = stringResource(summary),
+                        onClick = onResolveShizuku,
                     )
                 }
-                AppDivider()
-                if (state.isEmbedded) {
-                    EmbeddedSetup(state, onPair, onOpenDeveloperOptions)
-                } else {
-                    shizukuHint(state)?.let { (title, summary) ->
-                        SettingsMenuItem(
-                            icon = painterResource(R.drawable.ic_lock_24dp),
-                            title = stringResource(title),
-                            subtitle = stringResource(summary),
-                            onClick = onResolveShizuku,
-                        )
-                    }
-                }
-                AppDivider()
             }
 
             Column(Modifier.selectableGroup()) {
@@ -200,13 +220,114 @@ fun TetherScreen(
             }
             AppDivider()
             TetherNote(stringResource(R.string.tim3_tether_notes))
+            if (state.isEmbedded) TetherGuide()
+            TransportChooser(state, onChooseTransport)
             NavigationBarsSpacer()
         }
     }
 }
 
+/** The one-time setup of the built-in starter, and how far it is. */
 @Composable
-private fun TetherStatusCard(state: TetherViewModel.UiState, onStart: () -> Unit, onStop: () -> Unit) {
+private fun SetupSteps(state: TetherViewModel.UiState, onEnterCode: (String) -> Unit) {
+    TetherNote(stringResource(R.string.tim3_tether_setup_steps))
+    if (state.pairing != PairingState.OFF) {
+        Text(
+            text = stringResource(PairingService.stateText(state.pairing)),
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
+    if (state.isPairing && !state.canNotify) CodeField(state.pairing != PairingState.WORKING, onEnterCode)
+    AppDivider()
+}
+
+/** Only usable in split screen: Android's dialog closes when its app is left. */
+@Composable
+private fun CodeField(isEnabled: Boolean, onEnterCode: (String) -> Unit) {
+    var code by rememberSaveable { mutableStateOf("") }
+    TetherNote(stringResource(R.string.tim3_tether_split_screen))
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        OutlinedTextField(
+            value = code,
+            onValueChange = { entered -> code = entered.filter { it.isDigit() }.take(PairingService.CODE_LENGTH) },
+            label = { Text(stringResource(R.string.tim3_tether_pair_code)) },
+            singleLine = true,
+            enabled = isEnabled,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.weight(1f),
+        )
+        Button(onClick = { onEnterCode(code) }, enabled = isEnabled && code.length == PairingService.CODE_LENGTH) {
+            Text(stringResource(R.string.tim3_tether_pair))
+        }
+    }
+}
+
+/** What to know about USB debugging and restarts, for this phone. */
+@Composable
+private fun TetherGuide() {
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    CollapsiblePreferenceGroupHeader(stringResource(R.string.tim3_tether_guide), isOpen, { isOpen = it })
+    if (!isOpen) return
+    TetherNote(stringResource(R.string.tim3_tether_guide_bank))
+    TetherNote(
+        stringResource(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) R.string.tim3_tether_guide_restart_17
+            else R.string.tim3_tether_guide_restart
+        )
+    )
+    makerGuide(Build.MANUFACTURER)?.let { TetherNote(stringResource(it)) }
+}
+
+/** Phones whose settings differ from plain Android's. */
+@StringRes
+private fun makerGuide(maker: String): Int? = when (maker.lowercase(Locale.ROOT)) {
+    "xiaomi", "redmi", "poco" -> R.string.tim3_tether_guide_xiaomi
+    "samsung" -> R.string.tim3_tether_guide_samsung
+    "oppo", "realme", "oneplus" -> R.string.tim3_tether_guide_oppo
+    else -> null
+}
+
+/** How TIM3Ray controls the hotspot: by itself, or through the Shizuku app. */
+@Composable
+private fun TransportChooser(state: TetherViewModel.UiState, onChooseTransport: (Boolean) -> Unit) {
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    CollapsiblePreferenceGroupHeader(stringResource(R.string.tim3_tether_transport_title), isOpen, { isOpen = it })
+    if (!isOpen) return
+    Column(Modifier.selectableGroup()) {
+        TetherModeRow(
+            title = stringResource(R.string.tim3_tether_transport_builtin),
+            summary = stringResource(R.string.tim3_tether_transport_builtin_summary),
+            isSelected = state.isEmbedded,
+            isEnabled = state.canChooseTransport,
+            onSelect = { onChooseTransport(true) },
+        )
+        TetherModeRow(
+            title = stringResource(R.string.tim3_tether_transport_shizuku),
+            summary = stringResource(R.string.tim3_tether_transport_shizuku_summary),
+            isSelected = !state.isEmbedded,
+            isEnabled = state.canChooseTransport,
+            onSelect = { onChooseTransport(false) },
+        )
+    }
+}
+
+@Composable
+private fun TetherStatusCard(
+    state: TetherViewModel.UiState,
+    onSetUp: () -> Unit,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+) {
     val phase = state.status.phase
     val isOn = phase == TetherPhase.ON
     val context = LocalContext.current
@@ -271,12 +392,12 @@ private fun TetherStatusCard(state: TetherViewModel.UiState, onStart: () -> Unit
                 }
             } else {
                 Button(
-                    onClick = onStart,
-                    enabled = state.canStart,
+                    onClick = if (state.needsSetup) onSetUp else onStart,
+                    enabled = state.canStart || state.needsSetup,
                     colors = ButtonDefaults.buttonColors(containerColor = colorFabActive, contentColor = Color.White),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(stringResource(R.string.tim3_tether_start))
+                    Text(stringResource(if (state.needsSetup) R.string.tim3_tether_set_up else R.string.tim3_tether_start))
                 }
             }
         }
@@ -289,66 +410,6 @@ private fun shizukuHint(state: TetherViewModel.UiState): Pair<Int, Int>? = when 
     ShizukuState.NOT_RUNNING -> R.string.tim3_tether_shizuku_open to R.string.tim3_tether_shizuku_open_summary
     ShizukuState.NOT_ALLOWED -> R.string.tim3_tether_shizuku_allow to R.string.tim3_tether_shizuku_allow_summary
 }
-
-@Composable
-private fun EmbeddedSetup(
-    state: TetherViewModel.UiState,
-    onPair: (String) -> Unit,
-    onOpenDeveloperOptions: () -> Unit,
-) {
-    if (state.isPaired) {
-        TetherNote(stringResource(R.string.tim3_tether_builtin_ready))
-        TetherNote(rememberRebootGuide())
-        return
-    }
-    TetherNote(stringResource(R.string.tim3_tether_pair_steps))
-    SettingsMenuItem(
-        icon = painterResource(R.drawable.ic_settings_24dp),
-        title = stringResource(R.string.tim3_tether_open_developer),
-        subtitle = stringResource(R.string.tim3_tether_open_developer_summary),
-        onClick = onOpenDeveloperOptions,
-    )
-    var code by rememberSaveable { mutableStateOf("") }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        OutlinedTextField(
-            value = code,
-            onValueChange = { entered -> code = entered.filter { it.isDigit() }.take(TetherViewModel.PAIR_CODE_LENGTH) },
-            label = { Text(stringResource(R.string.tim3_tether_pair_code)) },
-            singleLine = true,
-            enabled = !state.isPairing,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-            modifier = Modifier.weight(1f),
-        )
-        if (state.isPairing) {
-            CircularProgressIndicator(modifier = Modifier.size(28.dp))
-        } else {
-            Button(
-                onClick = { onPair(code) },
-                enabled = code.length == TetherViewModel.PAIR_CODE_LENGTH,
-                colors = ButtonDefaults.buttonColors(containerColor = colorFabActive, contentColor = Color.White),
-            ) {
-                Text(stringResource(R.string.tim3_tether_pair))
-            }
-        }
-    }
-    state.pairError?.let { TetherNote(stringResource(R.string.tim3_tether_pair_failed, it)) }
-    TetherNote(rememberRebootGuide())
-}
-
-/** One line of after-restart guidance, by Android version. */
-@Composable
-private fun rememberRebootGuide(): String = stringResource(
-    when {
-        android.os.Build.VERSION.SDK_INT >= 37 -> R.string.tim3_tether_reboot_a17
-        else -> R.string.tim3_tether_reboot_a13
-    }
-)
 
 @Composable
 private fun TetherModeRow(

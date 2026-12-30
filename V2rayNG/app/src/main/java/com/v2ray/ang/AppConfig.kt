@@ -95,6 +95,10 @@ object AppConfig {
     /** TIM3Ray hotspot transport: true = embedded starter (no Shizuku app), false = external Shizuku. */
     const val PREF_TIM3_TETHER_EMBEDDED = "pref_tim3_tether_embedded"
     const val PREF_TIM3_TETHER_PAIRED = "pref_tim3_tether_paired"
+    /** The boot count of the phone when adbd's port was opened: it lasts until the next restart. */
+    const val PREF_TIM3_ADB_BOOT = "pref_tim3_adb_boot"
+    /** The boot count when USB debugging was turned on for the hotspot, 0 once it is off again. */
+    const val PREF_TIM3_TETHER_DEBUG_ON = "pref_tim3_tether_debug_on"
     const val PREF_ENABLE_LOCAL_PROXY = "pref_enable_local_proxy"
     const val PREF_SOCKS_PORT = "pref_socks_port"
     const val PREF_DYNAMIC_SOCKS_PORT = "pref_dynamic_socks_port"

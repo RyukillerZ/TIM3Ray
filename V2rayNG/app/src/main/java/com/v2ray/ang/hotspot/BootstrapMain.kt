@@ -17,6 +17,7 @@ object BootstrapMain {
         if (Looper.getMainLooper() == null) Looper.prepareMainLooper()
         try {
             val helper = TetherHelper() // builds its own shell context
+            helper.markBuiltIn()
             val appPackage = args.firstOrNull { it.startsWith("--pkg=") }?.removePrefix("--pkg=")
                 ?: "my.tim3.ray"
             val version = args.firstOrNull { it.startsWith("--v=") }?.removePrefix("--v=")?.toIntOrNull() ?: 0

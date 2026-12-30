@@ -2,7 +2,7 @@ package com.v2ray.ang.hotspot;
 
 import com.v2ray.ang.hotspot.ITetherCallback;
 
-/** The hotspot helper, which Shizuku runs as the shell user. */
+/** The hotspot helper, which runs as the shell user. */
 interface ITetherHelper {
     /** Shizuku's own number for "end this process". */
     void destroy() = 16777114;
@@ -17,4 +17,10 @@ interface ITetherHelper {
 
     /** Turns off what a helper that died left behind. True once the hotspot is off. */
     boolean cleanUp() = 4;
+
+    /**
+     * Something about the phone's networks changed: look again at where to send the traffic.
+     * phoneNetwork is the phone's own connection (0 for none), or -1 when the app cannot tell.
+     */
+    oneway void look(long phoneNetwork) = 5;
 }

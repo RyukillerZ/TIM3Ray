@@ -8,6 +8,7 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SubscriptionUpdater
+import com.v2ray.ang.hotspot.DebugSwitch
 import com.v2ray.ang.util.LogUtil
 
 class BootReceiver : BroadcastReceiver() {
@@ -44,6 +45,9 @@ class BootReceiver : BroadcastReceiver() {
                 return
             }
         }
+
+        // TIM3Ray: USB debugging that the hotspot needed must not outlast it
+        DebugSwitch.turnOffLeftover(context, isUpdate = action == Intent.ACTION_MY_PACKAGE_REPLACED)
 
         if (!MmkvManager.decodeStartOnBoot()) {
             LogUtil.i(AppConfig.TAG, "BootReceiver: Auto-start on boot is disabled")

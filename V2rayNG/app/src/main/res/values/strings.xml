@@ -740,7 +740,7 @@
 
     <!-- TIM3Ray hotspot without setup (Shizuku) -->
     <string name="tim3_tether_title">Hotspot without setup</string>
-    <string name="tim3_tether_entry_summary">Devices only join your hotspot: no proxy, no app. Needs Shizuku.</string>
+    <string name="tim3_tether_entry_summary">Devices only join your hotspot: no proxy, no app.</string>
     <string name="tim3_tether_mode_vpn">Full VPN</string>
     <string name="tim3_tether_mode_vpn_summary">Every device and every app on your hotspot uses this VPN.</string>
     <string name="tim3_tether_mode_direct">Direct</string>
@@ -772,18 +772,35 @@
     <string name="tim3_tether_notes">Uses the hotspot name and password from your phone\'s settings. If a hotspot is already on, it restarts once.\n\nWith Full VPN, devices use the VPN. If the VPN drops they lose internet until it reconnects; for a moment while it is coming back they may use the phone\'s own connection.\n\nTo save battery, the hotspot turns itself off after 10 minutes with no device.</string>
     <string name="tim3_tether_channel">Hotspot without setup</string>
     <string name="tim3_tether_notification_title">TIM3Ray hotspot</string>
-    <string name="tim3_tether_transport_title">How TIM3Ray controls the hotspot</string>
-    <string name="tim3_tether_transport_builtin">Built-in (no extra app)</string>
-    <string name="tim3_tether_transport_builtin_summary">TIM3Ray sets it up itself over wireless debugging. Pair once.</string>
-    <string name="tim3_tether_transport_shizuku">Shizuku app</string>
-    <string name="tim3_tether_transport_shizuku_summary">Use the separate Shizuku app instead.</string>
-    <string name="tim3_tether_builtin_ready">Built-in starter is paired and ready.</string>
-    <string name="tim3_tether_open_developer">Open Developer options</string>
-    <string name="tim3_tether_open_developer_summary">Turn on USB debugging and Wireless debugging first</string>
-    <string name="tim3_tether_pair_steps">Set up once: turn on Developer options, then Wireless debugging (needs Wi-Fi). Tap \"Pair device with pairing code\", then type the six digits Android shows below.</string>
+    <string name="tim3_tether_end_needs_wireless">Join a Wi-Fi and tap Turn on hotspot again. Needed once after the phone restarts.</string>
+    <string name="tim3_tether_end_needs_pairing">Android no longer knows TIM3Ray. Set it up again, once.</string>
+    <string name="tim3_tether_set_up">Set up (once)</string>
+    <string name="tim3_tether_setup_steps">1. Join any Wi-Fi, then tap Set up.\n2. In the settings that open, turn on Wireless debugging, tap it, then tap \"Pair device with pairing code\".\n3. Type the six digits in TIM3Ray\'s notification at the top of the screen.\n\nNo Developer options? Open Settings &gt; About phone and tap Build number 7 times.</string>
+    <string name="tim3_tether_split_screen">Notifications are off, so open TIM3Ray and Settings side by side in split screen and type the code here.</string>
     <string name="tim3_tether_pair_code">Pairing code</string>
     <string name="tim3_tether_pair">Pair</string>
-    <string name="tim3_tether_pair_failed">Pairing failed: %1$s. Keep the Android pairing dialog open and try the code again.</string>
-    <string name="tim3_tether_reboot_a17">After a restart: on a Wi-Fi you ticked \"Always allow on this network\", it comes back by itself. On mobile data only, turn Wireless debugging on again once.</string>
-    <string name="tim3_tether_reboot_a13">After a restart, turn Wireless debugging on again once, then open this screen.</string>
+    <string name="tim3_tether_open_wireless">Still not working? Open Wireless debugging</string>
+    <string name="tim3_tether_open_wireless_summary">Turn it on, come back and tap Turn on hotspot</string>
+    <string name="tim3_tether_guide">Bank apps and restarts</string>
+    <string name="tim3_tether_guide_bank">Bank apps: the hotspot needs USB debugging, which many bank apps refuse. TIM3Ray turns it on with the hotspot and off again with it, so turn the hotspot off here before you open a bank app.</string>
+    <string name="tim3_tether_guide_restart">After the phone restarts: join a Wi-Fi and tap Turn on hotspot once. If Android asks to allow wireless debugging, tap Allow. After that no Wi-Fi is needed until the next restart. If you do not use the hotspot for a week, Android may ask you to set it up again.</string>
+    <string name="tim3_tether_guide_restart_17">After the phone restarts: join a Wi-Fi, turn on Wireless debugging in Developer options and tap Turn on hotspot once. After that no Wi-Fi is needed until the next restart. If you do not use the hotspot for a week, Android may ask you to set it up again.</string>
+    <string name="tim3_tether_guide_xiaomi">Xiaomi, Redmi and POCO: also turn on \"USB debugging (Security settings)\" in Developer options before the setup.</string>
+    <string name="tim3_tether_guide_samsung">Samsung: if USB debugging cannot be turned on, turn off Settings &gt; Security and privacy &gt; Auto Blocker.</string>
+    <string name="tim3_tether_guide_oppo">OPPO, realme and OnePlus: also turn on \"Disable permission monitoring\" in Developer options before the setup.</string>
+    <string name="tim3_tether_transport_title">Use Shizuku instead</string>
+    <string name="tim3_tether_transport_builtin">Built-in (no extra app)</string>
+    <string name="tim3_tether_transport_builtin_summary">TIM3Ray controls the hotspot itself. Set up once.</string>
+    <string name="tim3_tether_transport_shizuku">Shizuku app</string>
+    <string name="tim3_tether_transport_shizuku_summary">For phones where the built-in way does not work. USB debugging is then yours to turn off.</string>
+    <string name="tim3_pair_channel">Hotspot setup</string>
+    <string name="tim3_pair_title">TIM3Ray hotspot setup</string>
+    <string name="tim3_pair_searching">Open Wireless debugging, then tap \"Pair device with pairing code\"</string>
+    <string name="tim3_pair_code_wanted">Type the six digits Android shows</string>
+    <string name="tim3_pair_enter">Enter code</string>
+    <string name="tim3_pair_working">Setting up…</string>
+    <string name="tim3_pair_done">Ready. Open TIM3Ray and turn on the hotspot. Debugging is off again.</string>
+    <string name="tim3_pair_wrong">That code did not work. Tap \"Pair device with pairing code\" again and type the new one.</string>
+    <string name="tim3_pair_timed_out">Setup stopped: no pairing code appeared. Tap Set up to try again.</string>
+    <string name="tim3_pair_cancel">Cancel</string>
 </resources>

@@ -33,6 +33,8 @@ object TetherText {
         TetherEnd.FAILED -> R.string.tim3_tether_end_failed
         TetherEnd.HELPER_LOST -> R.string.tim3_tether_end_helper_lost
         TetherEnd.LEFT_ON -> R.string.tim3_tether_end_left_on
+        TetherEnd.NEEDS_WIRELESS -> R.string.tim3_tether_end_needs_wireless
+        TetherEnd.NEEDS_PAIRING -> R.string.tim3_tether_end_needs_pairing
     }
 
     /** The endings that also leave a notification: they happen by themselves and matter afterwards. */

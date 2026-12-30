@@ -40,6 +40,10 @@
     <!-- <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" /> -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- TIM3Ray hotspot: USB debugging on and off with it. Only the shell user can grant this, at the setup -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
 
     <application
         android:name=".AngApplication"
@@ -274,7 +278,7 @@
                 android:value="proxy" />
         </service>
 
-        <!-- TIM3Ray hotspot without setup: holds the helper that Shizuku runs, only while sharing -->
+        <!-- TIM3Ray hotspot without setup: holds the helper, only while sharing -->
         <service
             android:name=".hotspot.TetherService"
             android:exported="false"
@@ -282,6 +286,16 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="hotspot" />
+        </service>
+
+        <!-- The one-time setup of the built-in starter: takes Android's pairing code in a notification -->
+        <service
+            android:name=".hotspot.PairingService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="hotspot setup" />
         </service>
 
         <!-- The embedded starter's shell helper hands its binder here; call() checks the caller uid -->

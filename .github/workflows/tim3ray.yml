@@ -211,7 +211,7 @@ jobs:
           --tests "*AutoSwitchPolicyTest*" --tests "*DnsTcpCodecTest*" --tests "*AutoSwitchViewModelTest*" \
           --tests "*GroupRulesTest*" --tests "*HotspotAddressPolicyTest*" --tests "*MainImportMenuTest*" \
           --tests "*ConnectPhasePolicyTest*" --tests "*TrafficMeterTest*" --tests "*EasyDnsTest*" --tests "*SiteRulesTest*" --tests "*MdnsCodecTest*" --tests "*SshHostKeyTest*" --tests "*OneTapLinkTest*" \
-          --tests "*TetherPolicyTest*" --tests "*PerAppVpnRulesTest*" --tests "*TetherViewModelTest*"
+          --tests "*TetherPolicyTest*" --tests "*PerAppVpnRulesTest*" --tests "*TetherViewModelTest*" --tests "*DebugSwitchTest*"
         ./gradlew testPlaystoreDebugUnitTest || echo "::warning::full unit test suite has failures (the TIM3Ray tests above passed)"
         SIGN_ARGS=("-Pandroid.injected.signing.store.file=$KS" "-Pandroid.injected.signing.store.password=$KS_PASS" \
           "-Pandroid.injected.signing.key.alias=$KS_ALIAS" "-Pandroid.injected.signing.key.password=$KEY_PASS")
@@ -303,7 +303,7 @@ jobs:
           done
           echo "$(basename $apk): core, SSH, hotspot, config and screen classes carry no readable names"
           # the emulator test's switches must not be in an app for phones
-          if grep -a -q "debug.tim3.tether" /tmp/dex/*.dex; then echo "::error::test switches are in $(basename $apk)"; exit 1; fi
+          if grep -a -q "debug\.tim3\." /tmp/dex/*.dex; then echo "::error::test switches are in $(basename $apk)"; exit 1; fi
         done
 
     - name: Upload phone APK (one APK for every phone)

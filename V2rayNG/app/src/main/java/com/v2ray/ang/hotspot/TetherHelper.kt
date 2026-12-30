@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.provider.Settings
 import android.util.Log
 import androidx.annotation.RequiresApi
 import com.v2ray.ang.BuildConfig
@@ -14,8 +15,9 @@ import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 
 /**
- * The hotspot helper: a small process that Shizuku starts as the shell user, because apps may not
- * control tethering. It exists only while sharing is on; Shizuku ends it when TIM3Ray lets go or dies.
+ * The hotspot helper: a small process that runs as the shell user, because apps may not control
+ * tethering. TIM3Ray's own starter brings it up, or Shizuku. It exists only while sharing is on and ends
+ * when TIM3Ray lets go or dies.
  */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU) // TetherService checks before it asks Shizuku for this
 class TetherHelper(context: Context) : ITetherHelper.Stub() {
@@ -28,6 +30,10 @@ class TetherHelper(context: Context) : ITetherHelper.Stub() {
     private val worker = Handler(HandlerThread("tether").apply { start() }.looper)
     private val events = Handler(HandlerThread("tether-events").apply { start() }.looper)
 
+    /** Started by TIM3Ray's own starter through adb, not by Shizuku. */
+    @Volatile
+    private var isBuiltIn = false
+
     @Volatile
     private var session: TetherSession? = null
     private var callback: ITetherCallback? = null
@@ -35,7 +41,7 @@ class TetherHelper(context: Context) : ITetherHelper.Stub() {
     /** Shizuku normally ends this process. If Shizuku itself is gone, nobody would: then it ends by itself. */
     private val leave = Runnable {
         Log.i(HELPER_LOG_TAG, "nothing left to do, leaving")
-        exitProcess(0)
+        exit()
     }
     private val onAppDeath = IBinder.DeathRecipient { Log.w(HELPER_LOG_TAG, "the app is gone"); destroy() }
 
@@ -43,6 +49,12 @@ class TetherHelper(context: Context) : ITetherHelper.Stub() {
         instance = this
         // Shizuku's own code ends this process when Shizuku stops, without calling destroy().
         Runtime.getRuntime().addShutdownHook(Thread { turnOff(TetherEnd.HELPER_LOST) })
+    }
+
+    /** The app may have given up waiting meanwhile: without a [start] this process leaves by itself. */
+    internal fun markBuiltIn() {
+        isBuiltIn = true
+        leaveSoon()
     }
 
     /** Ends the session and waits for it. Never from the worker, which does the work. */
@@ -81,6 +93,10 @@ class TetherHelper(context: Context) : ITetherHelper.Stub() {
                 it.start()
             }
         }
+    }
+
+    override fun look(phoneNetwork: Long) {
+        session?.look(phoneNetwork)
     }
 
     override fun stop() {
@@ -122,7 +138,25 @@ class TetherHelper(context: Context) : ITetherHelper.Stub() {
     /** Shizuku calls this when the app lets go of the helper, exits or is updated. */
     override fun destroy() {
         turnOff(TetherEnd.USER)
+        exit()
+    }
+
+    private fun exit(): Nothing {
+        if (isBuiltIn) turnOffDebugging()
         exitProcess(0)
+    }
+
+    /**
+     * The app does this too, but not when it was killed or updated while sharing, and on some phones it
+     * may not. adbd ends this process along with itself, so USB debugging goes last.
+     */
+    private fun turnOffDebugging() {
+        for (setting in listOf("adb_wifi_enabled", Settings.Global.ADB_ENABLED)) {
+            runCatching {
+                ProcessBuilder("/system/bin/settings", "put", "global", setting, "0").start()
+                    .waitFor(SETTING_MS, TimeUnit.MILLISECONDS)
+            }.onFailure { Log.w(HELPER_LOG_TAG, "could not turn off $setting: ${it.message}") }
+        }
     }
 
     private fun follow(next: ITetherCallback) {
@@ -143,14 +177,8 @@ class TetherHelper(context: Context) : ITetherHelper.Stub() {
     }
 
     /** Emulators have no Wi-Fi hotspot: their build may name another kind, and a shorter idle limit. */
-    @SuppressLint("PrivateApi")
-    private fun testValue(property: String): Long? {
-        if (!BuildConfig.HOTSPOT_TEST) return null
-        return runCatching {
-            val value = Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, property)
-            (value as String).toLongOrNull()
-        }.getOrNull()
-    }
+    private fun testValue(property: String): Long? =
+        if (BuildConfig.HOTSPOT_TEST) TestSwitches.read(property)?.toLongOrNull() else null
 
     private companion object {
         /** Keeps the object reachable: only the app's remote reference points at it otherwise. */
@@ -165,5 +193,6 @@ class TetherHelper(context: Context) : ITetherHelper.Stub() {
         const val CLEAN_UP_MS = 20_000L
         const val DESTROY_MS = 25_000L
         const val LEAVE_AFTER_MS = 30_000L
+        const val SETTING_MS = 3_000L
     }
 }

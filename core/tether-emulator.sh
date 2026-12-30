@@ -56,10 +56,12 @@ import re, sys, xml.etree.ElementTree as ET
 try: root = ET.parse("ui.xml").getroot()
 except Exception: sys.exit(1)
 want = sys.argv[1].lower()
-for n in root.iter("node"):
-    if want in ((n.get("text") or "") + "\n" + (n.get("content-desc") or "")).lower():
-        x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
-        print((x1 + x2) // 2, (y1 + y2) // 2); sys.exit(0)
+words = lambda n: [(n.get("text") or "").lower(), (n.get("content-desc") or "").lower()]
+for fits in (lambda n: want in words(n), lambda n: any(want in w for w in words(n))):  # exact first
+    for n in root.iter("node"):
+        if fits(n):
+            x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
+            print((x1 + x2) // 2, (y1 + y2) // 2); sys.exit(0)
 sys.exit(1)
 PY
 dump(){ adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > ui.xml 2>/dev/null; }
@@ -159,7 +161,9 @@ adb shell dumpsys ethernet > "$OUT/ethernet-after.txt" 2>&1
 # ---- 1. first use: Shizuku's permission, asked and given on screen ----
 adb shell am start -W -n $PKG/com.v2ray.ang.ui.HotspotActivity >/dev/null 2>&1; sleep 2; shot 1-hotspot-mode
 tap "Hotspot without setup"; sleep 2; shot 1-first
-check "Hotspot mode leads to the new screen" says "Turn on hotspot"
+check "Hotspot mode leads to the new screen, which offers the built-in setup" says "Set up (once)"
+adb shell input swipe 160 560 160 120 300; sleep 1; tap "Use Shizuku instead"; sleep 1; adb shell input swipe 160 560 160 120 300; sleep 1
+tap "Shizuku app"; sleep 1; open_screen
 check "the screen asks for Shizuku's permission" says "Allow TIM3Ray in Shizuku"
 tap "Allow TIM3Ray in Shizuku"; sleep 3; shot 1-permission; echo "  dialog: $(screen | cut -c1-300)"
 tap "Allow all the time" || tap "Allow"

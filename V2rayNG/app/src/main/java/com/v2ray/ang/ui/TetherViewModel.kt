@@ -3,7 +3,10 @@ package com.v2ray.ang.ui
 import android.app.Application
 import androidx.lifecycle.viewModelScope
 import com.v2ray.ang.R
+import com.v2ray.ang.hotspot.PairingService
+import com.v2ray.ang.hotspot.PairingState
 import com.v2ray.ang.hotspot.ShizukuState
+import com.v2ray.ang.hotspot.TetherEnd
 import com.v2ray.ang.hotspot.TetherMode
 import com.v2ray.ang.hotspot.TetherPhase
 import com.v2ray.ang.hotspot.TetherStatus
@@ -40,19 +43,29 @@ class TetherViewModel @JvmOverloads constructor(
         val bytesDown: Long = 0,
         /** true = built-in starter (no Shizuku app); false = external Shizuku. */
         val isEmbedded: Boolean = true,
-        /** Built-in starter: paired once over wireless debugging. */
-        val isPaired: Boolean = false,
-        val isPairing: Boolean = false,
-        val pairError: String? = null,
+        /** Built-in starter: paired once over wireless debugging. Null until known, as above. */
+        val isPaired: Boolean? = null,
+        val pairing: PairingState = PairingState.OFF,
+        val canNotify: Boolean = true,
     ) {
         /** The chosen transport is ready to bring the helper up. */
-        val transportReady: Boolean get() = if (isEmbedded) isPaired else shizuku == ShizukuState.READY
+        val transportReady: Boolean get() = if (isEmbedded) isPaired == true else shizuku == ShizukuState.READY
         val canStart: Boolean get() = isSupported && transportReady && !status.phase.isRunning
         val canStop: Boolean get() = status.phase.isRunning && status.phase != TetherPhase.STOPPING
 
         /** While sharing, the choice changes by stopping first: a switch would drop every device anyway. */
         val canChooseMode: Boolean get() = isSupported && !status.phase.isRunning
         val canChooseTransport: Boolean get() = isSupported && !status.phase.isRunning && !isPairing
+
+        val isPairing: Boolean
+            get() = pairing == PairingState.SEARCHING || pairing == PairingState.CODE_WANTED ||
+                pairing == PairingState.WORKING || pairing == PairingState.WRONG_CODE
+
+        /** The one-time setup of the built-in starter is what comes next. */
+        val needsSetup: Boolean get() = isSupported && isEmbedded && isPaired == false && !status.phase.isRunning
+
+        /** After a restart of the phone: Wireless debugging once more. */
+        val needsWireless: Boolean get() = !needsSetup && status.end == TetherEnd.NEEDS_WIRELESS
     }
 
     private val scope = testScope ?: viewModelScope
@@ -66,8 +79,8 @@ class TetherViewModel @JvmOverloads constructor(
         }
         scope.launch {
             val embedded = withContext(ioDispatcher) { attempt("read the transport") { gateway.isEmbedded() } } ?: true
-            val paired = withContext(ioDispatcher) { attempt("read pairing") { gateway.isPaired() } } ?: false
-            _state.update { it.copy(isEmbedded = embedded, isPaired = paired) }
+            _state.update { it.copy(isEmbedded = embedded) }
+            readPaired()
         }
         scope.launch {
             gateway.sharing.collect { sharing ->
@@ -81,11 +94,24 @@ class TetherViewModel @JvmOverloads constructor(
                         bytesDown = if (isRunning) it.bytesDown else 0,
                     )
                 }
+                // The phone may have forgotten the pairing: the service found out while starting.
+                if (sharing.status.end == TetherEnd.NEEDS_PAIRING) readPaired()
+            }
+        }
+        scope.launch {
+            gateway.pairing.collect { pairing ->
+                _state.update { it.copy(pairing = pairing) }
+                if (pairing == PairingState.DONE) readPaired()
             }
         }
         if (gateway.isSupported) {
             scope.launch { gateway.shizuku.collect { state -> _state.update { it.copy(shizuku = state) } } }
         }
+    }
+
+    private suspend fun readPaired() {
+        val isPaired = withContext(ioDispatcher) { attempt("read pairing") { gateway.isPaired() } } ?: false
+        _state.update { it.copy(isPaired = isPaired) }
     }
 
     fun chooseMode(mode: TetherMode) {
@@ -115,25 +141,21 @@ class TetherViewModel @JvmOverloads constructor(
 
     fun chooseTransport(embedded: Boolean) {
         if (!_state.value.canChooseTransport) return
-        _state.update { it.copy(isEmbedded = embedded, pairError = null) }
+        _state.update { it.copy(isEmbedded = embedded) }
         scope.launch(ioDispatcher) { attempt("save the transport") { gateway.setEmbedded(embedded) } }
     }
 
-    /** Pairs the built-in starter with the phone using the six-digit code from Android's dialog. */
-    fun pair(code: String) {
-        if (_state.value.isPairing || code.length != PAIR_CODE_LENGTH) return
-        _state.update { it.copy(isPairing = true, pairError = null) }
-        scope.launch {
-            val error = withContext(ioDispatcher) {
-                try {
-                    gateway.pair(code)
-                } catch (e: Exception) {
-                    gateway.logFailure("pair", e)
-                    "pairing failed"
-                }
-            }
-            _state.update { it.copy(isPairing = false, isPaired = error == null, pairError = error) }
-        }
+    /** The one-time setup of the built-in starter; the screen then opens Android's settings. */
+    fun startSetup() {
+        if (_state.value.status.phase.isRunning) return
+        _state.update { it.copy(canNotify = attempt("read the notification setting") { gateway.canNotify() } ?: true) }
+        attempt("start the setup") { gateway.startPairing() } ?: toastError(R.string.tim3_tether_end_failed)
+    }
+
+    /** The six digits of Android's pairing dialog, when they cannot be typed in a notification. */
+    fun enterCode(code: String) {
+        if (!_state.value.isPairing || code.length != PairingService.CODE_LENGTH) return
+        attempt("pass on the pairing code") { gateway.enterCode(code) }
     }
 
     /** Reads the traffic while the screen is in front; the caller cancels it when it is not. */
@@ -156,6 +178,5 @@ class TetherViewModel @JvmOverloads constructor(
 
     companion object {
         const val TRAFFIC_INTERVAL_MS = 2_000L
-        const val PAIR_CODE_LENGTH = 6
     }
 }

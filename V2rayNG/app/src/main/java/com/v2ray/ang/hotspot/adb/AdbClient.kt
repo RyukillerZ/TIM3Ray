@@ -17,7 +17,10 @@ import com.v2ray.ang.hotspot.adb.AdbProtocol.A_VERSION
 import com.v2ray.ang.hotspot.adb.AdbProtocol.A_WRTE
 import java.io.Closeable
 import java.io.DataInputStream
+import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
+import java.io.IOException
+import java.net.InetSocketAddress
 import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -27,11 +30,12 @@ private const val TAG = "AdbClient"
 
 class AdbClient(private val host: String, private val port: Int, private val key: AdbKey) : Closeable {
 
-    private lateinit var socket: Socket
+    private var socket = Socket()
     private lateinit var plainInputStream: DataInputStream
     private lateinit var plainOutputStream: DataOutputStream
 
     private var useTls = false
+    private var nextId = 1
 
     private lateinit var tlsSocket: SSLSocket
     private lateinit var tlsInputStream: DataInputStream
@@ -41,8 +45,10 @@ class AdbClient(private val host: String, private val port: Int, private val key
     private val outputStream get() = if (useTls) tlsOutputStream else plainOutputStream
 
     fun connect() {
-        socket = Socket(host, port)
+        socket.connect(InetSocketAddress(host, port), CONNECT_MS)
         socket.tcpNoDelay = true
+        // Long enough for the user to answer "Allow USB debugging?", should Android ask again.
+        socket.soTimeout = ANSWER_MS
         plainInputStream = DataInputStream(socket.getInputStream())
         plainOutputStream = DataOutputStream(socket.getOutputStream())
 
@@ -77,37 +83,47 @@ class AdbClient(private val host: String, private val port: Int, private val key
         }
 
         if (message.command != A_CNXN) error("not A_CNXN")
+        socket.soTimeout = 0
     }
 
-    fun shellCommand(command: String, listener: ((ByteArray) -> Unit)?) {
-        val localId = 1
-        write(A_OPEN, localId, 0, "shell:$command")
+    /** Runs [command] as the shell user and returns what it printed. Ends when the command does. */
+    fun shell(command: String): String {
+        socket.soTimeout = COMMAND_MS
+        return open("shell:$command")
+    }
 
-        var message = read()
-        when (message.command) {
-            A_OKAY -> {
-                while (true) {
-                    message = read()
-                    val remoteId = message.arg0
-                    if (message.command == A_WRTE) {
-                        if (message.data_length > 0) {
-                            listener?.invoke(message.data!!)
-                        }
-                        write(A_OKAY, localId, remoteId)
-                    } else if (message.command == A_CLSE) {
-                        write(A_CLSE, localId, remoteId)
-                        break
-                    } else {
-                        error("not A_WRTE or A_CLSE")
-                    }
+    /** Has adbd restart with a TCP port. The connection does not survive that, so its end is no failure. */
+    fun restartOnPort(port: Int) {
+        socket.soTimeout = COMMAND_MS
+        try {
+            open("tcpip:$port")
+        } catch (_: IOException) {
+        }
+    }
+
+    private fun open(service: String): String {
+        val localId = nextId++
+        val output = ByteArrayOutputStream()
+        write(A_OPEN, localId, 0, service)
+        var isOpen = false
+        while (true) {
+            val message = read()
+            // Left over from an earlier command on this connection.
+            if (message.arg1 != localId) continue
+            when (message.command) {
+                A_OKAY -> isOpen = true
+                A_WRTE -> {
+                    message.data?.let { output.write(it) }
+                    write(A_OKAY, localId, message.arg0)
                 }
-            }
-            A_CLSE -> {
-                val remoteId = message.arg0
-                write(A_CLSE, localId, remoteId)
-            }
-            else -> {
-                error("not A_OKAY or A_CLSE")
+
+                A_CLSE -> {
+                    if (!isOpen) throw IOException("adbd refused ${service.substringBefore(' ')}")
+                    write(A_CLSE, localId, message.arg0)
+                    return output.toString("UTF-8")
+                }
+
+                else -> throw IOException("unexpected answer from adbd")
             }
         }
     }
@@ -174,5 +190,11 @@ class AdbClient(private val host: String, private val port: Int, private val key
             } catch (e: Exception) {
             }
         }
+    }
+
+    private companion object {
+        const val CONNECT_MS = 2_000
+        const val ANSWER_MS = 30_000
+        const val COMMAND_MS = 20_000
     }
 }

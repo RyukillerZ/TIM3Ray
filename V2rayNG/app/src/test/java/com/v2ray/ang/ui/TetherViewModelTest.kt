@@ -1,6 +1,7 @@
 package com.v2ray.ang.ui
 
 import android.app.Application
+import com.v2ray.ang.hotspot.PairingState
 import com.v2ray.ang.hotspot.ShizukuState
 import com.v2ray.ang.hotspot.TetherCenter.Sharing
 import com.v2ray.ang.hotspot.TetherEnd
@@ -27,7 +28,7 @@ class TetherViewModelTest {
         state: ShizukuState = ShizukuState.READY,
         var embeddedState: Boolean = false,
         var paired: Boolean = false,
-        var pairResult: String? = null,
+        var isNotifying: Boolean = true,
     ) : TetherGateway {
         override val sharing = MutableStateFlow(Sharing())
         override val shizuku = MutableStateFlow(state)
@@ -42,7 +43,10 @@ class TetherViewModelTest {
         override fun isEmbedded(): Boolean = embeddedState
         override fun setEmbedded(value: Boolean) { embeddedState = value; calls += "embedded $value" }
         override fun isPaired(): Boolean = paired
-        override suspend fun pair(code: String): String? { calls += "pair $code"; if (pairResult == null) paired = true; return pairResult }
+        override val pairing = MutableStateFlow(PairingState.OFF)
+        override fun startPairing() { calls += "setup" }
+        override fun enterCode(code: String) { calls += "code $code" }
+        override fun canNotify(): Boolean = isNotifying
         override fun start(mode: TetherMode) { calls += "start $mode" }
         override fun stop() { calls += "stop" }
         override fun traffic(): LongArray { calls += "traffic"; return longArrayOf(7, 9) }
@@ -182,28 +186,58 @@ class TetherViewModelTest {
     }
 
     @Test
-    fun pairing_marksPaired_onSuccess_andReportsError_onFailure() {
-        val ok = FakeGateway(embeddedState = true)
-        val vmOk = viewModel(ok)
-        vmOk.pair("123456")
-        assertTrue(vmOk.state.value.isPaired)
-        assertFalse(vmOk.state.value.isPairing)
-        assertNull(vmOk.state.value.pairError)
-        assertEquals(listOf("pair 123456"), ok.calls)
-
-        val bad = FakeGateway(embeddedState = true, pairResult = "wrong code")
-        val vmBad = viewModel(bad)
-        vmBad.pair("000000")
-        assertFalse(vmBad.state.value.isPaired)
-        assertEquals("wrong code", vmBad.state.value.pairError)
+    fun setup_followsThePairing_andIsDoneOnce() {
+        val gateway = FakeGateway(embeddedState = true)
+        val vm = viewModel(gateway)
+        assertTrue(vm.state.value.needsSetup)
+        vm.startSetup()
+        gateway.pairing.value = PairingState.CODE_WANTED
+        assertTrue(vm.state.value.isPairing)
+        assertFalse(vm.state.value.canChooseTransport)
+        gateway.pairing.value = PairingState.WRONG_CODE
+        assertTrue(vm.state.value.isPairing)
+        assertFalse(vm.state.value.canStart)
+        gateway.paired = true
+        gateway.pairing.value = PairingState.DONE
+        assertFalse(vm.state.value.isPairing)
+        assertFalse(vm.state.value.needsSetup)
+        assertTrue(vm.state.value.canStart)
+        assertEquals(listOf("setup"), gateway.calls)
     }
 
     @Test
-    fun pairing_ignoresBadCodeLength() {
-        val gateway = FakeGateway(embeddedState = true)
+    fun code_isPassedOn_onlyWhileSettingUp_andOnlyWhenComplete() {
+        val gateway = FakeGateway(embeddedState = true, isNotifying = false)
         val vm = viewModel(gateway)
-        vm.pair("12")
-        assertEquals(emptyList<String>(), gateway.calls)
+        vm.enterCode("123456")
+        vm.startSetup()
+        assertFalse(vm.state.value.canNotify)
+        gateway.pairing.value = PairingState.SEARCHING
+        vm.enterCode("")
+        vm.enterCode("12")
+        vm.enterCode("123456")
+        assertEquals(listOf("setup", "code 123456"), gateway.calls)
+    }
+
+    @Test
+    fun forgottenPairing_offersTheSetupAgain() {
+        val gateway = FakeGateway(embeddedState = true, paired = true)
+        val vm = viewModel(gateway)
+        assertTrue(vm.state.value.canStart)
+        gateway.paired = false
+        gateway.report(TetherMode.VPN, TetherPhase.OFF, TetherEnd.NEEDS_PAIRING)
+        assertTrue(vm.state.value.needsSetup)
+        assertFalse(vm.state.value.canStart)
+    }
+
+    @Test
+    fun afterARestartOfThePhone_wirelessDebuggingIsAskedFor_andStartStaysPossible() {
+        val gateway = FakeGateway(embeddedState = true, paired = true)
+        val vm = viewModel(gateway)
+        gateway.report(TetherMode.VPN, TetherPhase.OFF, TetherEnd.NEEDS_WIRELESS)
+        assertTrue(vm.state.value.needsWireless)
+        assertTrue(vm.state.value.canStart)
+        assertFalse(vm.state.value.needsSetup)
     }
 
     @Test
