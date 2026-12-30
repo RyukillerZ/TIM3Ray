@@ -121,7 +121,7 @@ class TetherService : Service() {
 
     /** The built-in starter: the helper comes up as the shell user and hands its binder to TetherProvider. */
     private fun bindEmbedded() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return endUnbound("needs Android 11")
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return endUnbound("needs Android 12")
         limit(EMBED_LIMIT_MS) { endUnbound("the built-in starter did not bring the helper up") }
         embedJob?.cancel()
         EmbeddedHelper.clear()

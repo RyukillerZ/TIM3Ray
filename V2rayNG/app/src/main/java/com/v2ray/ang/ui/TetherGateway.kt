@@ -100,11 +100,11 @@ class DefaultTetherGateway(private val application: Application) : TetherGateway
     override val pairing = PairingCenter.state
 
     override fun startPairing() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) PairingService.start(application)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PairingService.start(application)
     }
 
     override fun enterCode(code: String) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) PairingService.enter(application, code)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PairingService.enter(application, code)
     }
 
     override fun isDeveloperOff(): Boolean =

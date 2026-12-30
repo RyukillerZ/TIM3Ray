@@ -211,7 +211,9 @@ fi
 shot 1-settings; CODE=
 code_dialog(){ # Wireless debugging on, then Android's pairing dialog
   wait_for 10 elsewhere || return 1
-  python3 ui.py "Pair device with pairing code" >/dev/null || { tap "Wireless debugging"; sleep 2; }
+  python3 ui.py "Pair device with pairing code" >/dev/null || { local k
+    for k in $(seq 1 25); do seen "Wireless debugging" && break; adb shell input swipe 160 520 160 200 400; sleep 1; done
+    adb shell input swipe 160 420 160 340 300; sleep 1; tap "Wireless debugging"; sleep 2; }
   dump; if ! python3 ui.py "Pair device with pairing code" >/dev/null; then
     tap "Use wireless debugging" || tap "wireless debugging"; sleep 2; dump
     python3 ui.py "Always allow on this network" >/dev/null && tap "Always allow on this network"
@@ -275,7 +277,7 @@ paired(){ adb shell dumpsys package $PKG | grep -q "WRITE_SECURE_SETTINGS: grant
 check "the right code: TIM3Ray may switch debugging" wait_for 40 paired
 wait_for 40 debugging_off_noted; notes
 check "after the setup USB and wireless debugging are off (a bank app would run)" debugging_off_noted
-[ $fail = 0 ] || { echo "EMBEDDED TEST: FAILED (stopped after the setup)"; shot 4-end; adb logcat -d | grep -iE "tim3|adbd|AdbDebug|AdbMdns|Nsd" | tail -60 | cut -c1-240 | sed 's/^/    /'; exit 1; }
+[ $fail = 0 ] || { echo "EMBEDDED TEST: FAILED (stopped after the setup)"; shot 4-end; adb logcat -d | grep -E "tim3-embedded|hiddenapi.*tim3|AdbDebugging|adbd +: |NoSuch|Exception" | grep -v PackageConfig | tail -40 | cut -c1-240 | sed 's/^/    /'; exit 1; }
 check "adbd keeps a port for later" [ "$(adb shell getprop service.adb.tcp.port | tr -d '\r')" = 5555 ]
 adb logcat -d | grep -E "GoLog|v2ray.ang" | grep -iE "tim3-embedded|starter" | tail -8 | cut -c1-240 | sed 's/^/    app: /'
 

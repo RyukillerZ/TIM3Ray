@@ -1,6 +1,7 @@
 package com.v2ray.ang.hotspot.adb
 
 import android.os.Build
+import android.net.ssl.SSLSockets
 import android.util.Log
 import androidx.annotation.RequiresApi
 import java.io.Closeable
@@ -158,7 +159,7 @@ private class PairingContext private constructor(private val nativePtr: Long) {
     }
 }
 
-@RequiresApi(Build.VERSION_CODES.R)
+@RequiresApi(Build.VERSION_CODES.S) // SSLSockets.exportKeyingMaterial
 class AdbPairingClient(private val host: String, private val port: Int, private val pairCode: String, private val key: AdbKey) : Closeable {
 
     private enum class State {
@@ -210,7 +211,9 @@ class AdbPairingClient(private val host: String, private val port: Int, private 
         outputStream = DataOutputStream(sslSocket.outputStream)
 
         val pairCodeBytes = pairCode.toByteArray()
-        val keyMaterial = exportKeyingMaterial(sslSocket, kExportedKeyLabel, kExportedKeySize)
+        val keyMaterial = checkNotNull(SSLSockets.exportKeyingMaterial(sslSocket, kExportedKeyLabel, null, kExportedKeySize)) {
+            "no TLS key material"
+        }
         val passwordBytes = ByteArray(pairCode.length + keyMaterial.size)
         pairCodeBytes.copyInto(passwordBytes)
         keyMaterial.copyInto(passwordBytes, pairCodeBytes.size)
@@ -277,18 +280,7 @@ class AdbPairingClient(private val host: String, private val port: Int, private 
             Log.e(TAG, "Got size=${decrypted.size} PeerInfo.size=$kMaxPeerInfoSize")
             return false
         }
-        val theirPeerInfo = PeerInfo.readFrom(ByteBuffer.wrap(decrypted))
         return true
-    }
-
-    /** Conscrypt's exportKeyingMaterial, reached by reflection (it is on the boot classpath, not the SDK). */
-    private fun exportKeyingMaterial(socket: SSLSocket, label: String, length: Int): ByteArray {
-        val conscrypt = runCatching { Class.forName("com.android.org.conscrypt.Conscrypt") }
-            .getOrElse { Class.forName("org.conscrypt.Conscrypt") }
-        val method = conscrypt.getMethod(
-            "exportKeyingMaterial", SSLSocket::class.java, String::class.java, ByteArray::class.java, Int::class.javaPrimitiveType
-        )
-        return method.invoke(null, socket, label, null, length) as ByteArray
     }
 
     override fun close() {
