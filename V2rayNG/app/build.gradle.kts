@@ -150,6 +150,7 @@ android {
     buildFeatures {
         buildConfig = true
         aidl = true
+        prefab = true
         compose = true
     }
 
@@ -161,6 +162,14 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+        }
+    }
+
+    // TIM3Ray hotspot all-in-one: ADB pairing (BoringSSL) + the shell starter. src/main/cpp.
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
         }
     }
 
@@ -236,6 +245,8 @@ dependencies {
     // TIM3Ray: hotspot without setup (hotspot/): starts the helper as the shell user
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
+    // ADB pairing native (SPAKE2/AEAD) for the embedded starter; prefab headers + libcrypto
+    implementation(libs.boringssl)
 
     // Testing Libraries
     testImplementation(platform(libs.junit.bom))

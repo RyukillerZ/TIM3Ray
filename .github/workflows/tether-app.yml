@@ -124,6 +124,14 @@ jobs:
           -Pandroid.injected.signing.store.password=tim3raytest -Pandroid.injected.signing.key.alias=test -Pandroid.injected.signing.key.password=tim3raytest
         ls -la app/build/outputs/apk/playstore/release/
         grep -E "^com.v2ray.ang.hotspot\.\S+ -> " app/build/outputs/mapping/playstoreRelease/mapping.txt
+        echo "--- native libs built into the APK"
+        for abi in arm64-v8a armeabi-v7a x86_64; do :; done
+        APK=$(ls app/build/outputs/apk/playstore/release/*.apk | head -1)
+        for so in libtim3adb.so libtim3starter.so libtim3tether.so; do
+          unzip -l "$APK" | grep -q "lib/x86_64/$so" || { echo "::error::missing lib/x86_64/$so in APK"; exit 1; }
+        done
+        rm -rf /tmp/na && mkdir -p /tmp/na && unzip -q -o "$APK" 'lib/x86_64/*' -d /tmp/na
+        echo "built: $(ls -la /tmp/na/lib/x86_64/libtim3adb.so /tmp/na/lib/x86_64/libtim3starter.so | awk '{print $5, $NF}')"
     - uses: actions/upload-artifact@v7
       with:
         name: tether-x86_64

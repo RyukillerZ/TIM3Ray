@@ -59,3 +59,11 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+----------------------------------------------------------------------
+Embedded ADB pairing/starter (com.v2ray.ang.hotspot.adb and libtim3starter.so,
+libtim3adb.so) is derived from Shizuku (https://github.com/RikkaApps/Shizuku),
+Apache License 2.0. SPAKE2/AEAD pairing uses BoringSSL
+(https://boringssl.googlesource.com/boringssl), ISC/OpenSSL-style license.
+As required by the Shizuku license, this app does not use the "Shizuku" name,
+its application id, its launcher icons, or its permission names.

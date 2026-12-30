@@ -27,6 +27,7 @@ ktor = "3.6.2"
 # Same Tink as sshlib 0.6.11 uses; core/ssh/Ed25519Jca calls it directly.
 tink = "1.24.0"
 shizuku = "13.1.5"
+boringssl = "20250114"
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version.ref = "desugarJdkLibs" }
@@ -54,6 +55,7 @@ ktor-network = { module = "io.ktor:ktor-network", version.ref = "ktor" }
 tink = { module = "com.google.crypto.tink:tink", version.ref = "tink" }
 shizuku-api = { module = "dev.rikka.shizuku:api", version.ref = "shizuku" }
 shizuku-provider = { module = "dev.rikka.shizuku:provider", version.ref = "shizuku" }
+boringssl = { module = "io.github.vvb2060.ndk:boringssl", version.ref = "boringssl" }
 
 # CameraX
 camerax-core = { module = "androidx.camera:camera-core", version.ref = "camerax" }
