@@ -2,7 +2,6 @@ package com.v2ray.ang.ui
 
 import android.app.Application
 import android.os.Build
-import android.os.Build
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.handler.MmkvManager
