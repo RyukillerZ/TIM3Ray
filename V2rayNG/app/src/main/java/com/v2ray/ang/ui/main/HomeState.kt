@@ -9,6 +9,7 @@ data class SelectedConfig(val guid: String, val name: String, val description: S
 
 /** TIM3Ray: the functions with a tile on the Home screen, as they are saved. */
 data class HomeFunctions(
+    val hasConfigs: Boolean = false,
     val isBlockingAds: Boolean = false,
     val isAutoSwitchOn: Boolean = false,
     /** Auto-switch has at least one backup to switch to. */

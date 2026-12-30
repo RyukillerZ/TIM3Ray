@@ -61,7 +61,7 @@ internal val CARD_SHAPE = RoundedCornerShape(18.dp)
 
 /** The connect button's area: smaller on a short screen, so the tiles below stay in view. */
 private val BUTTON_AREA_MAX = 288.dp
-private val BUTTON_AREA_MIN = 204.dp
+private val BUTTON_AREA_MIN = 144.dp
 
 /** What is below the button, and room for one more row of tiles. */
 private val BELOW_BUTTON = 328.dp
@@ -102,14 +102,15 @@ internal fun HomeScreen(
             ) {
                 ConnectButton(
                     phase = phase,
+                    areaHeight = buttonArea,
                     onClick = { onAction(MainAction.ToggleService) },
-                    modifier = Modifier.fillMaxWidth().height(buttonArea),
                 )
                 ConnectionText(phase, uiState.connectedSince)
                 Spacer(Modifier.height(12.dp))
                 PingButton(pingState(phase, uiState.status), onTest = { onAction(MainAction.TestCurrentServer) })
                 ConfigCard(
                     config = uiState.selectedConfig,
+                    hasConfigs = uiState.functions.hasConfigs,
                     isInUse = phase == ConnectPhase.CONNECTED,
                     onOpen = { onAction(MainAction.SelectTab(MainTab.CONFIG)) },
                 )
@@ -288,7 +289,7 @@ private fun PingButton(state: PingState, onTest: () -> Unit) {
 }
 
 @Composable
-private fun ConfigCard(config: SelectedConfig?, isInUse: Boolean, onOpen: () -> Unit) {
+private fun ConfigCard(config: SelectedConfig?, hasConfigs: Boolean, isInUse: Boolean, onOpen: () -> Unit) {
     val changeLabel = stringResource(R.string.tim3_acc_change_config)
     Row(
         Modifier
@@ -301,13 +302,13 @@ private fun ConfigCard(config: SelectedConfig?, isInUse: Boolean, onOpen: () -> 
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                text = config?.name?.ifBlank { config.description } ?: stringResource(R.string.tim3_home_no_config),
+                text = config?.name?.ifBlank { config.description } ?: stringResource(if (hasConfigs) R.string.tim3_home_none_chosen else R.string.tim3_home_no_config),
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = config?.description ?: stringResource(R.string.tim3_home_no_config_hint),
+                text = config?.description ?: stringResource(if (hasConfigs) R.string.tim3_home_none_chosen_hint else R.string.tim3_home_no_config_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

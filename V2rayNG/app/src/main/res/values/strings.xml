@@ -830,6 +830,8 @@
     <string name="tim3_home_check_ping">Check ping</string>
     <string name="tim3_home_no_config">No config yet</string>
     <string name="tim3_home_no_config_hint">Tap + at the top to add one</string>
+    <string name="tim3_home_none_chosen">Choose a config</string>
+    <string name="tim3_home_none_chosen_hint">Tap here, then tap the one to use</string>
     <string name="tim3_acc_change_config">Change config</string>
     <string name="tim3_tile_auto_switch">Auto-switch</string>
     <string name="tim3_tile_on">On</string>

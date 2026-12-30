@@ -10,6 +10,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
 import com.v2ray.ang.ui.compose.GlowColors
@@ -53,9 +56,11 @@ private const val GLOW_MS = 700
 private const val RIPPLE_MS = 900
 private const val OFF_MS = 260
 
-private val BUTTON_RADIUS = 78.dp
-private val GLOW_RADIUS = 142.dp
-private val SYMBOL_SIZE = 62.dp
+/** The button's radius: this, or less in a low [ConnectButton] area; glow and symbol go with it. */
+private val RADIUS_MAX = 78.dp
+private const val RADIUS_OF_AREA = 0.42f
+private const val GLOW_OF_RADIUS = 1.82f
+private const val SYMBOL_OF_RADIUS = 0.80f
 
 /**
  * TIM3Ray: the round connect button. Grey while off. While connecting, a ring runs to three quarters
@@ -65,7 +70,8 @@ private val SYMBOL_SIZE = 62.dp
  * or while connected. With Android's animations off, or in its battery saver, the end picture comes at once.
  */
 @Composable
-internal fun ConnectButton(phase: ConnectPhase, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun ConnectButton(phase: ConnectPhase, areaHeight: Dp, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val buttonRadius = minOf(RADIUS_MAX, areaHeight * RADIUS_OF_AREA)
     val context = LocalContext.current
     val light = remember { ConnectLight(phase) }
     LaunchedEffect(phase) { light.follow(phase, isStill = context.isSavingBattery()) }
@@ -85,11 +91,11 @@ internal fun ConnectButton(phase: ConnectPhase, onClick: () -> Unit, modifier: M
     }
     val core = remember(colors) { unitGlow(0f to colors.core, 1f to colors.coreRim) }
 
-    Box(modifier, contentAlignment = Alignment.Center) {
+    Box(modifier.fillMaxWidth().height(areaHeight), contentAlignment = Alignment.Center) {
         // Read inside the drawing only, so that a movement draws again but composes nothing.
         Canvas(Modifier.matchParentSize()) {
-            drawLight(light, colors, glow, core, offRing = scheme.outline.copy(alpha = 0.55f), track = scheme.outlineVariant)
-            val side = SYMBOL_SIZE.toPx()
+            drawLight(light, buttonRadius.toPx(), colors, glow, core, offRing = scheme.outline.copy(alpha = 0.55f), track = scheme.outlineVariant)
+            val side = buttonRadius.toPx() * SYMBOL_OF_RADIUS
             val ink = lerp(
                 lerp(scheme.onSurfaceVariant, scheme.onSurface, light.ring.value.coerceIn(0f, 1f)),
                 colors.coreInk,
@@ -101,7 +107,7 @@ internal fun ConnectButton(phase: ConnectPhase, onClick: () -> Unit, modifier: M
         }
         Box(
             Modifier
-                .size(BUTTON_RADIUS * 2)
+                .size(buttonRadius * 2)
                 .clip(CircleShape)
                 .clickable(role = Role.Button, onClick = onClick)
                 .semantics { contentDescription = label }
@@ -111,17 +117,17 @@ internal fun ConnectButton(phase: ConnectPhase, onClick: () -> Unit, modifier: M
 
 private fun DrawScope.drawLight(
     light: ConnectLight,
+    radius: Float,
     colors: GlowColors,
     glow: Brush,
     core: Brush,
     offRing: Color,
     track: Color,
 ) {
-    val radius = BUTTON_RADIUS.toPx()
     val lit = light.lit.value
     val bloom = light.bloom.value
     if (bloom > 0f) {
-        val reach = GLOW_RADIUS.toPx() * (0.55f + 0.45f * bloom)
+        val reach = radius * GLOW_OF_RADIUS * (0.55f + 0.45f * bloom)
         drawGlow(glow, center, reach, reach, alpha = bloom.coerceIn(0f, 1f))
     }
     val ripple = light.ripple.value

@@ -70,7 +70,9 @@ vless://$U@10.0.2.2:$PA?type=ws&path=%2Fa&host=my.tim3.org&security=none&encrypt
 vless://$U@172.67.9.10:443?type=ws&path=%2F&host=my.tim3.org&security=tls&sni=my.tim3.org&encryption=none#Backup%20SG
 ssh://user:pass@10.0.2.2:$MUTE#SSH%20Slow"
 adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$(enc "$L")' $PKG" >/dev/null 2>&1; sleep 4; open_app
-check "imported configs: Home names the chosen one" says "TIME Fibre 1"
+check "imported, none chosen: Home says to choose one" says "Choose a config"
+tap "Choose a config"; check "which opens the list" says "Options for TIME Fibre 1"; tap "TIME Fibre 1"; tap "Home"
+check "Home names the chosen one" says "TIME Fibre 1"
 shot 02-home-off
 check "off: Home says how to connect" says "Tap to connect"
 check "Home: Block ads is on in a new install" switch_is "Block ads" true
@@ -91,7 +93,7 @@ tap "Config"; check "and the search is over" says "Options for Eastel payload"
 tap "More options"; shot 06-config-menu; check "Config's menu is complete" sh -c "echo '$(screen)' | grep -q 'New group.*Restart'"; adb shell input keyevent BACK; sleep 1
 tap "Hotspot"; shot 07-hotspot; check "Hotspot: what devices use, and the proxy way" sh -c "echo '$(screen)' | grep -q 'Full VPN' && echo '$(screen)' | grep -q 'Share by proxy and QR code'"
 tap "Share by proxy and QR code"; sleep 1; check "the proxy hotspot opens" says "Share VPN with hotspot devices"; shot 08-hotspot-proxy; adb shell input keyevent BACK; sleep 1
-tap "More"; shot 09-more; check "More: everything else" sh -c "echo '$(screen)' | grep -q 'Settings.*Per-app.*Routing.*Auto-switch.*Subscription.*Asset.*Backup.*update.*About'"
+tap "More"; shot 09-more; check "More: everything else" sh -c "echo '$(screen)' | grep -q 'Settings.*Per-app.*Routing.*Auto-switch.*subscriptions.*Asset.*Backup.*update.*About'"
 check "More: no Logcat for users" not sh -c "echo '$(screen)' | grep -q Logcat"
 tap "Settings"; sleep 1; shot 10-settings; adb shell input keyevent BACK; sleep 1
 tap "Home"

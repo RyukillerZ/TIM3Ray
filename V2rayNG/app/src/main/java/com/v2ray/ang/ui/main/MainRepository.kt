@@ -137,18 +137,22 @@ class MainRepository(
 
     private val autoSwitch = DefaultAutoSwitchStore(app)
 
-    override fun homeFunctions(): HomeFunctions = HomeFunctions(
-        isBlockingAds = MmkvManager.decodeSettingsBool(AppConfig.PREF_TIM3_ADBLOCK, AppConfig.DEFAULT_TIM3_ADBLOCK),
-        isAutoSwitchOn = autoSwitch.isEnabled(),
-        isAutoSwitchReady = AutoSwitchViewModel.build(
-            enabled = autoSwitch.isEnabled(),
-            timeoutS = autoSwitch.timeoutS(),
-            order = autoSwitch.order(),
-            selectedGuid = autoSwitch.selectedGuid(),
-            profiles = autoSwitch.profiles(),
-        ).ready,
-        isProxySharing = SettingsManager.isProxySharing(),
-    )
+    override fun homeFunctions(): HomeFunctions {
+        val profiles = autoSwitch.profiles()
+        return HomeFunctions(
+            hasConfigs = profiles.isNotEmpty(),
+            isBlockingAds = MmkvManager.decodeSettingsBool(AppConfig.PREF_TIM3_ADBLOCK, AppConfig.DEFAULT_TIM3_ADBLOCK),
+            isAutoSwitchOn = autoSwitch.isEnabled(),
+            isAutoSwitchReady = AutoSwitchViewModel.build(
+                enabled = autoSwitch.isEnabled(),
+                timeoutS = autoSwitch.timeoutS(),
+                order = autoSwitch.order(),
+                selectedGuid = autoSwitch.selectedGuid(),
+                profiles = profiles,
+            ).ready,
+            isProxySharing = SettingsManager.isProxySharing(),
+        )
+    }
 
     override fun setBlockAds(isOn: Boolean) {
         MmkvManager.encodeSettings(AppConfig.PREF_TIM3_ADBLOCK, isOn)

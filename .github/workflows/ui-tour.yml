@@ -12,7 +12,7 @@ on:
       - '.github/workflows/ui-tour.yml'
 
 permissions:
-  contents: read
+  contents: write   # screenshots to the smoke-shots pre-release, as the smoke test does
   actions: read
 
 concurrency:
@@ -132,3 +132,7 @@ jobs:
       with:
         name: ui-out
         path: ui-out
+    - if: always()
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: tar czf ui-out.tar.gz -C ui-out . && gh release upload smoke-shots ui-out.tar.gz --clobber --repo "$GITHUB_REPOSITORY"

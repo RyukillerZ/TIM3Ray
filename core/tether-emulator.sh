@@ -162,7 +162,8 @@ adb shell dumpsys ethernet > "$OUT/ethernet-after.txt" 2>&1
 adb shell am start -W -n $PKG/com.v2ray.ang.ui.HotspotActivity >/dev/null 2>&1; sleep 2; shot 1-hotspot-mode
 tap "Hotspot without setup"; sleep 2; shot 1-first
 check "Hotspot mode leads to the new screen, which offers the built-in setup" says "Set up (once)"
-choose_shizuku(){ adb shell input swipe 160 560 160 120 300; sleep 1; tap "Use Shizuku instead"; sleep 1; adb shell input swipe 160 560 160 120 300; sleep 1
+down(){ local i; for i in 1 2 3; do adb shell input swipe 160 560 160 120 300; sleep 0.6; done; }   # to the end of the screen
+choose_shizuku(){ down; tap "Use Shizuku instead"; sleep 1; down
   tap "Shizuku app"; sleep 1; open_screen; }
 choose_shizuku
 check "the screen asks for Shizuku's permission" says "Allow TIM3Ray in Shizuku"

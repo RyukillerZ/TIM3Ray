@@ -71,7 +71,7 @@ dump(){ adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat
 screen(){ dump; grep -o 'text="[^"]\+"' ui.xml | sed 's/^text=//' | tr '\n' ' '; }
 says(){ screen | grep -qF "$1"; }
 seen(){ dump; python3 ui.py "$1" >/dev/null; }
-elsewhere(){ dump; grep -q "node" ui.xml && ! grep -q "Hotspot without setup" ui.xml; }   # Android's settings, whose words our own screen repeats
+elsewhere(){ dump; grep -q "node" ui.xml && ! grep -q "package=\"$PKG\"" ui.xml; }   # Android's settings, whose words our own screen repeats
 tap(){ local i xy; for i in 1 2 3 4 5; do dump; xy=$(python3 ui.py "$1") && { adb shell input tap $xy; return 0; }; sleep 1; done
   echo "  not on screen: '$1': $(screen | cut -c1-300)"; return 1; }
 shot(){ adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null; }
@@ -192,7 +192,7 @@ adb shell svc wifi enable; wait_for 40 sh -c "adb shell cmd wifi status | grep -
 adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 6; adb shell input keyevent HOME; sleep 1
 if [ -z "${SECURE:-}" ]; then note_new; open_screen; else
   adb shell input keyevent WAKEUP; adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 3
-  tap "Hotspot mode" || { tap "Open navigation drawer" || tap "menu"; sleep 1; adb shell input swipe 160 500 160 200 300; tap "Hotspot mode"; }; sleep 2; tap "Hotspot without setup"; sleep 2
+  tap "Hotspot"; sleep 2   # its tile on Home opens the Hotspot tab while it is not set up
 fi
 check "a new install offers the setup" says "Set up (once)"
 shot 0-setup

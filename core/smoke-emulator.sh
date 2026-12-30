@@ -141,7 +141,7 @@ run_link(){ # name link probe-path
     printf 'OK   %-4s VPN up, request crossed the tunnel (reply to emulator: %s)\n' "$name" "${body:-none}"
     echo "  screen: $(screen_text)"
     # the bar must follow the service (a toast can cover the first look at a slow, just-installed app)
-    check "$name: the main screen says Connected" bar_says "Connected. Tap to check" 10
+    check "$name: the main screen says Connected" bar_says "Check ping" 10
   else
     fail=1
     printf 'FAIL %-4s VPN interface=%s  request reached target=%s\n' "$name" "$up" "$got"
@@ -392,7 +392,9 @@ as_screen(){ adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PK
 as_select_main(){ # selects config $1 on the main screen (VPN off); looks in the Default group when groups exist
   adb shell am force-stop $PKG; sleep 1
   adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 3
+  tap_exact "Config" || echo "  (no Config tab: $(screen_text | cut -c1-200))"; sleep 2
   tap_text "$1" || { tap_exact "Default" && sleep 2 && tap_text "$1"; } || echo "  (could not select $1)"; sleep 1
+  tap_exact "Home"; sleep 1
 }
 as_add_backups(){ # on the auto-switch screen: add these configs as backups, in this order
   tap_exact "Add backups" || echo "  (no Add backups button: $(screen_text | cut -c1-200))"; sleep 2
@@ -554,26 +556,7 @@ PY
 ) || return 1
   adb shell input swipe $xy $xy 900
 }
-tap_in_row(){ # taps the button described $2 on the same row as the text $1
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > "$W/ui.xml" 2>/dev/null
-  local xy; xy=$(python3 - "$W/ui.xml" "$1" "$2" <<'PY'
-import sys, re, xml.etree.ElementTree as ET
-try: root = ET.parse(sys.argv[1]).getroot()
-except Exception: sys.exit(1)
-row, desc = sys.argv[2], sys.argv[3]
-def box(n): return list(map(int, re.findall(r"\d+", n.get("bounds"))))
-rows = [box(n) for n in root.iter("node") if (n.get("text") or "") == row]
-buttons = [box(n) for n in root.iter("node") if (n.get("content-desc") or "") == desc]
-if not rows or not buttons: sys.exit(1)
-yc = (rows[0][1] + rows[0][3]) // 2
-b = min(buttons, key=lambda b: abs((b[1] + b[3]) // 2 - yc))
-if abs((b[1] + b[3]) // 2 - yc) > 80: sys.exit(1)
-print((b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
-PY
-) || return 1
-  adb shell input tap $xy
-}
-open_main(){ adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 3; }
+open_configs(){ adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 3; tap_exact "Config"; sleep 2; }
 swipe_up(){ # scrolls the screen content up by about half a screen
   local wh; wh=$(adb shell wm size 2>/dev/null | grep -o '[0-9]*x[0-9]*' | tail -1)
   local w=${wh%x*} h=${wh#*x}; [ -n "$w" ] && [ -n "$h" ] || { w=1080; h=1920; }
@@ -590,7 +573,8 @@ groups_case(){
   local good; good=$(as_name 3-good)
   # main config = the wrong-password SSH (the hotspot case selected the working one)
   as_select_main "$(as_name 1-badssh)"
-  # create a group from the top-bar menu (the tab bar is hidden while only one group exists)
+  tap_exact "Config"; sleep 2
+  # create a group from the top-bar menu (the group row is hidden while only one group exists)
   tap_exact "More options" || echo "  (no More options button)"; sleep 1
   tap_text "New group" || echo "  (no New group item)"; sleep 2
   tap_text "Group name" || true; sleep 1
@@ -611,9 +595,9 @@ groups_case(){
   text=$(screen_text); shot groups-2-renamed
   check "groups: renamed from the tab's long-press menu" sh -c "echo \"\$1\" | grep -q '\"SmokeB\"' && ! echo \"\$1\" | grep -q '\"SmokeA\"'" _ "$text"
 
-  # move the working config into it, from its share button (the single-column row's menu)
+  # move the working config into it, from its options button
   tap_exact "Default" || echo "  (no Default tab)"; sleep 2
-  tap_in_row "$good" "Share config" || echo "  (no share button on the $good row)"; sleep 2
+  tap_exact "Options for $good" || echo "  (no options button on the $good row)"; sleep 2
   tap_text "Move to group" || echo "  (no Move to group item: $(screen_text | cut -c1-200))"; sleep 2
   text=$(screen_text)
   echo "  groups: move dialog: $(echo "$text" | cut -c1-200)"
@@ -624,7 +608,7 @@ groups_case(){
   sleep 3
   text=$(screen_text); shot groups-3-moved
   check "groups: the moved config left the Default group" sh -c "[ $moved_dialog = yes ] && echo \"\$1\" | grep -q '\"$(as_name 1-badssh)\"' && ! echo \"\$1\" | grep -q '\"$good\"'" _ "$text"
-  open_main
+  open_configs
   tap_exact "SmokeB" || echo "  (no SmokeB tab after reopening)"; sleep 2
   text=$(screen_text); shot groups-4-reopened
   check "groups: after reopening the app the config is in the new group" sh -c "echo \"\$1\" | grep -q '\"$good\"'" _ "$text"
@@ -646,7 +630,7 @@ groups_case(){
   as_stop
 
   # delete the group: the confirmation says it holds an auto-switch backup
-  open_main
+  open_configs
   long_press_text "SmokeB" || echo "  (could not long-press SmokeB)"; sleep 2
   tap_text "Delete group" || echo "  (no Delete item)"; sleep 3
   text=$(screen_text); shot groups-7-delete
@@ -717,13 +701,12 @@ connect_button_case(){
   ssh_ready || { echo "SKIP connect button: needs the SSH test servers"; return; }
   fresh_app
   open_link "$(slow_ssh_link smoke-ring)" 0; sleep 3
-  adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 2
-  tap_text "smoke-ring"; sleep 1
+  as_select_main smoke-ring
   # animations are off here (as with "Remove animations"), so the screen can be read while connecting
   tap_text "Start service" || echo "  (no Start button)"
   local text; check "button: says Connecting while the login runs" bar_says "Connecting…" 4
   shot button-1-connecting
-  check "button: Connected once the login is done" bar_says "Connected. Tap to check" 12
+  check "button: Connected once the login is done" bar_says "Check ping" 12
   shot button-2-connected
   tap_text "Stop service"; check "button: Not connected after Stop" bar_says "Not connected" 10
   # cancel: the button is Stop while connecting
@@ -733,7 +716,7 @@ connect_button_case(){
   sleep 15
   check "button: a cancelled start stays off (no late connect)" sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+'"
   # the VPN process killed from outside while the app is in the background: the screen must not keep saying Connected
-  tap_text "Start service"; wait_until 20 bar_says "Connected. Tap to check" 1
+  tap_text "Start service"; wait_until 20 bar_says "Check ping" 1
   adb shell input keyevent KEYCODE_HOME; sleep 1
   vpn_pid(){ adb shell ps -A -o PID,ARGS 2>/dev/null | tr -d '\r' | awk -v n="$PKG:daemon" 'index($2,n)==1{print $1; exit}'; }
   local dp; dp=$(vpn_pid)
@@ -742,8 +725,8 @@ connect_button_case(){
   adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 3
   text=$(screen_text)
   echo "  VPN process killed (pid ${dp:-none}, now ${dp2:-none}); screen: $(echo "$text" | cut -c1-160)"
-  if tun_up; then check "button: Android restarted the VPN and the screen follows" bar_says "Connected. Tap to check" 15
-  else check "button: after the VPN process dies the screen stops saying Connected" sh -c "! echo \"\$1\" | grep -q 'Connected. Tap'" _ "$text"; fi
+  if tun_up; then check "button: Android restarted the VPN and the screen follows" bar_says "Check ping" 15
+  else check "button: after the VPN process dies the screen stops saying Connected" sh -c "! echo \"\$1\" | grep -q 'Check ping'" _ "$text"; fi
   as_stop; sleep 1
 
   # battery: neither waiting for a connection nor having one keeps the screen drawing
@@ -751,7 +734,7 @@ connect_button_case(){
   adb shell am force-stop $PKG; adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 4
   tap_text "Start service"; sleep 6; frames_reset; sleep 3   # the touch and the "Starting service" message are over
   local spin; spin=$(frames); shot button-3-connecting
-  wait_until 30 tun_up; bar_says "Connected. Tap to check" 12; sleep 8   # login and the success toast are over
+  wait_until 30 tun_up; bar_says "Check ping" 12; sleep 8   # login and the success toast are over
   shot button-4-still
   frames_reset; sleep 15
   local still; still=$(frames)
@@ -881,7 +864,7 @@ ssh_key_case(){
   check "ssh pinned key: the VPN is stopped" sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+'"
   tap_text "Close"; sleep 1
   bar=$(screen_text); shot button-5-failed
-  check "button: says it could not connect after a failure" sh -c "echo \"\$1\" | grep -q 'Connection failed. Tap the button'" _ "$bar"
+  check "button: says it could not connect after a failure" sh -c "echo \"\$1\" | grep -q 'Connection failed'" _ "$bar"
 }
 adb root >/dev/null 2>&1; sleep 3; adb wait-for-device
 connect_button_case

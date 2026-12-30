@@ -34,7 +34,17 @@ echo "  old: $(version)"; open_app
 adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$(link Config-Kedua 99999999-2222-4333-8444-555555555555)&connect=1' $PKG" >/dev/null 2>&1; sleep 12
 adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$(link Config-Lama)&connect=1' $PKG" >/dev/null 2>&1
 check "old version connects" tun; check "old version: traffic goes through" through old
-names(){ text | grep -oE '"Config-[A-Za-z]+"|"VLESS"|"10\.0\.2[^"]*"' | sort | uniq -c | tr -s " \n" " "; }
+# the list is on the Config tab since 1.0.9; before, on the only screen
+names(){ local xy; xy=$(python3 - <<'PY'
+import re, subprocess, xml.etree.ElementTree as ET
+subprocess.run("adb shell uiautomator dump /sdcard/u.xml", shell=True, capture_output=True)
+root = ET.fromstring(subprocess.run("adb shell cat /sdcard/u.xml", shell=True, capture_output=True).stdout)
+if any(n.get("text") == "Home" for n in root.iter("node")):
+    for n in root.iter("node"):
+        if n.get("text") == "Config": a, b, c, d = map(int, re.findall(r"\d+", n.get("bounds"))); print((a + c) // 2, (b + d) // 2); break
+PY
+); [ -n "$xy" ] && { adb shell input tap $xy; sleep 2; }
+  text | grep -oE '"Config-[A-Za-z]+"' | sort | uniq -c | tr -s " \n" " "; }
 open_app; BEFORE=$(names); echo "  before: $BEFORE"; check "old version lists the config" [ -n "$BEFORE" ]; adb exec-out screencap -p > "$OUT/update-1-old.png"
 U1=$(adb shell dumpsys package $PKG | grep -m1 -oE "(userId|appId)=[0-9]+")
 R=$(adb install -r "$NEW" 2>&1 | tail -1); echo "  $R"
