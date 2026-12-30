@@ -74,7 +74,12 @@ wait_for(){ local n=$1 i; shift; for i in $(seq 1 "$n"); do "$@" && return 0; sl
 fail=0
 check(){ local label=$1; shift; if "$@"; then echo "OK   $label"; else echo "FAIL $label"; fail=1; echo "  screen: $(screen | cut -c1-400)"; fi; }
 not(){ ! "$@"; }
-helper_log(){ adb logcat -d -s TIM3Hotspot "$PKG" AndroidRuntime 2>/dev/null | tail -"${1:-12}" | cut -c1-260 | sed 's/^/    /'; }
+helper_log(){ adb logcat -d -s TIM3Hotspot "$PKG" 2>/dev/null | tail -"${1:-12}" | cut -c1-260 | sed 's/^/    /'; }
+system_pid(){ adb shell pidof system_server | tr -d '\r'; }
+why(){ # what Android itself says when something died
+  echo "  system_server: was ${SYS0:-?}, now $(system_pid)"
+  adb logcat -d -b crash 2>/dev/null | grep -v "^---" | head -60 | cut -c1-230 | sed 's/^/    crash: /'
+  adb logcat -d 2>/dev/null | grep -E "FATAL EXCEPTION IN SYSTEM|TetheringService|Tethering:|EthernetTether|am_kill|Killing .*my.tim3|has died|Force stopping|TestNetwork|DEBUG +:" | tail -40 | cut -c1-230 | sed 's/^/    sys: /'; }
 helper_pid(){ adb shell "pidof tim3_hotspot; pidof $PKG:hotspot" 2>/dev/null | tr -d '\r' | awk '{print $1; exit}'; }
 helper_up(){ [ -n "$(helper_pid)" ]; }
 tun_up(){ adb shell ip -o link 2>/dev/null | grep -qE "^[0-9]+: tun[0-9]+"; }
@@ -158,6 +163,7 @@ check "the VPN connects" vpn_on
 shell_get(){ adb shell "su 2000 /data/local/tmp/busybox wget -q -T 6 -O /dev/null http://93.184.215.14/$1"; }
 shell_get control >/dev/null 2>&1; grep -qx /control web.log && echo "  (shell traffic routes via the VPN)" || echo "  (note: shell-uid routing check skipped; the device-through-VPN check below is the real proof)"
 open_screen
+SYS0=$(system_pid)
 check "the screen shows the built-in transport paired and ready" says "Turn on hotspot"
 turn_on
 check "built-in starter: the helper process appears" wait_for 40 helper_up
@@ -169,7 +175,7 @@ check "the screen counts it" wait_for 15 says "1 device"
 check "Full VPN: the device's request goes through the VPN" wait_for 3 via_vpn vpn1
 U1=$(cli "/system/bin/sh -c '(echo tim3; sleep 2) | /system/bin/nc -u -q 3 -W 5 93.184.215.14 9999'" | head -1)
 check "Full VPN: UDP goes there and back ($U1)" [ "$U1" = "echo:tim3" ]
-[ $fail = 0 ] || { echo "EMBEDDED TEST: FAILED (stopped after the handover part)"; helper_log 40; adb shell dumpsys tethering | head -40; exit 1; }
+[ $fail = 0 ] || { echo "EMBEDDED TEST: FAILED (stopped after the handover part)"; helper_log 60; why; adb shell dumpsys tethering | head -40; exit 1; }
 
 # ---- 2. the VPN drops: no leak, then recovery ----
 vpn_off; open_screen
@@ -229,8 +235,9 @@ turn_on
 check "and it starts again with a fresh starter run" wait_for 60 says "Direct ·"
 tap "Turn off"; wait_for 30 off_clean
 
+check "Android itself never restarted" [ "$SYS0" = "$(system_pid)" ]
 echo "  crashes: $(adb logcat -d -b crash | grep -c "$PKG")"
 check "no crash" sh -c "[ $(adb logcat -d -b crash | grep -c "$PKG") = 0 ]"
 shot 7-end
-[ $fail = 0 ] && echo "EMBEDDED TEST: PASSED" || { echo "EMBEDDED TEST: FAILED"; helper_log 60; }
+[ $fail = 0 ] && echo "EMBEDDED TEST: PASSED" || { echo "EMBEDDED TEST: FAILED"; helper_log 60; why; }
 exit $fail

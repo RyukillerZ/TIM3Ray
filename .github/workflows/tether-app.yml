@@ -147,6 +147,7 @@ jobs:
       fail-fast: false
       matrix:
         api-level: [34, 36, '37.0']
+        path: [shizuku, builtin]   # each on a fresh emulator: they must not inherit each other's state
     steps:
     - uses: actions/checkout@v7
     - uses: actions/download-artifact@v7
@@ -178,12 +179,11 @@ jobs:
         disable-animations: true
         emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
         script: |
-          SMOKE_OUT=$GITHUB_WORKSPACE/tether-out bash core/tether-emulator.sh apk/*.apk xs/xray shizuku/*.apk busybox
-          SMOKE_OUT=$GITHUB_WORKSPACE/tether-out/embedded bash core/tether-embedded.sh apk/*.apk xs/xray busybox
+          if [ "${{ matrix.path }}" = shizuku ]; then SMOKE_OUT=$GITHUB_WORKSPACE/tether-out bash core/tether-emulator.sh apk/*.apk xs/xray shizuku/*.apk busybox; else SMOKE_OUT=$GITHUB_WORKSPACE/tether-out bash core/tether-embedded.sh apk/*.apk xs/xray busybox; fi
     - uses: actions/upload-artifact@v7
       if: always()
       with:
-        name: tether-out-api${{ matrix.api-level }}
+        name: tether-out-api${{ matrix.api-level }}-${{ matrix.path }}
         path: tether-out
     - name: Screenshots and logs to the smoke-shots pre-release
       if: always()
@@ -191,6 +191,6 @@ jobs:
         GH_TOKEN: ${{ github.token }}
       run: |
         cd tether-out 2>/dev/null || exit 0
-        for f in *.png; do [ -s "$f" ] && mv "$f" "tether${{ matrix.api-level }}-$f"; done
-        tar czf "tether${{ matrix.api-level }}-logs.tar.gz" *.txt *.log
-        gh release upload smoke-shots tether${{ matrix.api-level }}-* --clobber --repo "$GITHUB_REPOSITORY"
+        for f in *.png; do [ -s "$f" ] && mv "$f" "tether${{ matrix.api-level }}-${{ matrix.path }}-$f"; done
+        tar czf "tether${{ matrix.api-level }}-${{ matrix.path }}-logs.tar.gz" *.txt *.log
+        gh release upload smoke-shots tether${{ matrix.api-level }}-${{ matrix.path }}-* --clobber --repo "$GITHUB_REPOSITORY"
