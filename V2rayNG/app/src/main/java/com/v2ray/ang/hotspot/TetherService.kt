@@ -59,6 +59,7 @@ class TetherService : Service() {
         when (intent?.action) {
             ACTION_START -> {
                 isEmbedded = intent.getBooleanExtra(EXTRA_EMBEDDED, false)
+                trace("onStart embedded=$isEmbedded mode=${intent.getIntExtra(EXTRA_MODE, 0)}")
                 TetherMode.of(intent.getIntExtra(EXTRA_MODE, 0))?.let(::startSharing) ?: endIfUnused()
             }
             ACTION_STOP -> stopSharing()
@@ -67,11 +68,16 @@ class TetherService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun trace(msg: String) {
+        if (BuildConfig.HOTSPOT_TEST) android.util.Log.w("TIM3Hotspot", "svc: $msg")
+    }
+
     private fun endIfUnused() {
         if (mode == null) end(TetherStatus())
     }
 
     private fun startSharing(wanted: TetherMode) {
+        trace("startSharing wanted=$wanted now=${TetherCenter.sharing.value.status.phase} helper=${helper!=null}")
         val now = TetherCenter.sharing.value.status.phase
         if (isCleaningUp || now == TetherPhase.STOPPING || (wanted == mode && now.isRunning)) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
@@ -131,6 +137,7 @@ class TetherService : Service() {
     }
 
     private fun endUnbound(detail: String) {
+        trace("endUnbound detail=$detail")
         if (!isCleaningUp) return end(TetherStatus(end = TetherEnd.FAILED, detail = detail))
         // No helper to ask. The one that ended may still have turned the hotspot off: look for a while.
         deadline?.cancel()
@@ -170,6 +177,7 @@ class TetherService : Service() {
             cleanUp(ready)
             return
         }
+        trace("onHelper got binder; attaching")
         helper = ready
         TetherCenter.attach(ready)
         try {
@@ -198,6 +206,7 @@ class TetherService : Service() {
     }
 
     private fun onReport(status: TetherStatus) {
+        trace("onReport phase=${status.phase} end=${status.end} detail=${status.detail}")
         if (isEnded || isCleaningUp) return
         when (status.phase) {
             TetherPhase.OFF -> end(status)
@@ -212,6 +221,7 @@ class TetherService : Service() {
     /** The hotspot may still be on, now without the VPN: a new helper turns it off. */
     private fun onHelperLost(why: String) {
         if (isEnded || isCleaningUp || helper == null) return
+        trace("onHelperLost why=$why")
         LogUtil.e(AppConfig.TAG, "Hotspot: the helper ended by itself: $why (component=tim3-tether)")
         helper = null
         TetherCenter.attach(null)
@@ -243,6 +253,7 @@ class TetherService : Service() {
     }
 
     private fun end(status: TetherStatus) {
+        trace("end end=${status.end} detail=${status.detail}")
         if (isEnded) return
         isEnded = true
         deadline?.cancel()
@@ -260,6 +271,7 @@ class TetherService : Service() {
     }
 
     private fun release() {
+        trace("release embedded=$isEmbedded helper=${helper!=null}")
         val running = helper
         helper = null
         TetherCenter.attach(null)
@@ -287,6 +299,7 @@ class TetherService : Service() {
     }
 
     override fun onDestroy() {
+        trace("onDestroy isEnded=$isEnded")
         if (!isEnded) {
             isEnded = true
             release()
