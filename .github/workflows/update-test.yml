@@ -1,0 +1,42 @@
+name: update-test
+
+# Installs a new build over an earlier release on emulators: nothing the user set up may be lost.
+# .github/update-test-request holds the two "Build TIM3Ray" run IDs: old, new.
+on:
+  push:
+    paths: ['.github/update-test-request', 'core/update-test.sh']
+
+permissions:
+  contents: write   # screenshots to the smoke-shots pre-release
+  actions: read
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [30, 34, 36, '37.0']
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+    - uses: actions/checkout@v7
+    - run: |
+        set -euo pipefail
+        read -r OLD NEW < .github/update-test-request
+        for r in old:$OLD new:$NEW; do gh run download "${r#*:}" --name TIM3Ray-emulator-x86_64-release --dir "${r%%:*}"; done; ls -la old new
+        curl -fsSL -o xs.zip https://github.com/XTLS/Xray-core/releases/download/v25.10.15/Xray-linux-64.zip; mkdir xs; unzip -q xs.zip -d xs
+        sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk 2>/dev/null || true
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+    - uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: ${{ matrix.api-level }}
+        arch: x86_64
+        target: google_apis
+        disable-animations: true
+        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+        script: SMOKE_OUT=$GITHUB_WORKSPACE/out bash core/update-test.sh old/*.apk new/*.apk xs/xray
+    - if: always()
+      run: cd out 2>/dev/null && for f in *.png; do mv "$f" "api${{ matrix.api-level }}-$f"; done && gh release upload smoke-shots *.png --clobber || true
