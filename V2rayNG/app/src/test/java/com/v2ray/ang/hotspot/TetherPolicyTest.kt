@@ -58,7 +58,8 @@ class TetherPolicyTest {
 
     @Test
     fun ourNetworkMustBeReportedBeforeThePhonesOwn() {
-        fun inTime(vararg order: String, own: String? = "ours") = TetherPolicy.isSeenInTime(order.toList(), own, "wifi")
+        fun inTime(vararg order: String, own: String? = "ours", rivals: Set<String> = setOf("wifi")) =
+            TetherPolicy.isSeenInTime(order.toList(), own, rivals)
         assertTrue(inTime("ours", "wifi"))
         assertTrue(inTime("data", "vpn", "ours", "wifi"))
         assertTrue(inTime("vpn", "ours"))
@@ -67,6 +68,10 @@ class TetherPolicyTest {
         assertFalse(inTime("wifi"))
         assertFalse(inTime())
         assertFalse(inTime("wifi", own = null))
+        // with mobile data connected as well, tethering may take that one
+        assertFalse(inTime("data", "vpn", "ours", "wifi", rivals = setOf("wifi", "data")))
+        assertTrue(inTime("vpn", "ours", "data", "wifi", rivals = setOf("wifi", "data")))
+        assertTrue(inTime("data", "ours", rivals = emptySet()))
     }
 
     @Test

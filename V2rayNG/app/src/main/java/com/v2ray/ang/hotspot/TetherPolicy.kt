@@ -46,13 +46,13 @@ object TetherPolicy {
         clients == 0 && carriedNow == carriedBefore
 
     /**
-     * Whether Android reports our network before the one tethering takes by itself ([rival]).
+     * Whether Android reports our network before all those tethering might take by itself ([rivals]).
      * An order without ours proves nothing.
      */
-    fun <N> isSeenInTime(order: List<N>, own: N?, rival: N): Boolean {
+    fun <N> isSeenInTime(order: List<N>, own: N?, rivals: Set<N>): Boolean {
         val ours = order.indexOf(own)
-        val theirs = order.indexOf(rival)
-        return ours >= 0 && (theirs < 0 || ours < theirs)
+        val firstRival = order.indexOfFirst { it in rivals }
+        return ours >= 0 && (firstRival < 0 || ours < firstRival)
     }
 
     /**

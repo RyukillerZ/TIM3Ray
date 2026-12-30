@@ -154,6 +154,9 @@ internal class TetherSession(
      * looks again when that connection is reported to it. If ours was reported before, it switches to
      * ours; if not, it stays with the phone's. Android reports networks in the same (random) order to
      * everyone, so the order can be read beforehand, and a network that would come too late is replaced.
+     *
+     * With Wi-Fi and mobile data both connected, tethering may take either, so at first ours must come
+     * before every such network; if that proves unlikely, before the phone's default one.
      */
     private fun makeOwnNetwork(dns: List<InetAddress>) {
         val rival = phoneNetwork()
@@ -166,8 +169,10 @@ internal class TetherSession(
             check(await(NETWORK_MS) { ownNetwork != null }) { "the test network did not appear" }
             made++
             val own = synchronized(lock) { ownNetwork }
-            val isInTime = rival == null || TetherPolicy.isSeenInTime(reportOrder(), own, rival)
             val took = SystemClock.elapsedRealtime() - began
+            val (order, internet) = reportOrder()
+            val rivals = if (took < ORDER_STRICT_MS) internet + listOfNotNull(rival) else setOfNotNull(rival)
+            val isInTime = TetherPolicy.isSeenInTime(order, own, rivals)
             if (isInTime || took > ORDER_BUDGET_MS) {
                 Log.i(TAG, "network ${next.name}: number $made in $took ms, in time=$isInTime")
                 return
@@ -189,12 +194,19 @@ internal class TetherSession(
         return synchronized(lock) { best }
     }
 
-    /** The networks in the order Android reports them. */
-    private fun reportOrder(): List<Network> {
+    /** The networks in the order Android reports them, and those that lead to the internet without a VPN. */
+    private fun reportOrder(): Pair<List<Network>, Set<Network>> {
         val order = mutableListOf<Network>()
+        val internet = mutableSetOf<Network>()
         var isComplete = false
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) = update { order += network }
+
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                val isInternet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                if (isInternet) update { internet += network }
+            }
         }
         connectivity.registerNetworkCallback(NetworkRequest.Builder().clearCapabilities().build(), callback, events)
         // The reports come together; one more task behind them on the same thread marks their end.
@@ -202,7 +214,7 @@ internal class TetherSession(
         events.postDelayed({ synchronized(lock) { isComplete = true; lock.notifyAll() } }, ORDER_SETTLE_MS)
         await(ORDER_MS) { isComplete }
         connectivity.unregisterNetworkCallback(callback)
-        return synchronized(lock) { order.toList() }
+        return synchronized(lock) { order.toList() to internet.toSet() }
     }
 
     private fun dropOwnNetwork() {
@@ -437,7 +449,8 @@ internal class TetherSession(
         const val HOTSPOT_STOP_MS = 8_000L
         const val ROUTE_SETTLE_MS = 1_000L
         const val ROUTE_TRIES = 4
-        const val ORDER_BUDGET_MS = 5_000L
+        const val ORDER_STRICT_MS = 1_500L
+        const val ORDER_BUDGET_MS = 3_000L
         const val ORDER_MS = 1_000L
         const val ORDER_SETTLE_MS = 30L
         const val UPSTREAM_GRACE_MS = 10_000L
