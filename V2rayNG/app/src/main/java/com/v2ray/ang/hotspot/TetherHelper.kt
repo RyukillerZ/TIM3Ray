@@ -31,6 +31,7 @@ class TetherHelper(context: Context) : ITetherHelper.Stub() {
     @Volatile
     private var session: TetherSession? = null
     private var callback: ITetherCallback? = null
+
     /** Shizuku normally ends this process. If Shizuku itself is gone, nobody would: then it ends by itself. */
     private val leave = Runnable {
         Log.i(HELPER_LOG_TAG, "nothing left to do, leaving")
@@ -41,17 +42,17 @@ class TetherHelper(context: Context) : ITetherHelper.Stub() {
     init {
         instance = this
         // Shizuku's own code ends this process when Shizuku stops, without calling destroy().
-        Runtime.getRuntime().addShutdownHook(Thread { turnOff() })
+        Runtime.getRuntime().addShutdownHook(Thread { turnOff(TetherEnd.HELPER_LOST) })
     }
 
     /** Ends the session and waits for it. Never from the worker, which does the work. */
-    private fun turnOff() {
+    private fun turnOff(end: TetherEnd) {
         val running = session ?: return
         if (running.isClosed) return
         running.cancel()
         val done = CountDownLatch(1)
         worker.post {
-            running.finish(TetherEnd.USER)
+            running.finish(end)
             done.countDown()
         }
         done.await(DESTROY_MS, TimeUnit.MILLISECONDS)
@@ -120,7 +121,7 @@ class TetherHelper(context: Context) : ITetherHelper.Stub() {
 
     /** Shizuku calls this when the app lets go of the helper, exits or is updated. */
     override fun destroy() {
-        turnOff()
+        turnOff(TetherEnd.USER)
         exitProcess(0)
     }
 

@@ -57,17 +57,16 @@ class TetherPolicyTest {
     }
 
     @Test
-    fun ourNetworkMustBeReportedBeforeEveryRival() {
-        val wifi = "wifi" to true
-        val vpn = "vpn" to false
-        val ours = "ours" to false
-        assertTrue(TetherPolicy.isSeenInTime(listOf(ours, wifi), "ours"))
-        assertTrue(TetherPolicy.isSeenInTime(listOf(vpn, ours, wifi), "ours"))
-        assertTrue(TetherPolicy.isSeenInTime(listOf(vpn, ours), "ours"))
-        assertFalse(TetherPolicy.isSeenInTime(listOf(wifi, ours), "ours"))
-        assertFalse(TetherPolicy.isSeenInTime(listOf(wifi, ours, "data" to true), "ours"))
-        assertFalse(TetherPolicy.isSeenInTime(listOf(wifi), "ours"))
-        assertFalse(TetherPolicy.isSeenInTime(emptyList<Pair<String, Boolean>>(), null))
+    fun ourNetworkMustBeReportedBeforeThePhonesOwn() {
+        fun inTime(vararg order: String, own: String? = "ours") = TetherPolicy.isSeenInTime(order.toList(), own, "wifi")
+        assertTrue(inTime("ours", "wifi"))
+        assertTrue(inTime("data", "vpn", "ours", "wifi"))
+        assertTrue(inTime("vpn", "ours"))
+        assertFalse(inTime("wifi", "ours"))
+        assertFalse(inTime("vpn", "wifi", "data", "ours"))
+        assertFalse(inTime("wifi"))
+        assertFalse(inTime())
+        assertFalse(inTime("wifi", own = null))
     }
 
     @Test

@@ -276,7 +276,7 @@ plug; sleep 2; good=0; adb logcat -c
 for i in $(seq 1 20); do
   open_screen; tap "Turn on hotspot" >/dev/null; wait_for 60 says "Direct ·" && good=$((good+1)); tap "Turn off" >/dev/null; wait_for 30 off_clean || echo "  round $i: not clean"
 done
-echo "  starts: $good of 20; second tries needed: $(adb logcat -d -s TIM3Hotspot | grep -c ' try [0-9]'); networks made until one fits: $(adb logcat -d -s TIM3Hotspot | grep -oE 'after [0-9]+ tries' | grep -oE '[0-9]+' | tr '\n' ' ')"
+echo "  starts: $good of 20; second tries needed: $(adb logcat -d -s TIM3Hotspot | grep -c ' try [0-9]'); networks (number, ms, in time): $(adb logcat -d -s TIM3Hotspot | grep -oE 'number .*' | sed 's/number //; s/ in / /; s/ ms, in time=/ /' | tr '\r\n' ' ;')"
 check "20 starts in a row all work" [ $good = 20 ]
 open_screen; tap "Turn on hotspot"; tap "Turn off"
 check "turned off while turning on: everything is off" wait_for 40 off_clean
