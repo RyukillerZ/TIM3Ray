@@ -110,6 +110,14 @@ jobs:
         for f in sorted(glob.glob("app/build/test-results/**/*.xml", recursive=True)):
             r = E.parse(f).getroot(); print(r.get("name"), "tests", r.get("tests"), "failures", r.get("failures"), "errors", r.get("errors"))
         PY
+        ./gradlew :app:lintPlaystoreDebug > lint.log 2>&1 || echo "lint: exit $?"
+        python3 - <<'PY'
+        import glob, xml.etree.ElementTree as E
+        for f in glob.glob("app/build/reports/lint-results-playstoreDebug.xml"):
+            all_ = list(E.parse(f).getroot()); mine = [i for i in all_ if any(k in l.get("file","") for l in i.iter("location") for k in ("hotspot/", "Tether", "TetherActivity"))]
+            print("lint: issues in the app", len(all_), "in the hotspot code", len(mine))
+            for i in mine: l = i.find("location"); print("lint:", i.get("severity"), i.get("id"), l.get("file").split("/")[-1], l.get("line"), i.get("message")[:140])
+        PY
         KS=$RUNNER_TEMP/t.jks
         keytool -genkeypair -keystore "$KS" -storepass tim3raytest -keypass tim3raytest -alias test -keyalg RSA -keysize 2048 -validity 30 -dname "CN=TIM3Ray TEST ONLY"
         ./gradlew assemblePlaystoreRelease -PHOTSPOT_TEST=true -PABI_FILTERS=x86_64 -Pandroid.injected.signing.store.file=$KS \

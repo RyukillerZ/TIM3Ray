@@ -300,6 +300,16 @@ check "chosen apps only: Full VPN comes on" wait_for 60 says "Full VPN ·"
 join
 check "chosen apps only: the device goes through the VPN" wait_for 4 via_vpn vpn9
 tap "Turn off"; wait_for 30 off_clean
+
+# ---- 10. Shizuku itself stops while the hotspot is on ----
+open_screen; tap "Direct"; sleep 1; tap "Turn on hotspot"; wait_for 60 says "Direct ·"; join
+adb shell 'kill -9 $(pidof shizuku_server)'; sleep 4
+echo "  after Shizuku stopped: helper $(helper_up && echo running || echo gone), hotspot $(hotspot_on && echo on || echo off), screen: $(screen | cut -c1-200)"
+if helper_up; then
+  check "Shizuku stopped: sharing goes on" via_direct direct10
+  tap "Turn off"
+fi
+check "Shizuku stopped: it still turns off, and the helper leaves" wait_for 60 off_clean
 echo "  crashes: $(adb logcat -d -b crash | grep -c "$PKG")"
 check "no crash" sh -c "[ $(adb logcat -d -b crash | grep -c "$PKG") = 0 ]"
 [ $fail = 0 ] && echo "HOTSPOT TEST: PASSED" || { echo "HOTSPOT TEST: FAILED"; helper_log 60; }

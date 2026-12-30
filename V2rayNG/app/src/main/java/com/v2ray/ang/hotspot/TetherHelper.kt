@@ -29,6 +29,11 @@ class TetherHelper(context: Context) : ITetherHelper.Stub() {
     @Volatile
     private var session: TetherSession? = null
     private var callback: ITetherCallback? = null
+    /** Shizuku normally ends this process. If Shizuku itself is gone, nobody would: then it ends by itself. */
+    private val leave = Runnable {
+        Log.i(TetherSession.TAG, "nothing left to do, leaving")
+        exitProcess(0)
+    }
     private val onAppDeath = IBinder.DeathRecipient { Log.w(TetherSession.TAG, "the app is gone"); destroy() }
 
     init {
@@ -38,6 +43,7 @@ class TetherHelper(context: Context) : ITetherHelper.Stub() {
     override fun start(mode: Int, callback: ITetherCallback) {
         session?.let { it.isSilent = true; it.cancel() }
         worker.post {
+            worker.removeCallbacks(leave)
             session?.finish(TetherEnd.USER)
             session = null
             follow(callback)
@@ -74,6 +80,7 @@ class TetherHelper(context: Context) : ITetherHelper.Stub() {
                 .onFailure { Log.e(TetherSession.TAG, "clean up failed", it) }
                 .getOrDefault(false)
             done.countDown()
+            leaveSoon()
         }
         return done.await(CLEAN_UP_MS, TimeUnit.MILLISECONDS) && isOff
     }
@@ -112,7 +119,13 @@ class TetherHelper(context: Context) : ITetherHelper.Stub() {
         runCatching { next.asBinder().linkToDeath(onAppDeath, 0) }
     }
 
+    private fun leaveSoon() {
+        worker.removeCallbacks(leave)
+        worker.postDelayed(leave, LEAVE_AFTER_MS)
+    }
+
     private fun report(to: ITetherCallback, status: TetherStatus) {
+        if (status.phase == TetherPhase.OFF) leaveSoon()
         runCatching { to.onStatus(status.phase.code, status.end.code, status.clients, status.detail) }
             .onFailure { Log.w(TetherSession.TAG, "could not report ${status.phase}: ${it.message}") }
     }
@@ -139,5 +152,6 @@ class TetherHelper(context: Context) : ITetherHelper.Stub() {
         const val IDLE_PROPERTY = "debug.tim3.tether.idle"
         const val CLEAN_UP_MS = 20_000L
         const val DESTROY_MS = 25_000L
+        const val LEAVE_AFTER_MS = 30_000L
     }
 }
