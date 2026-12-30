@@ -262,7 +262,8 @@ if [ -n "${SECURE:-}" ]; then
   key_back(){ glass 28 52; sleep 2; }   # the arrow at the top of Android's settings
   photo(){ adb emu screenrecord screenshot "$OUT/$1.png" >/dev/null 2>&1; }
   check "after the setup debugging is off: adb itself is gone" wait_for 60 gone; sleep 5; gone && echo "  still gone 5 s later"
-  photo 5-off; key_back; photo 5-back1; key_back; photo 5-back2   # Wireless debugging, Developer options, TIM3Ray
+  photo 5-off; sleep 20; key_back;   # the notification on top has to go first
+  photo 5-back1; key_back; photo 5-back2   # Wireless debugging, Developer options, TIM3Ray
   T0=$(date +%s); glass $BUTTON; sleep 3; photo 6-tapped
   check "one tap on the hotspot: TIM3Ray turns USB debugging on by itself" back 90
   echo "  back after $(( $(date +%s) - T0 )) s; usb=$(adb shell settings get global adb_enabled) wireless=$(adb shell settings get global adb_wifi_enabled) port=$(adb shell getprop service.adb.tcp.port)"
