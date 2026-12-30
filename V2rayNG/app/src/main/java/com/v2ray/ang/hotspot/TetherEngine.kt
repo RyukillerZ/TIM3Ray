@@ -6,7 +6,13 @@ package com.v2ray.ang.hotspot
  */
 internal object TetherEngine {
 
-    private val library by lazy { System.loadLibrary("tim3tether") }
+    // The built-in starter launches the helper with bare app_process, whose library search path does not
+    // include the app, so it passes the native dir in tim3.library.path for an absolute load. The normal
+    // app process and the Shizuku helper both have the dir on their path, so there the property is unset.
+    private val library by lazy {
+        val dir = System.getProperty("tim3.library.path")
+        if (dir.isNullOrEmpty()) System.loadLibrary("tim3tether") else System.load("$dir/libtim3tether.so")
+    }
 
     @Volatile
     private var isRunning = false
