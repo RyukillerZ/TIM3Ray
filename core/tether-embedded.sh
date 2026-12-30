@@ -177,7 +177,7 @@ while :; do
   if [ -f $T/guard.tap ]; then sleep 2; input tap $(cat $T/guard.tap); rm -f $T/guard.tap; echo "tapped" >> $L; cat $T/guard.next > $T/guard.wait 2>/dev/null || echo 60 > $T/guard.wait; rm -f $T/guard.next; fi
   wait=3; [ -f $T/guard.wait ] && wait=$(cat $T/guard.wait); rm -f $T/guard.wait
   n=0; while [ $n -lt $wait ] && ! pidof adbd >/dev/null; do sleep 1; n=$((n+1)); done
-  if pidof adbd >/dev/null; then echo "adbd back by the app after $n s" >> $L
+  if [ $n -lt $wait ]; then echo "adbd back by the app after $n s" >> $L
   else settings put global adb_enabled 1; echo "adbd back by the test" >> $L; fi
 done
 SH
@@ -204,7 +204,6 @@ else adb shell settings put global development_settings_enabled 1; echo "  the u
 tap "Set up (once)"; sleep 3; seen "Allow TIM3Ray to send you notifications" && { echo "  Android asks about notifications: Allow"; tap "Allow"; sleep 2; }
 wait_for 15 elsewhere; sleep 2
 dev_on(){ [ "$(adb shell settings get global development_settings_enabled | tr -d '\r')" = 1 ]; }
-echo "  what the app could tell: $(adb logcat -d | grep -o "developer options screen=.*" | tail -1 | tr -d "\r"); really $(adb shell settings get global development_settings_enabled | tr -d "\r")"
 if [ "$SDK" -ge 37 ]; then check "Developer options on: Set up opens them, not About phone" sh -c "echo '$(top)' | grep -q Development"
 else # Developer options as a user turns them on
   # its clock never rests, so uiautomator cannot read this screen: Build number is the last line
@@ -215,13 +214,15 @@ else # Developer options as a user turns them on
   tap "Set up (once)"; wait_for 15 elsewhere; sleep 2
 fi
 shot 1-settings; CODE=
+# Android 17.2 asks once more, on any network
+confirm(){ sleep 1; seen "Allow wireless debugging?" && { tap "OK"; sleep 2; }; true; }
 code_dialog(){ # Wireless debugging on, then Android's pairing dialog
   wait_for 10 elsewhere || return 1
   python3 ui.py "Pair device with pairing code" >/dev/null || { local k
     for k in $(seq 1 25); do seen "Wireless debugging" && break; adb shell input swipe 160 520 160 200 400; sleep 1; done
     adb shell input swipe 160 420 160 340 300; sleep 1; tap "Wireless debugging"; sleep 2; }
   dump; if ! python3 ui.py "Pair device with pairing code" >/dev/null; then
-    tap "Use wireless debugging" || tap "wireless debugging"; sleep 2; dump
+    tap "Use wireless debugging" || tap "wireless debugging"; confirm; dump
     python3 ui.py "Always allow on this network" >/dev/null && tap "Always allow on this network"
     dump; python3 ui.py "Allow" >/dev/null && { X=$(python3 - <<'PY'
 import re, xml.etree.ElementTree as ET
@@ -430,7 +431,7 @@ adb shell svc wifi enable; wait_for 40 sh -c "adb shell cmd wifi status | grep -
 tap "Turn on hotspot"; sleep 8; back 60
 if wait_for 30 says "Direct ·"; then echo "OK   restarted, on Wi-Fi: one tap is enough (Android $(adb shell getprop ro.build.version.sdk | tr -d '\r'))"
 else echo "INFO restarted, on Wi-Fi: Android wants Wireless debugging turned on by hand"; screen | cut -c1-300; echo
-  code_free(){ tap "Open Wireless debugging"; sleep 3; tap "Wireless debugging"; sleep 2; dump; python3 ui.py "Pair device with pairing code" >/dev/null || { tap "Use wireless debugging"; sleep 3; }; }
+  code_free(){ tap "Open Wireless debugging"; sleep 3; tap "Wireless debugging"; sleep 2; dump; python3 ui.py "Pair device with pairing code" >/dev/null || { tap "Use wireless debugging"; confirm; sleep 2; }; }
   code_free; for k in 1 2 3 4; do seen "Hotspot without setup" && break; adb shell input keyevent BACK; sleep 2; done; sleep 6; back 60
   check "restarted, Wireless debugging on: back in TIM3Ray the hotspot comes on by itself" wait_for 60 says "Direct ·"; fi
 turn_off; wait_for 30 off_clean

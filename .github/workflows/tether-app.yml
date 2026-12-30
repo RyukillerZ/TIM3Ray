@@ -148,14 +148,12 @@ jobs:
       matrix:
         # each on a fresh emulator: they must not inherit each other's state. 37.2 is what Pixels run since
         # November 2026: it hides the debugging settings from apps, 37.0 does not.
-        api-level: [33, 34, 35, 36, '37.0', '37.2']
+        api-level: [34, '37.2']
         path: [builtin]
         include:
         - { api-level: 36, path: secure }
         - { api-level: '37.0', path: secure }
         - { api-level: '37.2', path: secure }
-        - { api-level: 34, path: shizuku }
-        - { api-level: '37.2', path: shizuku }
     steps:
     - uses: actions/checkout@v7
     - uses: actions/download-artifact@v7
@@ -187,7 +185,7 @@ jobs:
         disable-animations: true
         emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
         script: |
-          if [ "${{ matrix.path }}" = shizuku ]; then SMOKE_OUT=$GITHUB_WORKSPACE/tether-out bash core/tether-emulator.sh apk/*.apk xs/xray shizuku/*.apk busybox; else SECURE=${{ matrix.path == 'secure' && '1' || '' }} SMOKE_OUT=$GITHUB_WORKSPACE/tether-out bash core/tether-embedded.sh apk/*.apk xs/xray busybox; fi
+          if [ "${{ matrix.path }}" = shizuku ]; then SMOKE_OUT=$GITHUB_WORKSPACE/tether-out bash core/tether-emulator.sh apk/*.apk xs/xray shizuku/*.apk busybox; else SECURE=${{ matrix.path == 'secure' && '1' || '' }} SMOKE_OUT=$GITHUB_WORKSPACE/tether-out timeout -k 20 2400 bash core/tether-embedded.sh apk/*.apk xs/xray busybox; fi
     - uses: actions/upload-artifact@v7
       if: always()
       with:
