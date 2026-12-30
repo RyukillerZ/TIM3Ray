@@ -105,9 +105,12 @@ fun Modifier.glowCard(
         .border(1.dp, if (isLit || isMarked) colors.edgeOn else colors.edgeOff, shape)
 }
 
+/** Drawn a little short of the gradient's end: right at it, some graphics drivers leave bright specks. */
+internal const val GLOW_DRAWN = 0.99f
+
 /** Draws the round gradient [brush] around [center], [flatten] times as high as it is wide. */
 internal fun DrawScope.drawGlow(brush: Brush, center: Offset, radius: Float, flatten: Float = 1f, alpha: Float = 1f) {
     withTransform({ scale(1f, flatten, pivot = center) }) {
-        drawCircle(brush = brush, radius = radius, center = center, alpha = alpha)
+        drawCircle(brush = brush, radius = radius * GLOW_DRAWN, center = center, alpha = alpha)
     }
 }

@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
+import com.v2ray.ang.ui.compose.GLOW_DRAWN
 import com.v2ray.ang.ui.compose.GlowColors
 import com.v2ray.ang.ui.compose.glowColors
 import kotlinx.coroutines.coroutineScope
@@ -107,7 +108,7 @@ internal fun ConnectButton(phase: ConnectPhase, areaHeight: Dp, onClick: () -> U
                         center = middle,
                         radius = radius,
                     )
-                    onDrawBehind { drawCircle(glow, radius, middle) }
+                    onDrawBehind { drawCircle(glow, radius * GLOW_DRAWN, middle) }
                 }
         )
         // Read inside the drawing only, so that a movement draws again but composes nothing.
@@ -118,7 +119,7 @@ internal fun ConnectButton(phase: ConnectPhase, areaHeight: Dp, onClick: () -> U
                     val radius = buttonRadius.toPx()
                     val side = radius * SYMBOL_OF_RADIUS
                     val middle = Offset(size.width / 2, size.height / 2)
-                    val core = Brush.radialGradient(0f to colors.core, 1f to colors.coreRim, center = middle, radius = radius)
+                    val core = Brush.radialGradient(0f to colors.core, 1f to colors.coreRim, center = middle, radius = radius / GLOW_DRAWN)
                     val offRing = scheme.outline.copy(alpha = 0.55f)
                     onDrawBehind {
                         drawLight(light, radius, colors, core, offRing, track = scheme.outlineVariant)
