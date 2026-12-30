@@ -202,10 +202,11 @@ for n in ET.parse("ui.xml").getroot().iter("node"):
 PY
 ); [ -n "$X" ] && adb shell input tap $X; sleep 2; }
   fi
-  tap "Pair device with pairing code"; sleep 2; dump
+  tap "Pair device with pairing code" || return 1; sleep 2; dump
   CODE=$(grep -oE 'text="[0-9]{6}"' ui.xml | head -1 | tr -dc 0-9); [ ${#CODE} = 6 ]
 }
-check "Android's pairing dialog shows a code" code_dialog
+check "Android's pairing dialog shows a code" code_dialog || true
+[ -n "$CODE" ] || { echo "EMBEDDED TEST: FAILED (no pairing dialog)"; shot 2-dialog; exit 1; }
 shot 2-dialog
 type_code(){ adb shell cmd statusbar expand-notifications; sleep 2; tap "Enter code" || return 1; sleep 1
   adb shell input text "$1"; sleep 1; shot "$2"; adb shell input keyevent 66; sleep 1; adb shell cmd statusbar collapse; }
@@ -214,7 +215,7 @@ notified(){ adb shell dumpsys notification --noredact 2>/dev/null | grep -q "Typ
 check "the notification asks for the code" wait_for 20 notified
 type_code 000000 3-wrong
 check "a wrong code is told, and the setup goes on" wait_for 20 wrong_told
-adb shell input keyevent BACK; sleep 1
+tap "OK" || adb shell input keyevent BACK; sleep 2   # Android's own "Pairing unsuccessful"
 check "a new dialog shows a new code" code_dialog
 wait_for 20 notified
 type_code "$CODE" 4-code
@@ -223,6 +224,7 @@ paired(){ adb shell dumpsys package $PKG | grep -q "WRITE_SECURE_SETTINGS: grant
 check "the right code: TIM3Ray may switch debugging" wait_for 40 paired
 wait_for 40 debugging_off_noted; notes
 check "after the setup USB and wireless debugging are off (a bank app would run)" debugging_off_noted
+[ $fail = 0 ] || { echo "EMBEDDED TEST: FAILED (stopped after the setup)"; shot 4-end; adb logcat -d | grep -iE "tim3|adbd|AdbDebug|AdbMdns|Nsd" | tail -60 | cut -c1-240 | sed 's/^/    /'; exit 1; }
 check "adbd keeps a port for later" [ "$(adb shell getprop service.adb.tcp.port | tr -d '\r')" = 5555 ]
 adb logcat -d | grep -E "GoLog|v2ray.ang" | grep -iE "tim3-embedded|starter" | tail -8 | cut -c1-240 | sed 's/^/    app: /'
 

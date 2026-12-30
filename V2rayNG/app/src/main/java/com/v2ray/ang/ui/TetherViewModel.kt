@@ -3,7 +3,7 @@ package com.v2ray.ang.ui
 import android.app.Application
 import androidx.lifecycle.viewModelScope
 import com.v2ray.ang.R
-import com.v2ray.ang.hotspot.PairingService
+import com.v2ray.ang.hotspot.PAIRING_CODE_LENGTH
 import com.v2ray.ang.hotspot.PairingState
 import com.v2ray.ang.hotspot.ShizukuState
 import com.v2ray.ang.hotspot.TetherEnd
@@ -154,7 +154,7 @@ class TetherViewModel @JvmOverloads constructor(
 
     /** The six digits of Android's pairing dialog, when they cannot be typed in a notification. */
     fun enterCode(code: String) {
-        if (!_state.value.isPairing || code.length != PairingService.CODE_LENGTH) return
+        if (!_state.value.isPairing || code.length != PAIRING_CODE_LENGTH) return
         attempt("pass on the pairing code") { gateway.enterCode(code) }
     }
 

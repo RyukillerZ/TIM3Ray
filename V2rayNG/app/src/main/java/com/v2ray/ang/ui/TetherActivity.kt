@@ -69,7 +69,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.extension.toTrafficString
-import com.v2ray.ang.hotspot.PairingService
+import com.v2ray.ang.hotspot.PAIRING_CODE_LENGTH
 import com.v2ray.ang.hotspot.PairingState
 import com.v2ray.ang.hotspot.ShizukuState
 import com.v2ray.ang.hotspot.TetherEnd
@@ -233,7 +233,7 @@ private fun SetupSteps(state: TetherViewModel.UiState, onEnterCode: (String) -> 
     TetherNote(stringResource(R.string.tim3_tether_setup_steps))
     if (state.pairing != PairingState.OFF) {
         Text(
-            text = stringResource(PairingService.stateText(state.pairing)),
+            text = stringResource(state.pairing.text),
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier
                 .fillMaxWidth()
@@ -259,14 +259,14 @@ private fun CodeField(isEnabled: Boolean, onEnterCode: (String) -> Unit) {
     ) {
         OutlinedTextField(
             value = code,
-            onValueChange = { entered -> code = entered.filter { it.isDigit() }.take(PairingService.CODE_LENGTH) },
+            onValueChange = { entered -> code = entered.filter { it.isDigit() }.take(PAIRING_CODE_LENGTH) },
             label = { Text(stringResource(R.string.tim3_tether_pair_code)) },
             singleLine = true,
             enabled = isEnabled,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.weight(1f),
         )
-        Button(onClick = { onEnterCode(code) }, enabled = isEnabled && code.length == PairingService.CODE_LENGTH) {
+        Button(onClick = { onEnterCode(code) }, enabled = isEnabled && code.length == PAIRING_CODE_LENGTH) {
             Text(stringResource(R.string.tim3_tether_pair))
         }
     }

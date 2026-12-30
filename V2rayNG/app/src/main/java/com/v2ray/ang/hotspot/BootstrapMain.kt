@@ -1,13 +1,16 @@
 package com.v2ray.ang.hotspot
 
+import android.os.Build
 import android.os.Looper
 import android.util.Log
+import androidx.annotation.RequiresApi
 
 /**
  * The entry point the embedded starter (libtim3starter.so) launches with app_process, as the shell
  * user. It builds the hotspot helper and hands its binder to the app, then stays alive. The helper's
  * own start()/callback death-link (see [TetherHelper]) makes it exit when the app goes away.
  */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU) // only TetherService starts it, which checks
 object BootstrapMain {
 
     private const val TAG = HELPER_LOG_TAG

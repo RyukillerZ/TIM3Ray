@@ -28,39 +28,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-
-/** How far the one-time setup of the built-in starter is. */
-enum class PairingState {
-    OFF,
-
-    /** Waiting for the user to open Android's pairing dialog. */
-    SEARCHING,
-
-    /** The dialog is open: its code can be typed in the notification. */
-    CODE_WANTED,
-    WORKING,
-    DONE,
-
-    /** The code was wrong or came too late. Still searching: the next dialog has a new code. */
-    WRONG_CODE,
-
-    /** Nobody opened the dialog for a while. */
-    TIMED_OUT,
-}
-
-/** What [PairingService] is doing, for the screens of the same process. */
-internal object PairingCenter {
-    private val _state = MutableStateFlow(PairingState.OFF)
-    val state: StateFlow<PairingState> = _state.asStateFlow()
-
-    fun publish(state: PairingState) {
-        _state.value = state
-    }
-}
 
 /**
  * The one-time setup. Android's pairing dialog closes, and its code changes, as soon as the user leaves
@@ -116,7 +84,7 @@ class PairingService : Service() {
         val port = pairingPort
         if (search == null) return finish(PairingState.OFF)
         if (work?.isActive == true) return
-        if (port == null || code.length != CODE_LENGTH) return show(PairingState.WRONG_CODE)
+        if (port == null || code.length != PAIRING_CODE_LENGTH) return show(PairingState.WRONG_CODE)
         show(PairingState.WORKING)
         work = scope.launch {
             if (EmbeddedBootstrap.pair(port, code) != EmbeddedBootstrap.Result.Started) {
@@ -168,8 +136,8 @@ class PairingService : Service() {
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_tim3_hotspot_24dp)
             .setContentTitle(text(R.string.tim3_pair_title))
-            .setContentText(text(stateText(state)))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text(stateText(state))))
+            .setContentText(text(state.text))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text(state.text)))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setShowWhen(false)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
@@ -197,7 +165,6 @@ class PairingService : Service() {
     private fun notifications() = getSystemService(NotificationManager::class.java)
 
     companion object {
-        const val CODE_LENGTH = 6
         private const val ACTION_START = "com.v2ray.ang.hotspot.pair.START"
         private const val ACTION_CODE = "com.v2ray.ang.hotspot.pair.CODE"
         private const val ACTION_CANCEL = "com.v2ray.ang.hotspot.pair.CANCEL"
@@ -215,17 +182,6 @@ class PairingService : Service() {
         /** For phones where TIM3Ray may not show notifications: the code from the screen. */
         fun enter(context: Context, code: String) {
             context.startService(intent(context, ACTION_CODE).putExtra(KEY_CODE, code))
-        }
-
-        /** The words for a state, the same on the screen and in the notification. */
-        @StringRes
-        fun stateText(state: PairingState): Int = when (state) {
-            PairingState.OFF, PairingState.SEARCHING -> R.string.tim3_pair_searching
-            PairingState.CODE_WANTED -> R.string.tim3_pair_code_wanted
-            PairingState.WORKING -> R.string.tim3_pair_working
-            PairingState.DONE -> R.string.tim3_pair_done
-            PairingState.WRONG_CODE -> R.string.tim3_pair_wrong
-            PairingState.TIMED_OUT -> R.string.tim3_pair_timed_out
         }
     }
 }
