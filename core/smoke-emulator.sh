@@ -749,7 +749,7 @@ connect_button_case(){
   # battery: neither waiting for a connection nor having one keeps the screen drawing
   animations 1
   adb shell am force-stop $PKG; adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 4
-  tap_text "Start service"; sleep 3; frames_reset; sleep 3   # the touch itself is over
+  tap_text "Start service"; sleep 6; frames_reset; sleep 3   # the touch and the "Starting service" message are over
   local spin; spin=$(frames); shot button-3-connecting
   wait_until 30 tun_up; bar_says "Connected. Tap to check" 12; sleep 8   # login and the success toast are over
   shot button-4-still
