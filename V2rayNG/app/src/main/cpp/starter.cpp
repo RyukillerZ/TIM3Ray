@@ -45,6 +45,9 @@
 #define ABI "arm64"
 #endif
 
+static int g_extra_argc = 0;
+static char **g_extra_argv = nullptr;
+
 static void run_server(const char *dex_path, const char *main_class, const char *process_name) {
     if (setenv("CLASSPATH", dex_path, true)) {
         LOGE("can't set CLASSPATH\n");
@@ -104,6 +107,7 @@ v_current = (uintptr_t) v + v_size - sizeof(char *); \
     ARG_PUSH_FMT(argv, "--nice-name=%s", process_name)
     ARG_PUSH(argv, main_class)
     ARG_PUSH_DEBUG_ONLY(argv, "--debug")
+    for (int i = 0; i < g_extra_argc; ++i) { ARG_PUSH(argv, g_extra_argv[i]) }
     ARG_END(argv)
 
     LOGD("exec app_process");
@@ -183,11 +187,15 @@ static int switch_cgroup() {
 
 int main(int argc, char *argv[]) {
     std::string apk_path;
-    for (int i = 0; i < argc; ++i) {
+    static char *extra[64];
+    for (int i = 1; i < argc; ++i) {
         if (strncmp(argv[i], "--apk=", 6) == 0) {
             apk_path = argv[i] + 6;
+        } else if (g_extra_argc < 64) {
+            extra[g_extra_argc++] = argv[i];
         }
     }
+    g_extra_argv = extra;
 
     uid_t uid = getuid();
     if (uid != 0 && uid != 2000) {

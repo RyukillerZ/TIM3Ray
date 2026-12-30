@@ -107,3 +107,16 @@
     <init>();
     <init>(android.content.Context);
 }
+
+# TIM3Ray embedded ADB (hotspot all-in-one): BouncyCastle builds the self-signed cert for adb TLS.
+-keep class org.bouncycastle.** { *; }
+-dontwarn org.bouncycastle.**
+-dontwarn javax.naming.**
+# PairingContext native methods are registered by the JNI lib on this exact class name.
+-keep class com.v2ray.ang.hotspot.adb.PairingContext { *; }
+-keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
+
+# BootstrapMain is launched by name (app_process) from the native starter; keep it and its main().
+-keep class com.v2ray.ang.hotspot.BootstrapMain { public static void main(java.lang.String[]); }
+# TetherProvider is named in the manifest; AGP keeps it, but keep call() signature stable.
+-keep class com.v2ray.ang.hotspot.TetherProvider { *; }

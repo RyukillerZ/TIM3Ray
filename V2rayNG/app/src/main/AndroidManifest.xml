@@ -284,6 +284,14 @@
                 android:value="hotspot" />
         </service>
 
+        <!-- The embedded starter's shell helper hands its binder here; call() checks the caller uid -->
+        <provider
+            android:name=".hotspot.TetherProvider"
+            android:authorities="${applicationId}.tim3tether"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
         <!-- Shizuku hands its binder to the app here; only the system and the shell may call it -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"

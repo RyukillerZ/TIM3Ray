@@ -26,6 +26,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 import android.app.NotificationManager as SystemNotificationManager
@@ -42,6 +43,8 @@ class TetherService : Service() {
     private var mode: TetherMode? = null
     private var helper: ITetherHelper? = null
     private var isBinding = false
+    private var isEmbedded = false
+    private var embedJob: Job? = null
 
     /** The helper died: the next one only has to turn the hotspot off. */
     private var isCleaningUp = false
@@ -54,7 +57,10 @@ class TetherService : Service() {
         startForeground(NOTIFICATION_ID, notification(TetherCenter.sharing.value.status))
         if (isEnded) return START_NOT_STICKY
         when (intent?.action) {
-            ACTION_START -> TetherMode.of(intent.getIntExtra(EXTRA_MODE, 0))?.let(::startSharing) ?: endIfUnused()
+            ACTION_START -> {
+                isEmbedded = intent.getBooleanExtra(EXTRA_EMBEDDED, false)
+                TetherMode.of(intent.getIntExtra(EXTRA_MODE, 0))?.let(::startSharing) ?: endIfUnused()
+            }
             ACTION_STOP -> stopSharing()
             else -> endIfUnused()
         }
@@ -93,13 +99,32 @@ class TetherService : Service() {
     }
 
     private fun bindHelper() {
-        limit(BIND_LIMIT_MS) { endUnbound("Shizuku did not start the helper") }
         isBinding = true
+        if (isEmbedded) bindEmbedded() else bindShizuku()
+    }
+
+    private fun bindShizuku() {
+        limit(BIND_LIMIT_MS) { endUnbound("Shizuku did not start the helper") }
         try {
             Shizuku.bindUserService(helperArgs(), connection)
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Hotspot: Shizuku refused the helper (component=tim3-tether)", e)
             endUnbound(e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    /** The embedded starter: the helper comes up as the shell user and hands its binder to TetherProvider. */
+    private fun bindEmbedded() {
+        limit(EMBED_LIMIT_MS) { endUnbound("the built-in starter did not bring the helper up") }
+        embedJob?.cancel()
+        embedJob = scope.launch {
+            val binder = scope.launch { EmbeddedHelper.binders.first().let { b -> scope.launch { onHelper(b) } } }
+            val result = withContext(Dispatchers.IO) { EmbeddedBootstrap.start(applicationContext) }
+            if (result != EmbeddedBootstrap.Result.Started && helper == null) {
+                binder.cancel()
+                val detail = (result as? EmbeddedBootstrap.Result.Failed)?.detail ?: "needs pairing"
+                endUnbound(detail)
+            }
         }
     }
 
@@ -233,12 +258,23 @@ class TetherService : Service() {
     }
 
     private fun release() {
+        val running = helper
         helper = null
         TetherCenter.attach(null)
+        if (isEmbedded && running != null) {
+            // The embedded shell helper has no bind to drop; ask it to exit so nothing lingers.
+            scope.launch(Dispatchers.IO) { runCatching { running.destroy() } }
+        }
         unbind()
     }
 
     private fun unbind() {
+        embedJob?.cancel()
+        embedJob = null
+        if (isEmbedded) {
+            EmbeddedHelper.clear()
+            return
+        }
         try {
             // The first call ends the helper, the second lets go of this connection object.
             Shizuku.unbindUserService(helperArgs(), connection, true)
@@ -299,6 +335,7 @@ class TetherService : Service() {
         private const val ACTION_START = "com.v2ray.ang.hotspot.START"
         private const val ACTION_STOP = "com.v2ray.ang.hotspot.STOP"
         private const val EXTRA_MODE = "mode"
+        private const val EXTRA_EMBEDDED = "embedded"
         private const val CHANNEL_ID = "TIM3_TETHER_CH_V1"
         private const val NOTIFICATION_ID = 22
         private const val END_NOTIFICATION_ID = 23
@@ -313,12 +350,16 @@ class TetherService : Service() {
         private const val START_LIMIT_MS = 120_000L
         private const val STOP_LIMIT_MS = 40_000L
         private const val CLEAN_UP_LIMIT_MS = 30_000L
+        private const val EMBED_LIMIT_MS = 60_000L
 
         private fun intent(context: Context, action: String) =
             Intent(context, TetherService::class.java).setAction(action)
 
-        fun start(context: Context, mode: TetherMode) =
-            ContextCompat.startForegroundService(context, intent(context, ACTION_START).putExtra(EXTRA_MODE, mode.code))
+        fun start(context: Context, mode: TetherMode, embedded: Boolean) =
+            ContextCompat.startForegroundService(
+                context,
+                intent(context, ACTION_START).putExtra(EXTRA_MODE, mode.code).putExtra(EXTRA_EMBEDDED, embedded)
+            )
 
         fun stop(context: Context) {
             context.startService(intent(context, ACTION_STOP))

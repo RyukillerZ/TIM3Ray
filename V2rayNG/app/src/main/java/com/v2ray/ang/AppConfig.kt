@@ -90,6 +90,10 @@ object AppConfig {
     /** TIM3Ray hotspot without setup: the chosen mode, and whether full VPN was ever used. */
     const val PREF_TIM3_TETHER_MODE = "pref_tim3_tether_mode"
     const val PREF_TIM3_TETHER_VPN_USED = "pref_tim3_tether_vpn_used"
+    /** TIM3Ray embedded ADB: the app's own adb RSA key (AES-GCM encrypted), for the built-in starter. */
+    const val PREF_TIM3_ADB_KEY = "pref_tim3_adb_key"
+    /** TIM3Ray hotspot transport: true = embedded starter (no Shizuku app), false = external Shizuku. */
+    const val PREF_TIM3_TETHER_EMBEDDED = "pref_tim3_tether_embedded"
     const val PREF_ENABLE_LOCAL_PROXY = "pref_enable_local_proxy"
     const val PREF_SOCKS_PORT = "pref_socks_port"
     const val PREF_DYNAMIC_SOCKS_PORT = "pref_dynamic_socks_port"

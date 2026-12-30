@@ -247,6 +247,8 @@ dependencies {
     implementation(libs.shizuku.provider)
     // ADB pairing native (SPAKE2/AEAD) for the embedded starter; prefab headers + libcrypto
     implementation(libs.boringssl)
+    // X.509 self-signed cert for the embedded adb TLS client (AdbKey)
+    implementation(libs.bouncycastle.pkix)
 
     // Testing Libraries
     testImplementation(platform(libs.junit.bom))

@@ -30,6 +30,7 @@ interface TetherGateway {
     /** Lets the VPN take the hotspot helper in. Restarts a running VPN, but only if its app list needs it. */
     fun prepareFullVpn()
     fun resolveShizuku()
+    fun isEmbedded(): Boolean
     fun start(mode: TetherMode)
     fun stop()
 
@@ -65,7 +66,8 @@ class DefaultTetherGateway(private val application: Application) : TetherGateway
     }
 
     override fun resolveShizuku() = ShizukuGate.resolve(application)
-    override fun start(mode: TetherMode) = TetherService.start(application, mode)
+    override fun isEmbedded(): Boolean = MmkvManager.decodeSettingsBool(AppConfig.PREF_TIM3_TETHER_EMBEDDED, false)
+    override fun start(mode: TetherMode) = TetherService.start(application, mode, isEmbedded())
     override fun stop() = TetherService.stop(application)
     override fun traffic(): LongArray? = TetherCenter.traffic()
 

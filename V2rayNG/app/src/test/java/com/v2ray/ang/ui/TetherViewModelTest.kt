@@ -36,6 +36,7 @@ class TetherViewModelTest {
         override fun saveMode(mode: TetherMode) { saved = mode }
         override fun prepareFullVpn() { calls += "prepare"; if (isPrepareFailing) error("disk") }
         override fun resolveShizuku() { calls += "shizuku" }
+        override fun isEmbedded(): Boolean = false
         override fun start(mode: TetherMode) { calls += "start $mode" }
         override fun stop() { calls += "stop" }
         override fun traffic(): LongArray { calls += "traffic"; return longArrayOf(7, 9) }
