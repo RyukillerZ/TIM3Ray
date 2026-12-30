@@ -9,6 +9,8 @@
 #include <sched.h>
 #include <cctype>
 #include <cerrno>
+#include <unistd.h>
+#include <limits.h>
 #include "misc.h"
 
 ssize_t fdgets(char *buf, const size_t size, int fd) {
