@@ -72,8 +72,8 @@ vless://$U@10.0.2.2:$PA?type=ws&path=%2Fa&host=my.tim3.org&security=none&encrypt
 vless://$U@172.67.9.10:443?type=ws&path=%2F&host=my.tim3.org&security=tls&sni=my.tim3.org&encryption=none#Backup%20SG
 ssh://user:pass@10.0.2.2:$MUTE#SSH%20Slow"
 adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$(enc "$L")' $PKG" >/dev/null 2>&1; sleep 4; open_app
-check "imported, none chosen: Home says to choose one" says "Choose a config"
-tap "Choose a config"; check "which opens the list" says "Options for TIME Fibre 1"; tap "TIME Fibre 1"; tap "Home"
+check "after an import Home shows a config at once" not says "No config yet"
+tap "Config"; tap "TIME Fibre 1"; tap "Home"
 check "Home names the chosen one" says "TIME Fibre 1"
 shot 02-home-off
 check "off: Home says how to connect" says "Tap to connect"
@@ -127,6 +127,9 @@ adb shell input tap $XY; sleep 2; check "a tap cancels" says "Tap to connect"
 
 # ---- connected
 tap "Config"; tap "TIME Fibre 1"; tap "Home"
+# the whole movement several times, then once more for the recording
+for i in 1 2 3; do adb shell input tap $XY; sleep 7; tun || echo "  round $i: no tunnel"; adb shell input tap $XY; sleep 3; done
+check "the emulator is still there after three rounds" says "Tap to connect"
 adb shell screenrecord --time-limit 9 --bit-rate 12000000 /sdcard/on.mp4 & REC=$!; sleep 1.5
 adb shell input tap $XY; wait $REC; adb pull /sdcard/on.mp4 "$OUT/on.mp4" >/dev/null 2>&1
 check "the VPN is up" tun; sleep 4; shot 13-home-on
