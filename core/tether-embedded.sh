@@ -268,9 +268,9 @@ if [ -n "${SECURE:-}" ]; then
   glass(){ adb emu event mouse $1 $2 0 1 >/dev/null; sleep 0.2; adb emu event mouse $1 $2 0 0 >/dev/null; }
   key_back(){ glass 28 52; sleep 2; }   # the arrow at the top of Android's settings
   photo(){ adb emu screenrecord screenshot "$OUT/$1.png" >/dev/null 2>&1; }
-  left_on(){ adb shell dumpsys notification --noredact 2>/dev/null | grep -q "USB debugging stays on until then"; }
+  left_on(){ timeout 10 adb shell dumpsys notification --noredact 2>/dev/null | grep -q "USB debugging stays on until then"; }
   for k in $(seq 1 60); do gone && break; left_on && break; sleep 1; done
-  adb logcat -d 2>/dev/null | grep -E "could not set|paired, prepared" | tail -5 | cut -c1-240 | sed 's/^/    app: /'
+  timeout 6 adb logcat -d 2>/dev/null | grep -E "could not set|paired, prepared" | tail -5 | cut -c1-240 | sed 's/^/    app: /'
   if left_on; then
     echo "INFO this Android lets no app turn USB debugging on"
     adb shell cmd statusbar collapse; for k in 1 2 3 4; do seen "Turn on hotspot" && break; adb shell input keyevent BACK; sleep 2; done
