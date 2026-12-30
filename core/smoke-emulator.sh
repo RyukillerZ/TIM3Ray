@@ -892,6 +892,14 @@ print((words[0] if words else "-"), p.get("frequency") or "every", int(p.get("sk
   adb shell appops set $PKG ACTIVATE_VPN allow; adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
   adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1
   sleep 15; shot promo-1-before-connect
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > "$W/ui.xml"
+  local tab_xy; tab_xy=$(python3 - "$W/ui.xml" <<'PY'
+import sys, re, xml.etree.ElementTree as ET
+for n in ET.parse(sys.argv[1]).getroot().iter("node"):
+    if n.get("text") == "Config":
+        a, b, c, d = map(int, re.findall(r"\d+", n.get("bounds"))); print((a + c) // 2, (b + d) // 2); break
+PY
+)
   check "promo: nothing pops before connecting (internet available, VPN off)" sh -c "! (adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml) | grep -qF '$word'"
   local link="vless://$U@$ADDR:$PA?path=%2Fxvlessntls&security=none&encryption=none&host=my.tim3.org&type=ws#smoke-promo"
   local enc; enc=$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=''))" "$link")
@@ -899,6 +907,9 @@ print((words[0] if words else "-"), p.get("frequency") or "every", int(p.get("sk
   adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$enc&connect=1' $PKG" >/dev/null 2>&1
   check "promo: pops after connecting" promo_seen 30
   shot promo-2-after-connect
+  # it has to be closed before the app can be used: nothing behind it can be reached
+  check "promo: the screen behind it is out of reach" sh -c "! (adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml) | grep -qE 'Stop service|Check ping'"
+  [ -n "$tab_xy" ] && adb shell input tap $tab_xy; sleep 1
   local cdir=/data/data/$PKG/cache/tim3-promo cached=""
   if [ "$img" = 1 ]; then
     cached=$(adb shell "stat -c '%n %s %Y' $cdir/*.img 2>/dev/null" | tr -d '\r')
@@ -911,6 +922,7 @@ print((words[0] if words else "-"), p.get("frequency") or "every", int(p.get("sk
     check "promo: picture saved once in the app cache (one file)" sh -c "[ \$(adb shell 'ls $cdir 2>/dev/null' | tr -d '\r' | grep -c '\.img\$') = 1 ]"
   fi
   sleep $((skip + 2)); tap_text "Close"; sleep 2
+  check "promo: a tap beside it did not reach the app (still on Home)" bar_says "Check ping" 4
   check "promo: Close closes it" sh -c "! (adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml) | grep -qF '$word'"
   # reconnect inside the same screen session (one-tap link again = restart on the selected server)
   adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$enc&connect=1' $PKG" >/dev/null 2>&1

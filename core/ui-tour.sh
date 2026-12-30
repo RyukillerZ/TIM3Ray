@@ -59,7 +59,9 @@ PY
 }
 
 echo "Android $(adb shell getprop ro.build.version.release | tr -d '\r'), $(adb shell wm size | tr -d '\r'), $(adb shell wm density | tr -d '\r')"
+adb shell settings put global hide_error_dialogs 1; sleep 15   # a slow emulator: its launcher "is not responding" at first
 adb install "$APK" | tail -1
+adb shell am force-stop com.google.android.apps.nexuslauncher
 adb shell appops set $PKG ACTIVATE_VPN allow; adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null; adb shell pm grant $PKG android.permission.ACCESS_LOCAL_NETWORK 2>/dev/null
 adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard; adb shell svc power stayon true
 open_app; shot 01-home-empty

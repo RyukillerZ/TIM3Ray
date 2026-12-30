@@ -129,7 +129,7 @@ private fun text(size: Int, line: Int, weight: FontWeight) = TextStyle(
 /** TIM3Ray: four sizes on every screen. 22 titles, 17 names, 15 text, 13 labels. */
 private val AppTypography = run {
     val title = text(22, 28, FontWeight.SemiBold)
-    val name = text(17, 23, FontWeight.Medium)
+    val name = text(17, 23, FontWeight.Normal)
     val body = text(15, 22, FontWeight.Normal)
     val label = text(13, 18, FontWeight.Normal)
     Typography(
