@@ -47,6 +47,8 @@ class TetherViewModel @JvmOverloads constructor(
         val isPaired: Boolean? = null,
         val pairing: PairingState = PairingState.OFF,
         val canNotify: Boolean = true,
+        /** Android hides Wireless debugging until its Developer options are turned on. */
+        val isDeveloperOff: Boolean = false,
     ) {
         /** The chosen transport is ready to bring the helper up. */
         val transportReady: Boolean get() = if (isEmbedded) isPaired == true else shizuku == ShizukuState.READY
@@ -145,11 +147,18 @@ class TetherViewModel @JvmOverloads constructor(
         scope.launch(ioDispatcher) { attempt("save the transport") { gateway.setEmbedded(embedded) } }
     }
 
-    /** The one-time setup of the built-in starter; the screen then opens Android's settings. */
-    fun startSetup() {
-        if (_state.value.status.phase.isRunning) return
-        _state.update { it.copy(canNotify = attempt("read the notification setting") { gateway.canNotify() } ?: true) }
+    /**
+     * The one-time setup of the built-in starter; the screen then opens Android's settings.
+     *
+     * @return false when Android's Developer options have to be turned on first, on another settings screen.
+     */
+    fun startSetup(): Boolean {
+        val isOff = attempt("read the developer setting") { gateway.isDeveloperOff() } ?: false
+        val canNotify = attempt("read the notification setting") { gateway.canNotify() } ?: true
+        _state.update { it.copy(isDeveloperOff = isOff, canNotify = canNotify) }
+        if (isOff) return false
         attempt("start the setup") { gateway.startPairing() } ?: toastError(R.string.tim3_tether_end_failed)
+        return true
     }
 
     /** The six digits of Android's pairing dialog, when they cannot be typed in a notification. */

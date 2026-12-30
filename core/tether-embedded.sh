@@ -187,7 +187,6 @@ plug; sleep 2; echo "  namespace pid: ${NS:-none}"
 else echo "  a phone's kind of Android: $(adb shell getprop ro.build.type), adb keys checked: $(adb shell getprop ro.adb.secure), root: none"; adb shell input keyevent 82; fi
 
 # ---- 1. the setup, as a user does it ----
-adb shell settings put global development_settings_enabled 1
 adb shell svc wifi enable; wait_for 40 sh -c "adb shell cmd wifi status | grep -q 'connected to'"; adb shell cmd wifi status | head -2 | sed 's/^/  /'
 adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 6; adb shell input keyevent HOME; sleep 1
 if [ -z "${SECURE:-}" ]; then note_new; open_screen; else
@@ -198,7 +197,16 @@ check "a new install offers the setup" says "Set up (once)"
 shot 0-setup
 dump; BUTTON=$(python3 ui.py "Set up (once)")
 tap "Set up (once)"; sleep 3; seen "Allow TIM3Ray to send you notifications" && { echo "  Android asks about notifications: Allow"; tap "Allow"; sleep 2; }
-sleep 2; shot 1-settings; CODE=
+sleep 2
+dev_on(){ [ "$(adb shell settings get global development_settings_enabled | tr -d '\r')" = 1 ]; }
+if ! dev_on; then # Developer options as a user turns them on
+  local_i=0; while [ $local_i -lt 6 ] && ! seen "Build number"; do adb shell input swipe 160 560 160 120 300; sleep 1; local_i=$((local_i+1)); done; shot 1-about
+  dump; XY=$(python3 ui.py "Build number"); for i in 1 2 3 4 5 6 7 8; do adb shell input tap $XY; sleep 0.3; done; sleep 1
+  check "TIM3Ray leads to About phone, where Developer options are turned on" dev_on
+  adb shell input keyevent BACK; sleep 1; shot 1-first; seen "Set up (once)" || { adb shell input keyevent BACK; sleep 1; }
+  tap "Set up (once)"; sleep 4
+fi
+shot 1-settings; CODE=
 code_dialog(){ # Wireless debugging on, then Android's pairing dialog
   dump; python3 ui.py "Pair device with pairing code" >/dev/null || { tap "Wireless debugging"; sleep 2; }
   dump; if ! python3 ui.py "Pair device with pairing code" >/dev/null; then
@@ -237,7 +245,7 @@ notified(){ adb shell dumpsys notification --noredact 2>/dev/null | grep -q "Typ
 check "the notification asks for the code" wait_for 20 notified
 type_code 000000 3-wrong
 check "a wrong code is told, and the setup goes on" wait_for 20 wrong_told
-tap "OK" || adb shell input keyevent BACK; sleep 2   # Android's own "Pairing unsuccessful"
+wait_for 20 seen "Pairing unsuccessful"; tap "OK" || adb shell input keyevent BACK; sleep 2   # Android's own dialog
 check "a new dialog shows a new code" code_dialog
 wait_for 20 notified
 type_code "$CODE" 4-code

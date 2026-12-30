@@ -117,15 +117,17 @@ class TetherActivity : BaseComponentActivity() {
     }
 
     private fun beginSetup() {
-        viewModel.startSetup()
-        openWirelessDebugging()
+        if (viewModel.startSetup()) openWirelessDebugging() else open(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))
     }
 
-    /** Developer options, at Wireless debugging. Where they are still hidden, Android says so. */
-    private fun openWirelessDebugging() {
-        val intent = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+    /** Developer options, at Wireless debugging. */
+    private fun openWirelessDebugging() = open(
+        Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
             .putExtra(":settings:fragment_args_key", "toggle_adb_wireless")
-        for (next in listOf(intent, Intent(Settings.ACTION_SETTINGS))) {
+    )
+
+    private fun open(settings: Intent) {
+        for (next in listOf(settings, Intent(Settings.ACTION_SETTINGS))) {
             try {
                 return startActivity(next)
             } catch (e: ActivityNotFoundException) {
@@ -230,7 +232,11 @@ fun TetherScreen(
 /** The one-time setup of the built-in starter, and how far it is. */
 @Composable
 private fun SetupSteps(state: TetherViewModel.UiState, onEnterCode: (String) -> Unit) {
-    TetherNote(stringResource(R.string.tim3_tether_setup_steps))
+    TetherNote(
+        stringResource(
+            if (state.isDeveloperOff) R.string.tim3_tether_developer_first else R.string.tim3_tether_setup_steps
+        )
+    )
     if (state.pairing != PairingState.OFF) {
         Text(
             text = stringResource(state.pairing.text),

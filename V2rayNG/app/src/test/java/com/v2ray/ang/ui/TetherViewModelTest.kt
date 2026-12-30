@@ -29,6 +29,7 @@ class TetherViewModelTest {
         var embeddedState: Boolean = false,
         var paired: Boolean = false,
         var isNotifying: Boolean = true,
+        var developerOff: Boolean = false,
     ) : TetherGateway {
         override val sharing = MutableStateFlow(Sharing())
         override val shizuku = MutableStateFlow(state)
@@ -47,6 +48,7 @@ class TetherViewModelTest {
         override fun startPairing() { calls += "setup" }
         override fun enterCode(code: String) { calls += "code $code" }
         override fun canNotify(): Boolean = isNotifying
+        override fun isDeveloperOff(): Boolean = developerOff
         override fun start(mode: TetherMode) { calls += "start $mode" }
         override fun stop() { calls += "stop" }
         override fun traffic(): LongArray { calls += "traffic"; return longArrayOf(7, 9) }
@@ -202,6 +204,19 @@ class TetherViewModelTest {
         assertFalse(vm.state.value.isPairing)
         assertFalse(vm.state.value.needsSetup)
         assertTrue(vm.state.value.canStart)
+        assertEquals(listOf("setup"), gateway.calls)
+    }
+
+    @Test
+    fun developerOptionsOff_comeFirst_andTheSetupWaits() {
+        val gateway = FakeGateway(embeddedState = true, developerOff = true)
+        val vm = viewModel(gateway)
+        assertFalse(vm.startSetup())
+        assertTrue(vm.state.value.isDeveloperOff)
+        assertEquals(emptyList<String>(), gateway.calls)
+        gateway.developerOff = false
+        assertTrue(vm.startSetup())
+        assertFalse(vm.state.value.isDeveloperOff)
         assertEquals(listOf("setup"), gateway.calls)
     }
 

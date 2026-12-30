@@ -2,6 +2,7 @@ package com.v2ray.ang.ui
 
 import android.app.Application
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.core.LauncherManager
@@ -46,6 +47,9 @@ interface TetherGateway {
     val pairing: Flow<PairingState>
     fun startPairing()
     fun enterCode(code: String)
+
+    /** Whether Android's Developer options are still off. */
+    fun isDeveloperOff(): Boolean
 
     /** Whether TIM3Ray may show notifications; without, the code has to be typed on the screen. */
     fun canNotify(): Boolean
@@ -102,6 +106,9 @@ class DefaultTetherGateway(private val application: Application) : TetherGateway
     override fun enterCode(code: String) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) PairingService.enter(application, code)
     }
+
+    override fun isDeveloperOff(): Boolean =
+        Settings.Global.getInt(application.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 0
 
     override fun canNotify(): Boolean = NotificationManagerCompat.from(application).areNotificationsEnabled()
 

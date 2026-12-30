@@ -775,7 +775,8 @@
     <string name="tim3_tether_end_needs_wireless">Join a Wi-Fi and tap Turn on hotspot again. Needed once after the phone restarts.</string>
     <string name="tim3_tether_end_needs_pairing">Android no longer knows TIM3Ray. Set it up again, once.</string>
     <string name="tim3_tether_set_up">Set up (once)</string>
-    <string name="tim3_tether_setup_steps">1. Join any Wi-Fi, then tap Set up.\n2. In the settings that open, turn on Wireless debugging, tap it, then tap \"Pair device with pairing code\".\n3. Type the six digits in TIM3Ray\'s notification at the top of the screen.\n\nNo Developer options? Open Settings &gt; About phone and tap Build number 7 times.</string>
+    <string name="tim3_tether_setup_steps">1. Join any Wi-Fi, then tap Set up.\n2. In the settings that open, turn on Wireless debugging, tap it, then tap \"Pair device with pairing code\".\n3. Type the six digits in TIM3Ray\'s notification at the top of the screen.</string>
+    <string name="tim3_tether_developer_first">First turn on Developer options: in About phone, tap Build number 7 times (Samsung: under Software information). Then come back and tap Set up again.</string>
     <string name="tim3_tether_split_screen">Notifications are off, so open TIM3Ray and Settings side by side in split screen and type the code here.</string>
     <string name="tim3_tether_pair_code">Pairing code</string>
     <string name="tim3_tether_pair">Pair</string>
