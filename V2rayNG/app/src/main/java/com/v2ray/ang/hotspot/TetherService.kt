@@ -49,6 +49,7 @@ class TetherService : Service() {
     private var isBinding = false
     private var isEmbedded = false
     private var embedJob: Job? = null
+    private var embedWait: Job? = null
 
     /** The helper died: the next one only has to turn the hotspot off. */
     private var isCleaningUp = false
@@ -124,10 +125,23 @@ class TetherService : Service() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return endUnbound("needs Android 12")
         limit(EMBED_LIMIT_MS) { endUnbound("the built-in starter did not bring the helper up") }
         embedJob?.cancel()
+        embedWait?.cancel()
         EmbeddedHelper.clear()
+        embedWait = scope.launch {
+            val binder = EmbeddedHelper.binders.first()
+            embedJob?.cancel()
+            onHelper(binder)
+        }
         embedJob = scope.launch {
-            launch { onHelper(EmbeddedHelper.binders.first()) }
-            when (val result = EmbeddedBootstrap.start(applicationContext)) {
+            var result = EmbeddedBootstrap.start(applicationContext)
+            // A process that Android ended before it could report would leave the hotspot as it was.
+            repeat(START_TRIES - 1) {
+                if (result != EmbeddedBootstrap.Result.Started) return@repeat
+                delay(HANDOVER_MS) // embedWait cancels this as soon as the helper reports
+                LogUtil.w(AppConfig.TAG, "Hotspot: no word from the helper, starting it again (component=tim3-tether)")
+                result = EmbeddedBootstrap.start(applicationContext)
+            }
+            when (val ended = result) {
                 EmbeddedBootstrap.Result.Started -> Unit
                 EmbeddedBootstrap.Result.NeedsWireless -> endUnbound("wireless debugging is off", TetherEnd.NEEDS_WIRELESS)
                 EmbeddedBootstrap.Result.NeedsPairing -> {
@@ -136,7 +150,7 @@ class TetherService : Service() {
                     endUnbound("not paired", TetherEnd.NEEDS_PAIRING)
                 }
 
-                is EmbeddedBootstrap.Result.Failed -> endUnbound(result.detail)
+                is EmbeddedBootstrap.Result.Failed -> endUnbound(ended.detail)
             }
         }
     }
@@ -316,6 +330,8 @@ class TetherService : Service() {
     private fun unbind() {
         embedJob?.cancel()
         embedJob = null
+        embedWait?.cancel()
+        embedWait = null
         if (isEmbedded) return EmbeddedHelper.clear()
         try {
             // The first call ends the helper, the second lets go of this connection object.
@@ -403,6 +419,8 @@ class TetherService : Service() {
         private const val CLEAN_UP_LIMIT_MS = 30_000L
         private const val EMBED_LIMIT_MS = 90_000L
         private const val SETTLE_MS = 1_000L
+        private const val HANDOVER_MS = 12_000L
+        private const val START_TRIES = 3
 
         private fun intent(context: Context, action: String) =
             Intent(context, TetherService::class.java).setAction(action)

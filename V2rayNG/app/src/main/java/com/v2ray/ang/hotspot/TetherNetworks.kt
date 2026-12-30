@@ -15,9 +15,21 @@ internal class TetherNetworks(context: Context, private val mode: TetherMode, pr
 
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
 
+    /** Only touched by the callback, which Android calls on one thread. */
+    private var phone = NONE
+
     private val callback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = onChange(phoneNetwork(network))
-        override fun onLost(network: Network) = onChange(if (mode == TetherMode.VPN) UNKNOWN else NONE)
+        override fun onAvailable(network: Network) {
+            val next = phoneNetwork(network)
+            if (next != UNKNOWN) phone = next
+            onChange(next)
+        }
+
+        override fun onLost(network: Network) {
+            // Direct: a VPN that ends takes nothing away, and saying "none" would cut every connection.
+            if (mode == TetherMode.VPN) return onChange(UNKNOWN)
+            if (network.networkHandle == phone) onChange(NONE)
+        }
     }
 
     fun follow() = when (mode) {

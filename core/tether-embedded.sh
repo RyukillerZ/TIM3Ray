@@ -244,7 +244,7 @@ if ours and folds: print(*min(folds, key=lambda f: abs(f[1] - ours[0][1])))
 PY
 ); echo "  unfolding the notification at ${XY:-?}"; [ -n "$XY" ] && adb shell input tap $XY; sleep 1; }
   tap "Enter code" || return 1; sleep 1
-  adb shell input text "$1"; sleep 1; shot "$2"; adb shell input keyevent 66; sleep 1; adb shell cmd statusbar collapse; }
+  adb shell input text "$1"; sleep 1; shot "$2"; adb shell "input keyevent 66; cmd statusbar collapse"; sleep 1; }
 wrong_told(){ adb shell dumpsys notification --noredact 2>/dev/null | grep -q "That code did not work"; }
 notified(){ adb shell dumpsys notification --noredact 2>/dev/null | grep -q "Type the six digits"; }
 check "the notification asks for the code" wait_for 20 notified

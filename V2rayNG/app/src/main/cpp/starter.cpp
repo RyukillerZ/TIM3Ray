@@ -1,5 +1,6 @@
 #include <cstdio>
 #include <cstdlib>
+#include <csignal>
 #include <fcntl.h>
 #include <unistd.h>
 #include <dirent.h>
@@ -118,6 +119,14 @@ v_current = (uintptr_t) v + v_size - sizeof(char *); \
 }
 
 static void start_server(const char *path, const char *main_class, const char *process_name) {
+    // adbd hangs up on this command's process group as soon as it ends, which may be before the child has
+    // left the group: ignore the hang-up (kept across exec) and wait until the child is on its own.
+    signal(SIGHUP, SIG_IGN);
+    int ready[2];
+    if (pipe(ready) != 0) {
+        perrorf("fatal: can't make a pipe\n");
+        exit(EXIT_FATAL_FORK);
+    }
     pid_t pid = fork();
     switch (pid) {
         case -1: {
@@ -126,6 +135,7 @@ static void start_server(const char *path, const char *main_class, const char *p
         }
         case 0: {
             LOGD("child");
+            close(ready[0]);
             setsid();
             chdir("/");
             int fd = open("/dev/null", O_RDWR);
@@ -135,9 +145,13 @@ static void start_server(const char *path, const char *main_class, const char *p
                 dup2(fd, STDERR_FILENO);
                 if (fd > 2) close(fd);
             }
+            close(ready[1]);
             run_server(path, main_class, process_name);
         }
         default: {
+            char byte;
+            close(ready[1]);
+            read(ready[0], &byte, 1); // ends when the child closes its side, or dies
             printf("info: tim3 helper pid is %d\n", pid);
             printf("info: tim3 starter exit with 0\n");
             exit(EXIT_SUCCESS);
