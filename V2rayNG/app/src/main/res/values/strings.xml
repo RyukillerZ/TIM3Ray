@@ -769,7 +769,21 @@
     <string name="tim3_tether_shizuku_allow">Allow TIM3Ray in Shizuku</string>
     <string name="tim3_tether_shizuku_allow_summary">Tap, then choose Allow</string>
     <string name="tim3_tether_unsupported">Needs Android 13 or newer. On this phone, use Hotspot mode with the proxy instead.</string>
-    <string name="tim3_tether_notes">Uses the hotspot name and password from your phone\'s settings. If a hotspot is already on, it restarts once.\n\nWith Full VPN, devices lose internet when the VPN drops and get it back when it reconnects; they never go around it.\n\nTo save battery, the hotspot turns itself off after 10 minutes with no device.</string>
+    <string name="tim3_tether_notes">Uses the hotspot name and password from your phone\'s settings. If a hotspot is already on, it restarts once.\n\nWith Full VPN, devices use the VPN. If the VPN drops they lose internet until it reconnects; for a moment while it is coming back they may use the phone\'s own connection.\n\nTo save battery, the hotspot turns itself off after 10 minutes with no device.</string>
     <string name="tim3_tether_channel">Hotspot without setup</string>
     <string name="tim3_tether_notification_title">TIM3Ray hotspot</string>
+    <string name="tim3_tether_transport_title">How TIM3Ray controls the hotspot</string>
+    <string name="tim3_tether_transport_builtin">Built-in (no extra app)</string>
+    <string name="tim3_tether_transport_builtin_summary">TIM3Ray sets it up itself over wireless debugging. Pair once.</string>
+    <string name="tim3_tether_transport_shizuku">Shizuku app</string>
+    <string name="tim3_tether_transport_shizuku_summary">Use the separate Shizuku app instead.</string>
+    <string name="tim3_tether_builtin_ready">Built-in starter is paired and ready.</string>
+    <string name="tim3_tether_open_developer">Open Developer options</string>
+    <string name="tim3_tether_open_developer_summary">Turn on USB debugging and Wireless debugging first</string>
+    <string name="tim3_tether_pair_steps">Set up once: turn on Developer options, then Wireless debugging (needs Wi-Fi). Tap \"Pair device with pairing code\", then type the six digits Android shows below.</string>
+    <string name="tim3_tether_pair_code">Pairing code</string>
+    <string name="tim3_tether_pair">Pair</string>
+    <string name="tim3_tether_pair_failed">Pairing failed: %1$s. Keep the Android pairing dialog open and try the code again.</string>
+    <string name="tim3_tether_reboot_a17">After a restart: on a Wi-Fi you ticked \"Always allow on this network\", it comes back by itself. On mobile data only, turn Wireless debugging on again once.</string>
+    <string name="tim3_tether_reboot_a13">After a restart, turn Wireless debugging on again once, then open this screen.</string>
 </resources>

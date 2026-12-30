@@ -199,6 +199,13 @@ object CoreServiceManager {
 
     @Throws(Exception::class)
     private fun doStartCoreLoop(service: Service, vpnInterface: ParcelFileDescriptor?) {
+        // First connect from a one-tap link can beat the main screen's asset copy; the core then can't
+        // open geosite.dat. initAssets only copies what is missing, so it is cheap on later starts.
+        try {
+            SettingsManager.initAssets(service, service.assets)
+        } catch (e: Exception) {
+            LogUtil.e(AppConfig.TAG, "StartCore-Manager: initAssets failed", e)
+        }
         val mFilter = IntentFilter(AppConfig.BROADCAST_ACTION_SERVICE)
         mFilter.addAction(Intent.ACTION_SCREEN_ON)
         mFilter.addAction(Intent.ACTION_SCREEN_OFF)

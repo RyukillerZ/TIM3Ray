@@ -117,11 +117,13 @@ class TetherService : Service() {
     private fun bindEmbedded() {
         limit(EMBED_LIMIT_MS) { endUnbound("the built-in starter did not bring the helper up") }
         embedJob?.cancel()
+        // The shell helper hands its binder to TetherProvider, which drops it into EmbeddedHelper.
+        val waiter = scope.launch { onHelper(EmbeddedHelper.binders.first()) }
+        if (EmbeddedTest.isManual()) return // the test launches the starter itself
         embedJob = scope.launch {
-            val binder = scope.launch { EmbeddedHelper.binders.first().let { b -> scope.launch { onHelper(b) } } }
             val result = withContext(Dispatchers.IO) { EmbeddedBootstrap.start(applicationContext) }
             if (result != EmbeddedBootstrap.Result.Started && helper == null) {
-                binder.cancel()
+                waiter.cancel()
                 val detail = (result as? EmbeddedBootstrap.Result.Failed)?.detail ?: "needs pairing"
                 endUnbound(detail)
             }

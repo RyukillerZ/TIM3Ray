@@ -14,6 +14,7 @@ on:
       - 'V2rayNG/gradle/**'
       - 'core/tether/**'
       - 'core/tether-emulator.sh'
+      - 'core/tether-embedded.sh'
       - '.github/tether-build'
       - '.github/workflows/tether-app.yml'
 
@@ -176,7 +177,9 @@ jobs:
         target: google_apis
         disable-animations: true
         emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-        script: SMOKE_OUT=$GITHUB_WORKSPACE/tether-out bash core/tether-emulator.sh apk/*.apk xs/xray shizuku/*.apk busybox
+        script: |
+          SMOKE_OUT=$GITHUB_WORKSPACE/tether-out bash core/tether-emulator.sh apk/*.apk xs/xray shizuku/*.apk busybox
+          SMOKE_OUT=$GITHUB_WORKSPACE/tether-out/embedded bash core/tether-embedded.sh apk/*.apk xs/xray busybox
     - uses: actions/upload-artifact@v7
       if: always()
       with:

@@ -2,10 +2,12 @@ package com.v2ray.ang.ui
 
 import android.app.Application
 import android.os.Build
+import android.os.Build
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.hotspot.PerAppVpnRules
+import com.v2ray.ang.hotspot.EmbeddedBootstrap
 import com.v2ray.ang.hotspot.ShizukuGate
 import com.v2ray.ang.hotspot.ShizukuState
 import com.v2ray.ang.hotspot.TetherCenter
@@ -30,7 +32,17 @@ interface TetherGateway {
     /** Lets the VPN take the hotspot helper in. Restarts a running VPN, but only if its app list needs it. */
     fun prepareFullVpn()
     fun resolveShizuku()
+
+    /** Transport: built-in starter (no Shizuku app) vs the external Shizuku app. */
     fun isEmbedded(): Boolean
+    fun setEmbedded(embedded: Boolean)
+
+    /** Built-in starter needs the device paired once over wireless debugging. */
+    fun isPaired(): Boolean
+
+    /** Pairs with the phone using the six-digit code; null on success, else a short reason. */
+    suspend fun pair(code: String): String?
+
     fun start(mode: TetherMode)
     fun stop()
 
@@ -66,7 +78,27 @@ class DefaultTetherGateway(private val application: Application) : TetherGateway
     }
 
     override fun resolveShizuku() = ShizukuGate.resolve(application)
-    override fun isEmbedded(): Boolean = MmkvManager.decodeSettingsBool(AppConfig.PREF_TIM3_TETHER_EMBEDDED, false)
+    override fun isEmbedded(): Boolean = com.v2ray.ang.hotspot.EmbeddedTest.isManual() || MmkvManager.decodeSettingsBool(AppConfig.PREF_TIM3_TETHER_EMBEDDED, false)
+
+    override fun setEmbedded(embedded: Boolean) {
+        MmkvManager.encodeSettings(AppConfig.PREF_TIM3_TETHER_EMBEDDED, embedded)
+    }
+
+    override fun isPaired(): Boolean = com.v2ray.ang.hotspot.EmbeddedTest.isManual() || MmkvManager.decodeSettingsBool(AppConfig.PREF_TIM3_TETHER_PAIRED, false)
+
+    override suspend fun pair(code: String): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return "needs Android 11+"
+        return when (val result = EmbeddedBootstrap.pair(application, code)) {
+            EmbeddedBootstrap.Result.Started -> {
+                MmkvManager.encodeSettings(AppConfig.PREF_TIM3_TETHER_PAIRED, true)
+                setEmbedded(true)
+                null
+            }
+            is EmbeddedBootstrap.Result.Failed -> result.detail
+            EmbeddedBootstrap.Result.NeedsPairing -> "no pairing service found"
+        }
+    }
+
     override fun start(mode: TetherMode) = TetherService.start(application, mode, isEmbedded())
     override fun stop() = TetherService.stop(application)
     override fun traffic(): LongArray? = TetherCenter.traffic()

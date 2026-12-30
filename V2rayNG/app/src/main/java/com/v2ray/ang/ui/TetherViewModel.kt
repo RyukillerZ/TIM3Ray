@@ -38,12 +38,21 @@ class TetherViewModel @JvmOverloads constructor(
         val status: TetherStatus = TetherStatus(),
         val bytesUp: Long = 0,
         val bytesDown: Long = 0,
+        /** true = built-in starter (no Shizuku app); false = external Shizuku. */
+        val isEmbedded: Boolean = true,
+        /** Built-in starter: paired once over wireless debugging. */
+        val isPaired: Boolean = false,
+        val isPairing: Boolean = false,
+        val pairError: String? = null,
     ) {
-        val canStart: Boolean get() = isSupported && shizuku == ShizukuState.READY && !status.phase.isRunning
+        /** The chosen transport is ready to bring the helper up. */
+        val transportReady: Boolean get() = if (isEmbedded) isPaired else shizuku == ShizukuState.READY
+        val canStart: Boolean get() = isSupported && transportReady && !status.phase.isRunning
         val canStop: Boolean get() = status.phase.isRunning && status.phase != TetherPhase.STOPPING
 
         /** While sharing, the choice changes by stopping first: a switch would drop every device anyway. */
         val canChooseMode: Boolean get() = isSupported && !status.phase.isRunning
+        val canChooseTransport: Boolean get() = isSupported && !status.phase.isRunning && !isPairing
     }
 
     private val scope = testScope ?: viewModelScope
@@ -54,6 +63,11 @@ class TetherViewModel @JvmOverloads constructor(
         scope.launch {
             val saved = withContext(ioDispatcher) { attempt("read the hotspot mode") { gateway.savedMode() } }
             if (saved != null) _state.update { if (it.status.phase.isRunning) it else it.copy(mode = saved) }
+        }
+        scope.launch {
+            val embedded = withContext(ioDispatcher) { attempt("read the transport") { gateway.isEmbedded() } } ?: true
+            val paired = withContext(ioDispatcher) { attempt("read pairing") { gateway.isPaired() } } ?: false
+            _state.update { it.copy(isEmbedded = embedded, isPaired = paired) }
         }
         scope.launch {
             gateway.sharing.collect { sharing ->
@@ -99,6 +113,29 @@ class TetherViewModel @JvmOverloads constructor(
         attempt("ask for Shizuku") { gateway.resolveShizuku() }
     }
 
+    fun chooseTransport(embedded: Boolean) {
+        if (!_state.value.canChooseTransport) return
+        _state.update { it.copy(isEmbedded = embedded, pairError = null) }
+        scope.launch(ioDispatcher) { attempt("save the transport") { gateway.setEmbedded(embedded) } }
+    }
+
+    /** Pairs the built-in starter with the phone using the six-digit code from Android's dialog. */
+    fun pair(code: String) {
+        if (_state.value.isPairing || code.length != PAIR_CODE_LENGTH) return
+        _state.update { it.copy(isPairing = true, pairError = null) }
+        scope.launch {
+            val error = withContext(ioDispatcher) {
+                try {
+                    gateway.pair(code)
+                } catch (e: Exception) {
+                    gateway.logFailure("pair", e)
+                    "pairing failed"
+                }
+            }
+            _state.update { it.copy(isPairing = false, isPaired = error == null, pairError = error) }
+        }
+    }
+
     /** Reads the traffic while the screen is in front; the caller cancels it when it is not. */
     suspend fun followTraffic() {
         while (true) {
@@ -119,5 +156,6 @@ class TetherViewModel @JvmOverloads constructor(
 
     companion object {
         const val TRAFFIC_INTERVAL_MS = 2_000L
+        const val PAIR_CODE_LENGTH = 6
     }
 }

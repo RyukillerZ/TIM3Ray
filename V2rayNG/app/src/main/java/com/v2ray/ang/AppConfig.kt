@@ -94,6 +94,7 @@ object AppConfig {
     const val PREF_TIM3_ADB_KEY = "pref_tim3_adb_key"
     /** TIM3Ray hotspot transport: true = embedded starter (no Shizuku app), false = external Shizuku. */
     const val PREF_TIM3_TETHER_EMBEDDED = "pref_tim3_tether_embedded"
+    const val PREF_TIM3_TETHER_PAIRED = "pref_tim3_tether_paired"
     const val PREF_ENABLE_LOCAL_PROXY = "pref_enable_local_proxy"
     const val PREF_SOCKS_PORT = "pref_socks_port"
     const val PREF_DYNAMIC_SOCKS_PORT = "pref_dynamic_socks_port"

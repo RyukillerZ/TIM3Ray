@@ -1,11 +1,13 @@
 package com.v2ray.ang.ui
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,15 +25,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -39,6 +46,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -59,6 +68,7 @@ import com.v2ray.ang.ui.base.BaseComponentActivity
 import com.v2ray.ang.ui.compose.AppDivider
 import com.v2ray.ang.ui.compose.AppTopBar
 import com.v2ray.ang.ui.compose.NavigationBarsSpacer
+import com.v2ray.ang.ui.compose.PreferenceGroupHeader
 import com.v2ray.ang.ui.compose.SettingsMenuItem
 import com.v2ray.ang.ui.compose.colorFabActive
 import com.v2ray.ang.ui.compose.colorFabInactiveDark
@@ -79,6 +89,19 @@ class TetherActivity : BaseComponentActivity() {
         }
     }
 
+    private fun openDeveloperOptions() {
+        val candidates = listOf(
+            Intent("android.settings.APPLICATION_DEVELOPMENT_SETTINGS"),
+            Intent(android.provider.Settings.ACTION_SETTINGS),
+        )
+        for (intent in candidates) {
+            try {
+                startActivity(intent); return
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     @Composable
     override fun ScreenContent() {
         val state by viewModel.state.collectAsStateWithLifecycle()
@@ -86,9 +109,12 @@ class TetherActivity : BaseComponentActivity() {
             state = state,
             onBackClick = { finish() },
             onChooseMode = viewModel::chooseMode,
+            onChooseTransport = viewModel::chooseTransport,
+            onPair = viewModel::pair,
             onStart = viewModel::start,
             onStop = viewModel::stop,
             onResolveShizuku = viewModel::resolveShizuku,
+            onOpenDeveloperOptions = { openDeveloperOptions() },
         )
     }
 }
@@ -98,9 +124,12 @@ fun TetherScreen(
     state: TetherViewModel.UiState,
     onBackClick: () -> Unit,
     onChooseMode: (TetherMode) -> Unit,
+    onChooseTransport: (Boolean) -> Unit,
+    onPair: (String) -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onResolveShizuku: () -> Unit,
+    onOpenDeveloperOptions: () -> Unit,
 ) {
     Scaffold(
         contentWindowInsets = WindowInsets(0),
@@ -117,15 +146,42 @@ fun TetherScreen(
                 return@Column
             }
             TetherStatusCard(state, onStart, onStop)
-            shizukuHint(state)?.let { (title, summary) ->
-                SettingsMenuItem(
-                    icon = painterResource(R.drawable.ic_lock_24dp),
-                    title = stringResource(title),
-                    subtitle = stringResource(summary),
-                    onClick = onResolveShizuku,
-                )
+
+            // How TIM3Ray controls the hotspot: built-in (no Shizuku app) or the Shizuku app.
+            if (state.canChooseTransport || !state.transportReady) {
+                PreferenceGroupHeader(stringResource(R.string.tim3_tether_transport_title))
+                Column(Modifier.selectableGroup()) {
+                    TetherModeRow(
+                        title = stringResource(R.string.tim3_tether_transport_builtin),
+                        summary = stringResource(R.string.tim3_tether_transport_builtin_summary),
+                        isSelected = state.isEmbedded,
+                        isEnabled = state.canChooseTransport,
+                        onSelect = { onChooseTransport(true) },
+                    )
+                    TetherModeRow(
+                        title = stringResource(R.string.tim3_tether_transport_shizuku),
+                        summary = stringResource(R.string.tim3_tether_transport_shizuku_summary),
+                        isSelected = !state.isEmbedded,
+                        isEnabled = state.canChooseTransport,
+                        onSelect = { onChooseTransport(false) },
+                    )
+                }
+                AppDivider()
+                if (state.isEmbedded) {
+                    EmbeddedSetup(state, onPair, onOpenDeveloperOptions)
+                } else {
+                    shizukuHint(state)?.let { (title, summary) ->
+                        SettingsMenuItem(
+                            icon = painterResource(R.drawable.ic_lock_24dp),
+                            title = stringResource(title),
+                            subtitle = stringResource(summary),
+                            onClick = onResolveShizuku,
+                        )
+                    }
+                }
                 AppDivider()
             }
+
             Column(Modifier.selectableGroup()) {
                 TetherModeRow(
                     title = stringResource(R.string.tim3_tether_mode_vpn),
@@ -233,6 +289,66 @@ private fun shizukuHint(state: TetherViewModel.UiState): Pair<Int, Int>? = when 
     ShizukuState.NOT_RUNNING -> R.string.tim3_tether_shizuku_open to R.string.tim3_tether_shizuku_open_summary
     ShizukuState.NOT_ALLOWED -> R.string.tim3_tether_shizuku_allow to R.string.tim3_tether_shizuku_allow_summary
 }
+
+@Composable
+private fun EmbeddedSetup(
+    state: TetherViewModel.UiState,
+    onPair: (String) -> Unit,
+    onOpenDeveloperOptions: () -> Unit,
+) {
+    if (state.isPaired) {
+        TetherNote(stringResource(R.string.tim3_tether_builtin_ready))
+        TetherNote(rememberRebootGuide())
+        return
+    }
+    TetherNote(stringResource(R.string.tim3_tether_pair_steps))
+    SettingsMenuItem(
+        icon = painterResource(R.drawable.ic_settings_24dp),
+        title = stringResource(R.string.tim3_tether_open_developer),
+        subtitle = stringResource(R.string.tim3_tether_open_developer_summary),
+        onClick = onOpenDeveloperOptions,
+    )
+    var code by rememberSaveable { mutableStateOf("") }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        OutlinedTextField(
+            value = code,
+            onValueChange = { entered -> code = entered.filter { it.isDigit() }.take(TetherViewModel.PAIR_CODE_LENGTH) },
+            label = { Text(stringResource(R.string.tim3_tether_pair_code)) },
+            singleLine = true,
+            enabled = !state.isPairing,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            modifier = Modifier.weight(1f),
+        )
+        if (state.isPairing) {
+            CircularProgressIndicator(modifier = Modifier.size(28.dp))
+        } else {
+            Button(
+                onClick = { onPair(code) },
+                enabled = code.length == TetherViewModel.PAIR_CODE_LENGTH,
+                colors = ButtonDefaults.buttonColors(containerColor = colorFabActive, contentColor = Color.White),
+            ) {
+                Text(stringResource(R.string.tim3_tether_pair))
+            }
+        }
+    }
+    state.pairError?.let { TetherNote(stringResource(R.string.tim3_tether_pair_failed, it)) }
+    TetherNote(rememberRebootGuide())
+}
+
+/** One line of after-restart guidance, by Android version. */
+@Composable
+private fun rememberRebootGuide(): String = stringResource(
+    when {
+        android.os.Build.VERSION.SDK_INT >= 37 -> R.string.tim3_tether_reboot_a17
+        else -> R.string.tim3_tether_reboot_a13
+    }
+)
 
 @Composable
 private fun TetherModeRow(
