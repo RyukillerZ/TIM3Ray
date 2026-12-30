@@ -99,6 +99,7 @@ start_helper(){ # run the starter; BootstrapMain hands its binder to TetherProvi
   [ -n "$STARTER" ] || find_starter
   adb shell "su 2000 runcon u:r:shell:s0 sh -c '$STARTER --apk=$APKSRC --pkg=$PKG --v=$VC'" 2>&1 | tail -4 | sed 's/^/    starter: /'
 }
+choose_direct(){ adb shell input swipe 160 560 160 150 400; sleep 1; tap "Kongsi data telefon terus"; sleep 1; adb shell input swipe 160 150 160 600 400; sleep 1; }
 turn_on(){ # the app waits for the binder (manual mode), so start the helper right after the tap
   tap "Turn on hotspot"; sleep 1; start_helper; }
 
@@ -159,6 +160,7 @@ check "the built-in starter is packaged in the APK" [ -n "$STARTER" ]
 plug; sleep 3; echo "  namespace pid: ${NS:-none}"
 
 # ---- 1. the handover itself: tap Turn on, run the starter, the helper must appear and VPN hotspot come up ----
+adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 6; adb shell input keyevent HOME; sleep 1
 check "the VPN connects" vpn_on
 shell_get(){ adb shell "su 2000 /data/local/tmp/busybox wget -q -T 6 -O /dev/null http://93.184.215.14/$1"; }
 shell_get control >/dev/null 2>&1; grep -qx /control web.log && echo "  (shell traffic routes via the VPN)" || echo "  (note: shell-uid routing check skipped; the device-through-VPN check below is the real proof)"
@@ -216,7 +218,7 @@ check "off: the VPN is untouched" tun_up
 check "off: no service left" not sh -c "adb shell dumpsys activity services $PKG | grep -q TetherService"
 
 # ---- 6. Direct, and a fresh starter run brings the helper back after off ----
-tap "Direct"; sleep 1; turn_on
+choose_direct; turn_on
 check "Direct: the hotspot comes on via a fresh starter run" wait_for 60 says "Direct ·"
 check "Direct: a device joins" join
 check "Direct: its traffic goes past the VPN" wait_for 3 via_direct direct1
@@ -227,7 +229,7 @@ check "Direct: goes on when the VPN is off" via_direct direct2
 tap "Turn off"; wait_for 30 off_clean
 
 # ---- 7. helper killed: the hotspot ends; a new starter run restarts it ----
-vpn_on; open_screen; tap "Direct"; sleep 1; turn_on; wait_for 60 says "Direct ·"; join
+vpn_on; open_screen; choose_direct; turn_on; wait_for 60 says "Direct ·"; join
 adb shell kill -9 "$(helper_pid)"
 check "helper killed: the hotspot is turned off" wait_for 40 not hotspot_on
 sleep 2; check "helper killed: nothing left running" wait_for 20 off_clean
