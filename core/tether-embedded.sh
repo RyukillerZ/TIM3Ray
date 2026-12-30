@@ -71,6 +71,7 @@ dump(){ adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat
 screen(){ dump; grep -o 'text="[^"]\+"' ui.xml | sed 's/^text=//' | tr '\n' ' '; }
 says(){ screen | grep -qF "$1"; }
 seen(){ dump; python3 ui.py "$1" >/dev/null; }
+elsewhere(){ dump; grep -q "node" ui.xml && ! grep -q "Hotspot without setup" ui.xml; }   # Android's settings, whose words our own screen repeats
 tap(){ local i xy; for i in 1 2 3 4 5; do dump; xy=$(python3 ui.py "$1") && { adb shell input tap $xy; return 0; }; sleep 1; done
   echo "  not on screen: '$1': $(screen | cut -c1-300)"; return 1; }
 shot(){ adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null; }
@@ -197,18 +198,19 @@ check "a new install offers the setup" says "Set up (once)"
 shot 0-setup
 dump; BUTTON=$(python3 ui.py "Set up (once)")
 tap "Set up (once)"; sleep 3; seen "Allow TIM3Ray to send you notifications" && { echo "  Android asks about notifications: Allow"; tap "Allow"; sleep 2; }
-sleep 2
+wait_for 15 elsewhere; sleep 2
 dev_on(){ [ "$(adb shell settings get global development_settings_enabled | tr -d '\r')" = 1 ]; }
 if ! dev_on; then # Developer options as a user turns them on
   local_i=0; while [ $local_i -lt 6 ] && ! seen "Build number"; do adb shell input swipe 160 560 160 120 300; sleep 1; local_i=$((local_i+1)); done; shot 1-about
   dump; XY=$(python3 ui.py "Build number"); for i in 1 2 3 4 5 6 7 8; do adb shell input tap $XY; sleep 0.3; done; sleep 1
   check "TIM3Ray leads to About phone, where Developer options are turned on" dev_on
   adb shell input keyevent BACK; sleep 1; shot 1-first; seen "Set up (once)" || { adb shell input keyevent BACK; sleep 1; }
-  tap "Set up (once)"; sleep 4
+  tap "Set up (once)"; wait_for 15 elsewhere; sleep 2
 fi
 shot 1-settings; CODE=
 code_dialog(){ # Wireless debugging on, then Android's pairing dialog
-  dump; python3 ui.py "Pair device with pairing code" >/dev/null || { tap "Wireless debugging"; sleep 2; }
+  wait_for 10 elsewhere || return 1
+  python3 ui.py "Pair device with pairing code" >/dev/null || { tap "Wireless debugging"; sleep 2; }
   dump; if ! python3 ui.py "Pair device with pairing code" >/dev/null; then
     tap "Use wireless debugging" || tap "wireless debugging"; sleep 2; dump
     python3 ui.py "Always allow on this network" >/dev/null && tap "Always allow on this network"
