@@ -57,7 +57,10 @@ enum class TetherEnd(val code: Int) {
     NEEDS_WIRELESS(8),
 
     /** The phone no longer knows (or never knew) TIM3Ray's key. */
-    NEEDS_PAIRING(9);
+    NEEDS_PAIRING(9),
+
+    /** Android does not let TIM3Ray turn USB debugging on: the user has to. */
+    NEEDS_DEBUGGING(10);
 
     companion object {
         fun of(code: Int): TetherEnd = entries.firstOrNull { it.code == code } ?: FAILED

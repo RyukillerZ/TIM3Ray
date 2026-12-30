@@ -1,12 +1,17 @@
 package com.v2ray.ang.ui
 
+import android.Manifest
 import android.app.Application
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.hotspot.DebugSwitch
+import com.v2ray.ang.hotspot.DeveloperOptions
 import com.v2ray.ang.hotspot.PerAppVpnRules
 import com.v2ray.ang.hotspot.PairingCenter
 import com.v2ray.ang.hotspot.PairingService
@@ -48,8 +53,16 @@ interface TetherGateway {
     fun startPairing()
     fun enterCode(code: String)
 
-    /** Whether Android's Developer options are still off. */
+    /** Whether Android's Developer options are still off, as far as an app can tell. */
     fun isDeveloperOff(): Boolean
+
+    /** Android 17: without the local network permission Android's pairing dialog cannot be found. */
+    fun canSearch(): Boolean
+
+    /** This phone does not let TIM3Ray turn USB debugging on, so the user may choose to leave it on. */
+    fun isDebuggingRefused(): Boolean
+    fun isDebuggingKept(): Boolean
+    fun keepDebugging(isKept: Boolean)
 
     /** Whether TIM3Ray may show notifications; without, the code has to be typed on the screen. */
     fun canNotify(): Boolean
@@ -107,8 +120,22 @@ class DefaultTetherGateway(private val application: Application) : TetherGateway
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PairingService.enter(application, code)
     }
 
-    override fun isDeveloperOff(): Boolean =
-        Settings.Global.getInt(application.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 0
+    override fun isDeveloperOff(): Boolean {
+        val screen = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).resolveActivity(application.packageManager)
+        val setting = Settings.Global.getString(application.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED)
+        LogUtil.i(AppConfig.TAG, "Hotspot: developer options screen=${screen?.shortClassName} reads=$setting (component=tim3-embedded)")
+        return DeveloperOptions.isOff(screen?.className, setting?.toIntOrNull(), Build.VERSION.SDK_INT)
+    }
+
+    override fun canSearch(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN ||
+        application.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
+
+    override fun isDebuggingRefused(): Boolean = DebugSwitch.isRefused()
+    override fun isDebuggingKept(): Boolean = DebugSwitch.isKept()
+
+    override fun keepDebugging(isKept: Boolean) {
+        MmkvManager.encodeSettings(AppConfig.PREF_TIM3_DEBUG_KEEP, isKept)
+    }
 
     override fun canNotify(): Boolean = NotificationManagerCompat.from(application).areNotificationsEnabled()
 

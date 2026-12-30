@@ -49,6 +49,11 @@ class TetherViewModel @JvmOverloads constructor(
         val canNotify: Boolean = true,
         /** Android hides Wireless debugging until its Developer options are turned on. */
         val isDeveloperOff: Boolean = false,
+        /** Android 17's local network permission is missing: the pairing dialog cannot be found. */
+        val isSearchBlocked: Boolean = false,
+        /** This phone does not let TIM3Ray turn USB debugging on. */
+        val isDebuggingRefused: Boolean = false,
+        val isDebuggingKept: Boolean = false,
     ) {
         /** The chosen transport is ready to bring the helper up. */
         val transportReady: Boolean get() = if (isEmbedded) isPaired == true else shizuku == ShizukuState.READY
@@ -68,7 +73,20 @@ class TetherViewModel @JvmOverloads constructor(
 
         /** After a restart of the phone: Wireless debugging once more. */
         val needsWireless: Boolean get() = !needsSetup && status.end == TetherEnd.NEEDS_WIRELESS
+
+        /** Where only the user can turn USB debugging on. */
+        val needsDebugging: Boolean get() = !needsSetup && status.end == TetherEnd.NEEDS_DEBUGGING
+        val canKeepDebugging: Boolean get() = isSupported && isEmbedded && isPaired == true && isDebuggingRefused
     }
+
+    /** What the screen opens for the one-time setup. */
+    enum class SetupStep { WIRELESS_DEBUGGING, DEVELOPER_OPTIONS, PERMISSION }
+
+    /** Sent to turn Developer options on once already: what an app can tell may be wrong, so never twice. */
+    private var wasSentToDeveloperOptions = false
+
+    /** The user went to Android's settings for the hotspot: it starts when they come back. */
+    private var isStartWaiting = false
 
     private val scope = testScope ?: viewModelScope
     private val _state = MutableStateFlow(UiState(isSupported = gateway.isSupported))
@@ -97,13 +115,13 @@ class TetherViewModel @JvmOverloads constructor(
                     )
                 }
                 // The phone may have forgotten the pairing: the service found out while starting.
-                if (sharing.status.end == TetherEnd.NEEDS_PAIRING) readPaired()
+                if (sharing.status.end == TetherEnd.NEEDS_PAIRING) readPaired() else if (!isRunning) readDebugging()
             }
         }
         scope.launch {
             gateway.pairing.collect { pairing ->
                 _state.update { it.copy(pairing = pairing) }
-                if (pairing == PairingState.DONE) readPaired()
+                if (pairing.isDone) readPaired()
             }
         }
         if (gateway.isSupported) {
@@ -114,6 +132,31 @@ class TetherViewModel @JvmOverloads constructor(
     private suspend fun readPaired() {
         val isPaired = withContext(ioDispatcher) { attempt("read pairing") { gateway.isPaired() } } ?: false
         _state.update { it.copy(isPaired = isPaired) }
+        readDebugging()
+    }
+
+    private suspend fun readDebugging() {
+        val (isRefused, isKept) = withContext(ioDispatcher) {
+            attempt("read the debugging choice") { gateway.isDebuggingRefused() to gateway.isDebuggingKept() }
+        } ?: (false to false)
+        _state.update { it.copy(isDebuggingRefused = isRefused, isDebuggingKept = isKept) }
+    }
+
+    fun keepDebugging(isKept: Boolean) {
+        if (!_state.value.canKeepDebugging) return
+        _state.update { it.copy(isDebuggingKept = isKept) }
+        scope.launch(ioDispatcher) { attempt("save the debugging choice") { gateway.keepDebugging(isKept) } }
+    }
+
+    /** The user is sent to Android's settings to turn on what the hotspot waits for. */
+    fun onSettingsOpened() {
+        isStartWaiting = _state.value.needsWireless || _state.value.needsDebugging
+    }
+
+    fun onReturned() {
+        if (!isStartWaiting) return
+        isStartWaiting = false
+        if (_state.value.needsWireless || _state.value.needsDebugging) start()
     }
 
     fun chooseMode(mode: TetherMode) {
@@ -147,18 +190,19 @@ class TetherViewModel @JvmOverloads constructor(
         scope.launch(ioDispatcher) { attempt("save the transport") { gateway.setEmbedded(embedded) } }
     }
 
-    /**
-     * The one-time setup of the built-in starter; the screen then opens Android's settings.
-     *
-     * @return false when Android's Developer options have to be turned on first, on another settings screen.
-     */
-    fun startSetup(): Boolean {
+    /** The one-time setup of the built-in starter; the screen then opens Android's settings. */
+    fun startSetup(): SetupStep {
         val isOff = attempt("read the developer setting") { gateway.isDeveloperOff() } ?: false
         val canNotify = attempt("read the notification setting") { gateway.canNotify() } ?: true
-        _state.update { it.copy(isDeveloperOff = isOff, canNotify = canNotify) }
-        if (isOff) return false
+        val canSearch = attempt("read the network permission") { gateway.canSearch() } ?: true
+        _state.update { it.copy(isDeveloperOff = isOff, canNotify = canNotify, isSearchBlocked = !canSearch) }
+        if (!canSearch) return SetupStep.PERMISSION
+        if (isOff && !wasSentToDeveloperOptions) {
+            wasSentToDeveloperOptions = true
+            return SetupStep.DEVELOPER_OPTIONS
+        }
         attempt("start the setup") { gateway.startPairing() } ?: toastError(R.string.tim3_tether_end_failed)
-        return true
+        return SetupStep.WIRELESS_DEBUGGING
     }
 
     /** The six digits of Android's pairing dialog, when they cannot be typed in a notification. */

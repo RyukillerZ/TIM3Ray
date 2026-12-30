@@ -94,9 +94,12 @@ class PairingService : Service() {
             MmkvManager.encodeSettings(AppConfig.PREF_TIM3_TETHER_PAIRED, true)
             MmkvManager.encodeSettings(AppConfig.PREF_TIM3_TETHER_EMBEDDED, true)
             // Paired is enough to go on; without this the first start just needs the Wi-Fi again.
-            val prepared = EmbeddedBootstrap.prepare(applicationContext)
+            val isSharing = TetherCenter.sharing.value.status.phase.isRunning
+            val prepared = EmbeddedBootstrap.prepare(applicationContext, isSharing)
             LogUtil.i(AppConfig.TAG, "Hotspot: paired, prepared=$prepared (component=tim3-embedded)")
-            if (!TetherCenter.sharing.value.status.phase.isRunning) DebugSwitch.turnOff(applicationContext)
+            if (!isSharing && DebugSwitch.isRefused()) return@launch finish(PairingState.DONE_LEFT_ON)
+            // Again, for a phone where the shell user could not.
+            if (!isSharing) DebugSwitch.turnOff(applicationContext)
             finish(PairingState.DONE)
         }
     }
@@ -110,7 +113,7 @@ class PairingService : Service() {
         PairingCenter.publish(state)
         stopSearch()
         stopForeground(STOP_FOREGROUND_REMOVE)
-        if (state == PairingState.DONE) notifications().notify(NOTIFICATION_ID, notification(state))
+        if (state.isDone) notifications().notify(NOTIFICATION_ID, notification(state))
         stopSelf()
     }
 
@@ -141,7 +144,7 @@ class PairingService : Service() {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setShowWhen(false)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        if (state == PairingState.DONE) return builder.setContentIntent(open).setAutoCancel(true).build()
+        if (state.isDone) return builder.setContentIntent(open).setAutoCancel(true).build()
         // Only the call for the code makes itself heard; Android quietens an app that does so too often.
         builder.setOngoing(true).setSilent(state != PairingState.CODE_WANTED)
         if (state == PairingState.CODE_WANTED || state == PairingState.WRONG_CODE) builder.addAction(codeAction())
@@ -173,7 +176,7 @@ class PairingService : Service() {
         private const val CHANNEL_ID = "TIM3_PAIR_CH_V1"
         private const val NOTIFICATION_ID = 24
         private const val LIMIT_MS = 5 * 60_000L
-        private val ENDED = setOf(PairingState.OFF, PairingState.DONE, PairingState.TIMED_OUT)
+        private val ENDED = setOf(PairingState.OFF, PairingState.DONE, PairingState.DONE_LEFT_ON, PairingState.TIMED_OUT)
 
         private fun intent(context: Context, action: String) =
             Intent(context, PairingService::class.java).setAction(action)

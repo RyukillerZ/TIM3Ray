@@ -1207,7 +1207,6 @@ class MainViewModel(
             state.copy(
                 isRunning = running,
                 connectPhase = phase,
-                connectSpinning = phase == ConnectPhase.CONNECTING && (state.connectSpinning || before != phase),
                 isTesting = testRequests.isTesting,
                 status = if (!clearTestingText && before == phase) state.status else statusFor(phase)
             )
@@ -1223,7 +1222,6 @@ class MainViewModel(
             for (at in ConnectPhasePolicy.CHECK_AT_MS) {
                 kotlinx.coroutines.delay(at - waited)
                 waited = at
-                if (at >= ConnectPhasePolicy.SPIN_MAX_MS) _uiState.update { it.copy(connectSpinning = false) }
                 dataSource.checkServiceState()
             }
         }

@@ -174,7 +174,7 @@ while :; do
   [ "$usb" = 0 ] || continue          # only a restart of adbd
   echo "adbd gone: usb=$usb wireless=$(settings get global adb_wifi_enabled) helper=$(pidof tim3_hotspot || echo none) hotspot=[$(ip -o -4 addr show dev eth5 2>/dev/null | awk '{print $4}')]" >> $L
   # what a user does next, while debugging is off: tap a button of the app
-  if [ -f $T/guard.tap ]; then sleep 2; input tap $(cat $T/guard.tap); rm -f $T/guard.tap; echo "tapped" >> $L; echo 60 > $T/guard.wait; fi
+  if [ -f $T/guard.tap ]; then sleep 2; input tap $(cat $T/guard.tap); rm -f $T/guard.tap; echo "tapped" >> $L; cat $T/guard.next > $T/guard.wait 2>/dev/null || echo 60 > $T/guard.wait; rm -f $T/guard.next; fi
   wait=3; [ -f $T/guard.wait ] && wait=$(cat $T/guard.wait); rm -f $T/guard.wait
   n=0; while [ $n -lt $wait ] && ! pidof adbd >/dev/null; do sleep 1; n=$((n+1)); done
   if pidof adbd >/dev/null; then echo "adbd back by the app after $n s" >> $L
@@ -197,15 +197,21 @@ fi
 check "a new install offers the setup" says "Set up (once)"
 shot 0-setup
 dump; BUTTON=$(python3 ui.py "Set up (once)")
+SDK=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
+top(){ adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" | tr -d '\r'; }
+if [ "$SDK" -lt 37 ]; then adb shell settings put global development_settings_enabled 0   # as on a new phone
+else adb shell settings put global development_settings_enabled 1; echo "  the user has Developer options on; Android 17 hides that from apps"; fi
 tap "Set up (once)"; sleep 3; seen "Allow TIM3Ray to send you notifications" && { echo "  Android asks about notifications: Allow"; tap "Allow"; sleep 2; }
 wait_for 15 elsewhere; sleep 2
 dev_on(){ [ "$(adb shell settings get global development_settings_enabled | tr -d '\r')" = 1 ]; }
-if ! dev_on; then # Developer options as a user turns them on
+echo "  what the app could tell: $(adb logcat -d | grep -o "developer options screen=.*" | tail -1 | tr -d "\r"); really $(adb shell settings get global development_settings_enabled | tr -d "\r")"
+if [ "$SDK" -ge 37 ]; then check "Developer options on: Set up opens them, not About phone" sh -c "echo '$(top)' | grep -q Development"
+else # Developer options as a user turns them on
   # its clock never rests, so uiautomator cannot read this screen: Build number is the last line
   for i in 1 2 3 4 5 6 7 8; do adb shell input swipe 160 560 160 120 200; sleep 0.5; done; sleep 1; shot 1-about
   for i in 1 2 3 4 5 6 7 8; do adb shell input tap 100 580; sleep 0.3; done; sleep 1
   check "TIM3Ray leads to About phone, where Developer options are turned on" dev_on
-  adb shell input keyevent BACK; sleep 1; shot 1-first; seen "Set up (once)" || { adb shell input keyevent BACK; sleep 1; }
+  adb shell input keyevent BACK; sleep 1; shot 1-first; check "the way to About phone stays on the screen" says "Open About phone"; seen "Set up (once)" || { adb shell input keyevent BACK; sleep 1; }
   tap "Set up (once)"; wait_for 15 elsewhere; sleep 2
 fi
 shot 1-settings; CODE=
@@ -261,6 +267,20 @@ if [ -n "${SECURE:-}" ]; then
   glass(){ adb emu event mouse $1 $2 0 1 >/dev/null; sleep 0.2; adb emu event mouse $1 $2 0 0 >/dev/null; }
   key_back(){ glass 28 52; sleep 2; }   # the arrow at the top of Android's settings
   photo(){ adb emu screenrecord screenshot "$OUT/$1.png" >/dev/null 2>&1; }
+  left_on(){ adb shell dumpsys notification --noredact 2>/dev/null | grep -q "USB debugging stays on until then"; }
+  for k in $(seq 1 60); do gone && break; left_on && break; sleep 1; done
+  adb logcat -d 2>/dev/null | grep -E "could not set|paired, prepared" | tail -5 | cut -c1-240 | sed 's/^/    app: /'
+  if left_on; then
+    echo "INFO this Android lets no app turn USB debugging on"
+    adb shell cmd statusbar collapse; for k in 1 2 3 4; do seen "Turn on hotspot" && break; adb shell input keyevent BACK; sleep 2; done
+    check "refused by Android: the screen offers to keep USB debugging on" says "Keep USB debugging on"; shot 5-refused
+    dump; BUTTON=$(python3 ui.py "Turn on hotspot"); tap "Turn on hotspot"
+    ran(){ adb shell ps -A -o USER,NAME 2>/dev/null | grep -q "shell *tim3_hotspot" || adb logcat -d -s TIM3Hotspot | grep -q "handover to .* accepted=true"; }
+    check "refused by Android: right after the setup one tap starts the helper" wait_for 40 ran
+    adb logcat -d -s TIM3Hotspot | tail -8 | cut -c1-240 | sed 's/^/    /'
+    check "no crash" [ "$(adb logcat -d -b crash | grep -c "$PKG")" = 0 ]
+    [ $fail = 0 ] && echo "EMBEDDED TEST: PASSED (no root, keys checked, Android refuses)" || echo "EMBEDDED TEST: FAILED"; exit $fail
+  fi
   check "after the setup debugging is off: adb itself is gone" wait_for 60 gone; sleep 5; gone && echo "  still gone 5 s later"
   photo 5-off; sleep 20; key_back;   # the notification on top has to go first
   photo 5-back1; key_back; photo 5-back2   # Wireless debugging, Developer options, TIM3Ray
@@ -366,6 +386,26 @@ check "Direct: nothing of it goes through the VPN" not grep -q direct-not-vpn we
 vpn_off
 check "Direct: goes on when the VPN is off" wait_for 3 via_direct direct2
 
+# ---- 8b. an Android that lets no app turn USB debugging on: the user does, the rest stays automatic ----
+open_screen; note_new; turn_off; wait_for 30 off_clean
+adb shell setprop debug.tim3.adb.refused 1
+open_screen; tap_later "Turn on hotspot"; note_new; r "echo 25 > /data/local/tmp/guard.next"
+r "setsid sh -c 'sleep 2; settings put global adb_enabled 0' >/dev/null 2>&1 &"; sleep 12; back 90; sleep 4   # the guard is the user's hand here
+check "refused: TIM3Ray says that USB debugging is the user's to turn on" says "Android wants you to turn on USB debugging yourself"
+check "refused: and offers to keep it on" says "Keep USB debugging on"; shot 8b-refused
+tap "Turn on USB debugging"; sleep 3
+check "refused: one tap opens Developer options" sh -c "echo '$(top)' | grep -q Development"
+adb shell input keyevent BACK; sleep 6; back 60
+check "refused: back from there, the hotspot starts by itself" wait_for 60 says "Direct ·"
+note_new; turn_off
+check "refused: off still turns USB debugging off (by the shell user)" debugging_off_noted; notes
+open_screen; tap "Keep USB debugging on"; sleep 1; turn_on
+check "kept: one tap, the hotspot is on" wait_for 60 says "Direct ·"
+note_new; turn_off; check "kept: off is clean" wait_for 30 off_clean
+sleep 3; check "kept: USB debugging stays on" [ "$(adb shell settings get global adb_enabled | tr -d '\r')$(r "cat $G" | wc -c)" = 10 ]
+adb shell setprop debug.tim3.adb.refused 0
+open_screen; turn_on; check "allowed again: the hotspot is on" wait_for 60 says "Direct ·"
+
 # ---- 9. the helper dies, then the app ----
 r "kill -9 $(helper_pid)"; sleep 5; back 60
 check "helper killed: the hotspot is turned off" wait_for 40 not hotspot_on
@@ -388,11 +428,11 @@ check "restarted, no Wi-Fi: the screen asks for Wi-Fi" wait_for 20 says "Join a 
 shot 8-restart
 adb shell svc wifi enable; wait_for 40 sh -c "adb shell cmd wifi status | grep -q 'connected to'"; sleep 3
 tap "Turn on hotspot"; sleep 8; back 60
-if wait_for 40 says "Direct ·"; then echo "OK   restarted, on Wi-Fi: one tap is enough (Android $(adb shell getprop ro.build.version.sdk | tr -d '\r'))"
+if wait_for 30 says "Direct ·"; then echo "OK   restarted, on Wi-Fi: one tap is enough (Android $(adb shell getprop ro.build.version.sdk | tr -d '\r'))"
 else echo "INFO restarted, on Wi-Fi: Android wants Wireless debugging turned on by hand"; screen | cut -c1-300; echo
   code_free(){ tap "Open Wireless debugging"; sleep 3; tap "Wireless debugging"; sleep 2; dump; python3 ui.py "Pair device with pairing code" >/dev/null || { tap "Use wireless debugging"; sleep 3; }; }
-  code_free; open_screen; tap "Turn on hotspot"; sleep 8; back 60
-  check "restarted, Wireless debugging on: the hotspot comes on without pairing again" wait_for 60 says "Direct ·"; fi
+  code_free; for k in 1 2 3 4; do seen "Hotspot without setup" && break; adb shell input keyevent BACK; sleep 2; done; sleep 6; back 60
+  check "restarted, Wireless debugging on: back in TIM3Ray the hotspot comes on by itself" wait_for 60 says "Direct ·"; fi
 turn_off; wait_for 30 off_clean
 
 check "Android itself never restarted" [ "$SYS0" = "$(system_pid)" ]

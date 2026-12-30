@@ -21,11 +21,16 @@ enum class PairingState(@StringRes val text: Int) {
     WORKING(R.string.tim3_pair_working),
     DONE(R.string.tim3_pair_done),
 
+    /** Done too, but USB debugging is still on: Android would not let TIM3Ray turn it on again. */
+    DONE_LEFT_ON(R.string.tim3_pair_done_left_on),
+
     /** The code was wrong or came too late. Still searching: the next dialog has a new code. */
     WRONG_CODE(R.string.tim3_pair_wrong),
 
     /** Nobody opened the dialog for a while. */
-    TIMED_OUT(R.string.tim3_pair_timed_out),
+    TIMED_OUT(R.string.tim3_pair_timed_out);
+
+    val isDone: Boolean get() = this == DONE || this == DONE_LEFT_ON
 }
 
 /** What [PairingService] is doing, for the screens of the same process. */

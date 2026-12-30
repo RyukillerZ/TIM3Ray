@@ -8,6 +8,7 @@ import com.v2ray.ang.hotspot.TetherEnd
 import com.v2ray.ang.hotspot.TetherMode
 import com.v2ray.ang.hotspot.TetherPhase
 import com.v2ray.ang.hotspot.TetherStatus
+import com.v2ray.ang.ui.TetherViewModel.SetupStep
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +50,13 @@ class TetherViewModelTest {
         override fun enterCode(code: String) { calls += "code $code" }
         override fun canNotify(): Boolean = isNotifying
         override fun isDeveloperOff(): Boolean = developerOff
+        var isSearchAllowed = true
+        var isRefused = false
+        var isKept = false
+        override fun canSearch(): Boolean = isSearchAllowed
+        override fun isDebuggingRefused(): Boolean = isRefused
+        override fun isDebuggingKept(): Boolean = isKept
+        override fun keepDebugging(isKept: Boolean) { this.isKept = isKept; calls += "keep $isKept" }
         override fun start(mode: TetherMode) { calls += "start $mode" }
         override fun stop() { calls += "stop" }
         override fun traffic(): LongArray { calls += "traffic"; return longArrayOf(7, 9) }
@@ -211,13 +219,84 @@ class TetherViewModelTest {
     fun developerOptionsOff_comeFirst_andTheSetupWaits() {
         val gateway = FakeGateway(embeddedState = true, developerOff = true)
         val vm = viewModel(gateway)
-        assertFalse(vm.startSetup())
+        assertEquals(SetupStep.DEVELOPER_OPTIONS, vm.startSetup())
         assertTrue(vm.state.value.isDeveloperOff)
         assertEquals(emptyList<String>(), gateway.calls)
         gateway.developerOff = false
-        assertTrue(vm.startSetup())
+        assertEquals(SetupStep.WIRELESS_DEBUGGING, vm.startSetup())
         assertFalse(vm.state.value.isDeveloperOff)
         assertEquals(listOf("setup"), gateway.calls)
+    }
+
+    @Test
+    fun developerOptionsThatStillLookOff_neverBlockTheSetupTwice() {
+        val gateway = FakeGateway(embeddedState = true, developerOff = true)
+        val vm = viewModel(gateway)
+        vm.startSetup()
+        assertEquals(SetupStep.WIRELESS_DEBUGGING, vm.startSetup())
+        assertEquals(listOf("setup"), gateway.calls)
+    }
+
+    @Test
+    fun withoutTheNetworkPermission_theSetupAsksForIt_insteadOfSearchingInVain() {
+        val gateway = FakeGateway(embeddedState = true).apply { isSearchAllowed = false }
+        val vm = viewModel(gateway)
+        assertEquals(SetupStep.PERMISSION, vm.startSetup())
+        assertTrue(vm.state.value.isSearchBlocked)
+        assertEquals(emptyList<String>(), gateway.calls)
+        gateway.isSearchAllowed = true
+        assertEquals(SetupStep.WIRELESS_DEBUGGING, vm.startSetup())
+        assertFalse(vm.state.value.isSearchBlocked)
+    }
+
+    @Test
+    fun debuggingTheUserHasToTurnOn_startsTheHotspotOnReturn_once() {
+        val gateway = FakeGateway(embeddedState = true, paired = true, saved = TetherMode.DIRECT)
+        val vm = viewModel(gateway)
+        vm.onReturned()
+        gateway.report(TetherMode.DIRECT, TetherPhase.OFF, TetherEnd.NEEDS_DEBUGGING)
+        assertTrue(vm.state.value.needsDebugging)
+        vm.onReturned()
+        assertEquals(emptyList<String>(), gateway.calls)
+        vm.onSettingsOpened()
+        vm.onReturned()
+        vm.onReturned()
+        assertEquals(listOf("start DIRECT"), gateway.calls)
+    }
+
+    @Test
+    fun settingsOpenedForAnotherReason_startNothing() {
+        val gateway = FakeGateway(embeddedState = true, paired = true)
+        val vm = viewModel(gateway)
+        vm.onSettingsOpened()
+        vm.onReturned()
+        assertEquals(emptyList<String>(), gateway.calls)
+    }
+
+    @Test
+    fun keepingDebugging_isOnlyOffered_whereAndroidRefuses() {
+        val gateway = FakeGateway(embeddedState = true, paired = true)
+        val vm = viewModel(gateway)
+        assertFalse(vm.state.value.canKeepDebugging)
+        vm.keepDebugging(true)
+        assertEquals(emptyList<String>(), gateway.calls)
+        gateway.isRefused = true
+        gateway.report(TetherMode.VPN, TetherPhase.OFF, TetherEnd.NEEDS_DEBUGGING)
+        assertTrue(vm.state.value.canKeepDebugging)
+        vm.keepDebugging(true)
+        assertTrue(vm.state.value.isDebuggingKept)
+        assertEquals(listOf("keep true"), gateway.calls)
+    }
+
+    @Test
+    fun setupThatLeavesDebuggingOn_isDoneToo() {
+        val gateway = FakeGateway(embeddedState = true).apply { isRefused = true }
+        val vm = viewModel(gateway)
+        gateway.paired = true
+        gateway.pairing.value = PairingState.DONE_LEFT_ON
+        assertFalse(vm.state.value.isPairing)
+        assertTrue(vm.state.value.canStart)
+        assertTrue(vm.state.value.canKeepDebugging)
     }
 
     @Test

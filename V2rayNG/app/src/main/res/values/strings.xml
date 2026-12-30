@@ -781,9 +781,18 @@
     <string name="tim3_tether_pair_code">Pairing code</string>
     <string name="tim3_tether_pair">Pair</string>
     <string name="tim3_tether_open_wireless">Still not working? Open Wireless debugging</string>
-    <string name="tim3_tether_open_wireless_summary">Turn it on, come back and tap Turn on hotspot</string>
+    <string name="tim3_tether_open_wireless_summary">Turn it on, then come back: the hotspot starts by itself</string>
+    <string name="tim3_tether_end_needs_debugging">Android wants you to turn on USB debugging yourself</string>
+    <string name="tim3_tether_open_usb">Turn on USB debugging</string>
+    <string name="tim3_tether_open_usb_summary">Tap here, turn it on, then come back: the hotspot starts by itself. If it is on already, turn on Wireless debugging instead.</string>
+    <string name="tim3_tether_keep_debugging">Keep USB debugging on</string>
+    <string name="tim3_tether_keep_debugging_summary">This phone lets TIM3Ray turn USB debugging off, but not on. Keep it on to start the hotspot with one tap. If a bank app complains, turn this off, and USB debugging too in Developer options.</string>
+    <string name="tim3_tether_open_about">Open About phone</string>
+    <string name="tim3_tether_open_about_summary">Tap Build number 7 times to turn on Developer options</string>
+    <string name="tim3_tether_search_blocked">Android does not let TIM3Ray look for the pairing dialog. In the app settings that open, tap Permissions and allow the local network (Nearby devices), then tap Set up again.</string>
     <string name="tim3_tether_guide">Bank apps and restarts</string>
     <string name="tim3_tether_guide_bank">Bank apps: the hotspot needs USB debugging, which many bank apps refuse. TIM3Ray turns it on with the hotspot and off again with it, so turn the hotspot off here before you open a bank app.</string>
+    <string name="tim3_tether_guide_bank_by_hand">Bank apps: the hotspot needs USB debugging, which many bank apps refuse. On this phone you turn it on yourself, and TIM3Ray turns it off together with the hotspot unless you choose to keep it on above.</string>
     <string name="tim3_tether_guide_restart">After the phone restarts: join a Wi-Fi and tap Turn on hotspot once. If Android asks to allow wireless debugging, tap Allow. After that no Wi-Fi is needed until the next restart. If you do not use the hotspot for a week, Android may ask you to set it up again.</string>
     <string name="tim3_tether_guide_restart_17">After the phone restarts: join a Wi-Fi, turn on Wireless debugging in Developer options and tap Turn on hotspot once. After that no Wi-Fi is needed until the next restart. If you do not use the hotspot for a week, Android may ask you to set it up again.</string>
     <string name="tim3_tether_guide_xiaomi">Xiaomi, Redmi and POCO: also turn on \"USB debugging (Security settings)\" in Developer options before the setup.</string>
@@ -801,6 +810,7 @@
     <string name="tim3_pair_enter">Enter code</string>
     <string name="tim3_pair_working">Setting up…</string>
     <string name="tim3_pair_done">Ready. Open TIM3Ray and turn on the hotspot. Debugging is off again.</string>
+    <string name="tim3_pair_done_left_on">Ready. Open TIM3Ray and turn on the hotspot. USB debugging stays on until then.</string>
     <string name="tim3_pair_wrong">That code did not work. Type the one Android shows now.</string>
     <string name="tim3_pair_timed_out">Setup stopped: no pairing code appeared. Tap Set up to try again.</string>
     <string name="tim3_pair_cancel">Cancel</string>

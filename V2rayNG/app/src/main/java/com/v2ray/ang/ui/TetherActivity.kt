@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -83,6 +84,7 @@ import com.v2ray.ang.ui.compose.CollapsiblePreferenceGroupHeader
 import com.v2ray.ang.ui.compose.NavigationBarsSpacer
 import com.v2ray.ang.ui.compose.PreferenceGroupHeader
 import com.v2ray.ang.ui.compose.SettingsMenuItem
+import com.v2ray.ang.ui.compose.SettingsSwitchItem
 import com.v2ray.ang.ui.compose.colorFabActive
 import com.v2ray.ang.ui.compose.colorFabInactiveDark
 import com.v2ray.ang.util.LogUtil
@@ -103,7 +105,10 @@ class TetherActivity : BaseComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.RESUMED) { viewModel.followTraffic() }
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                viewModel.onReturned()
+                viewModel.followTraffic()
+            }
         }
     }
 
@@ -116,14 +121,24 @@ class TetherActivity : BaseComponentActivity() {
         if (wanted.isEmpty()) beginSetup() else setupPermissions.launch(wanted.toTypedArray())
     }
 
-    private fun beginSetup() {
-        if (viewModel.startSetup()) openWirelessDebugging() else open(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))
+    private fun beginSetup() = when (viewModel.startSetup()) {
+        TetherViewModel.SetupStep.WIRELESS_DEBUGGING -> openDeveloperOptions(WIRELESS_DEBUGGING)
+        TetherViewModel.SetupStep.DEVELOPER_OPTIONS -> openAboutPhone()
+        TetherViewModel.SetupStep.PERMISSION ->
+            open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
     }
 
-    /** Developer options, at Wireless debugging. */
-    private fun openWirelessDebugging() = open(
-        Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
-            .putExtra(":settings:fragment_args_key", "toggle_adb_wireless")
+    private fun openAboutPhone() = open(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))
+
+    /** What the hotspot waits for; it starts when the user comes back. */
+    private fun openDebugging() {
+        viewModel.onSettingsOpened()
+        openDeveloperOptions(if (viewModel.state.value.needsDebugging) USB_DEBUGGING else WIRELESS_DEBUGGING)
+    }
+
+    /** Developer options, at one of its switches. */
+    private fun openDeveloperOptions(at: String) = open(
+        Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).putExtra(":settings:fragment_args_key", at)
     )
 
     private fun open(settings: Intent) {
@@ -149,8 +164,16 @@ class TetherActivity : BaseComponentActivity() {
             onStart = viewModel::start,
             onStop = viewModel::stop,
             onResolveShizuku = viewModel::resolveShizuku,
-            onOpenWirelessDebugging = ::openWirelessDebugging,
+            onOpenDebugging = ::openDebugging,
+            onOpenAboutPhone = ::openAboutPhone,
+            onKeepDebugging = viewModel::keepDebugging,
         )
+    }
+
+    private companion object {
+        /** Android's own names for the switches in its Developer options. */
+        const val WIRELESS_DEBUGGING = "toggle_adb_wireless"
+        const val USB_DEBUGGING = "enable_adb"
     }
 }
 
@@ -165,7 +188,9 @@ fun TetherScreen(
     onStart: () -> Unit,
     onStop: () -> Unit,
     onResolveShizuku: () -> Unit,
-    onOpenWirelessDebugging: () -> Unit,
+    onOpenDebugging: () -> Unit,
+    onOpenAboutPhone: () -> Unit,
+    onKeepDebugging: (Boolean) -> Unit,
 ) {
     Scaffold(
         contentWindowInsets = WindowInsets(0),
@@ -184,13 +209,27 @@ fun TetherScreen(
                 return@Column
             }
             TetherStatusCard(state, onSetUp, onStart, onStop)
-            if (state.needsSetup) SetupSteps(state, onEnterCode)
-            if (state.needsWireless) {
+            if (state.needsSetup) SetupSteps(state, onEnterCode, onOpenAboutPhone)
+            if (state.needsWireless || state.needsDebugging) {
                 SettingsMenuItem(
                     icon = painterResource(R.drawable.ic_settings_24dp),
-                    title = stringResource(R.string.tim3_tether_open_wireless),
-                    subtitle = stringResource(R.string.tim3_tether_open_wireless_summary),
-                    onClick = onOpenWirelessDebugging,
+                    title = stringResource(
+                        if (state.needsDebugging) R.string.tim3_tether_open_usb else R.string.tim3_tether_open_wireless
+                    ),
+                    subtitle = stringResource(
+                        if (state.needsDebugging) R.string.tim3_tether_open_usb_summary
+                        else R.string.tim3_tether_open_wireless_summary
+                    ),
+                    onClick = onOpenDebugging,
+                )
+            }
+            if (state.canKeepDebugging) {
+                SettingsSwitchItem(
+                    title = stringResource(R.string.tim3_tether_keep_debugging),
+                    summary = stringResource(R.string.tim3_tether_keep_debugging_summary),
+                    checked = state.isDebuggingKept,
+                    onCheckedChange = onKeepDebugging,
+                    enabled = !state.status.phase.isRunning,
                 )
             }
             if (!state.isEmbedded) {
@@ -222,7 +261,7 @@ fun TetherScreen(
             }
             AppDivider()
             TetherNote(stringResource(R.string.tim3_tether_notes))
-            if (state.isEmbedded) TetherGuide()
+            if (state.isEmbedded) TetherGuide(state.isDebuggingRefused)
             TransportChooser(state, onChooseTransport)
             NavigationBarsSpacer()
         }
@@ -231,12 +270,24 @@ fun TetherScreen(
 
 /** The one-time setup of the built-in starter, and how far it is. */
 @Composable
-private fun SetupSteps(state: TetherViewModel.UiState, onEnterCode: (String) -> Unit) {
+private fun SetupSteps(state: TetherViewModel.UiState, onEnterCode: (String) -> Unit, onOpenAboutPhone: () -> Unit) {
     TetherNote(
         stringResource(
-            if (state.isDeveloperOff) R.string.tim3_tether_developer_first else R.string.tim3_tether_setup_steps
+            when {
+                state.isSearchBlocked -> R.string.tim3_tether_search_blocked
+                state.isDeveloperOff && !state.isPairing -> R.string.tim3_tether_developer_first
+                else -> R.string.tim3_tether_setup_steps
+            }
         )
     )
+    if (state.isDeveloperOff) {
+        SettingsMenuItem(
+            icon = painterResource(R.drawable.ic_settings_24dp),
+            title = stringResource(R.string.tim3_tether_open_about),
+            subtitle = stringResource(R.string.tim3_tether_open_about_summary),
+            onClick = onOpenAboutPhone,
+        )
+    }
     if (state.pairing != PairingState.OFF) {
         Text(
             text = stringResource(state.pairing.text),
@@ -280,11 +331,15 @@ private fun CodeField(isEnabled: Boolean, onEnterCode: (String) -> Unit) {
 
 /** What to know about USB debugging and restarts, for this phone. */
 @Composable
-private fun TetherGuide() {
+private fun TetherGuide(isDebuggingRefused: Boolean) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
     CollapsiblePreferenceGroupHeader(stringResource(R.string.tim3_tether_guide), isOpen, { isOpen = it })
     if (!isOpen) return
-    TetherNote(stringResource(R.string.tim3_tether_guide_bank))
+    TetherNote(
+        stringResource(
+            if (isDebuggingRefused) R.string.tim3_tether_guide_bank_by_hand else R.string.tim3_tether_guide_bank
+        )
+    )
     TetherNote(
         stringResource(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) R.string.tim3_tether_guide_restart_17

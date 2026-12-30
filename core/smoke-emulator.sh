@@ -746,27 +746,19 @@ connect_button_case(){
   else check "button: after the VPN process dies the screen stops saying Connected" sh -c "! echo \"\$1\" | grep -q 'Connected. Tap'" _ "$text"; fi
   as_stop; sleep 1
 
-  # battery: the ring turns only while connecting; a connected screen draws nothing
+  # battery: neither waiting for a connection nor having one keeps the screen drawing
   animations 1
   adb shell am force-stop $PKG; adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 4
-  tap_text "Start service"; sleep 1; frames_reset; sleep 3
-  local spin; spin=$(frames); shot button-3-ring
-  wait_until 30 tun_up; bar_says "Connected. Tap to check" 12; sleep 8   # login, ripple and the success toast are over
+  tap_text "Start service"; sleep 3; frames_reset; sleep 3   # the touch itself is over
+  local spin; spin=$(frames); shot button-3-connecting
+  wait_until 30 tun_up; bar_says "Connected. Tap to check" 12; sleep 8   # login and the success toast are over
   shot button-4-still
   frames_reset; sleep 15
   local still; still=$(frames)
   echo "  frames drawn: ${spin:-?} in 3 s while connecting, ${still:-?} in 15 s while connected"
-  check "battery: the ring moves while connecting" sh -c "[ \"${spin:-0}\" -ge 20 ]"
+  check "battery: nothing keeps moving while connecting (3 s)" sh -c "[ \"${spin:-99}\" -le 5 ]"
   check "battery: the connected main screen draws nothing (15 s)" sh -c "[ \"${still:-99}\" -le 2 ]"
   tap_text "Stop service"; sleep 3
-  # battery saver: the ring stands still even while connecting
-  adb shell dumpsys battery unplug >/dev/null 2>&1; adb shell cmd power set-mode 1 >/dev/null 2>&1; sleep 2
-  echo "  battery saver: $(adb shell settings get global low_power | tr -d '\r')"
-  tap_text "Start service"; sleep 1; frames_reset; sleep 3
-  local saver; saver=$(frames)
-  echo "  frames drawn while connecting in battery saver: ${saver:-?} in 3 s"
-  check "battery saver: no turning ring" sh -c "[ \"${saver:-99}\" -le 6 ]"
-  adb shell cmd power set-mode 0 >/dev/null 2>&1; adb shell dumpsys battery reset >/dev/null 2>&1
   animations 0
   as_stop
 }

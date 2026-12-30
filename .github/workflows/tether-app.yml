@@ -105,7 +105,7 @@ jobs:
         set -euo pipefail
         echo "sdk.dir=${ANDROID_HOME}" > local.properties; chmod 755 gradlew
         sed -i '10i\    ndkVersion = "29.0.14206865"' app/build.gradle.kts
-        ./gradlew testPlaystoreDebugUnitTest --tests "*TetherPolicyTest*" --tests "*PerAppVpnRulesTest*" --tests "*TetherViewModelTest*" --tests "*DebugSwitchTest*" --tests "*HotspotViewModelTest*"
+        ./gradlew testPlaystoreDebugUnitTest --tests "*TetherPolicyTest*" --tests "*PerAppVpnRulesTest*" --tests "*TetherViewModelTest*" --tests "*DebugSwitchTest*" --tests "*DeveloperOptionsTest*" --tests "*ConnectPhasePolicyTest*" --tests "*HotspotViewModelTest*"
         python3 - <<'PY'
         import glob, xml.etree.ElementTree as E
         for f in sorted(glob.glob("app/build/test-results/**/*.xml", recursive=True)):
@@ -146,8 +146,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api-level: [34, 36, '37.0']
-        path: [shizuku, builtin, secure]   # each on a fresh emulator: they must not inherit each other's state
+        # each on a fresh emulator: they must not inherit each other's state. 37.2 is what Pixels run since
+        # November 2026: it hides the debugging settings from apps, 37.0 does not.
+        api-level: [33, 34, 35, 36, '37.0', '37.2']
+        path: [builtin]
+        include:
+        - { api-level: 36, path: secure }
+        - { api-level: '37.0', path: secure }
+        - { api-level: '37.2', path: secure }
+        - { api-level: 34, path: shizuku }
+        - { api-level: '37.2', path: shizuku }
     steps:
     - uses: actions/checkout@v7
     - uses: actions/download-artifact@v7

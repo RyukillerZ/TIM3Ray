@@ -1,6 +1,6 @@
 package com.v2ray.ang.ui.main
 
-/** TIM3Ray: what the connect button shows. Only [CONNECTING] may keep an animation running. */
+/** TIM3Ray: what the connect button shows. */
 enum class ConnectPhase { IDLE, CONNECTING, CONNECTED, FAILED }
 
 /**
@@ -30,8 +30,8 @@ object ConnectPhasePolicy {
      */
     val CHECK_AT_MS = longArrayOf(12_000L, 60_000L)
 
-    /** The ring stops turning after this long even if the start is still going on. */
-    const val SPIN_MAX_MS = 60_000L
+    /** After this long, "not running" ends the wait even if the start may still be going on. */
+    const val CONNECTING_MAX_MS = 60_000L
 
     /** A service that is just being started has no receiver yet, so silence means nothing before this. */
     const val ABSENT_GRACE_MS = 10_000L
@@ -42,7 +42,7 @@ object ConnectPhasePolicy {
         Event.FAILED -> ConnectPhase.FAILED
         Event.NOT_RUNNING -> when (phase) {
             // The service answers "not running" while its core is still being started, but not for a minute.
-            ConnectPhase.CONNECTING -> if (connectingForMs < SPIN_MAX_MS) phase else ConnectPhase.IDLE
+            ConnectPhase.CONNECTING -> if (connectingForMs < CONNECTING_MAX_MS) phase else ConnectPhase.IDLE
             ConnectPhase.CONNECTED -> ConnectPhase.IDLE
             else -> phase
         }
@@ -54,7 +54,4 @@ object ConnectPhasePolicy {
             else -> phase
         }
     }
-
-    /** Whether animations may run: not in battery saver, and not when the user removed animations. */
-    fun motionAllowed(powerSave: Boolean, animatorsEnabled: Boolean): Boolean = !powerSave && animatorsEnabled
 }

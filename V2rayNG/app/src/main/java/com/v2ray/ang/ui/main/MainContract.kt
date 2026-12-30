@@ -25,8 +25,6 @@ data class MainUiState(
     val isRunning: Boolean = false,
     /** TIM3Ray: what the connect button shows; [isRunning] is true exactly in [ConnectPhase.CONNECTED]. */
     val connectPhase: ConnectPhase = ConnectPhase.IDLE,
-    /** TIM3Ray: whether the ring may turn; false once connecting has taken too long. */
-    val connectSpinning: Boolean = false,
     val isTesting: Boolean = false,
     val status: MainStatus = MainStatus.Disconnected,
     val locateTarget: LocateTarget? = null,

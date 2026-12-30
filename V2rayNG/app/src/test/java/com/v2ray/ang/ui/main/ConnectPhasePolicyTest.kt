@@ -2,7 +2,6 @@ package com.v2ray.ang.ui.main
 
 import com.v2ray.ang.ui.main.ConnectPhasePolicy.Event
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -68,15 +67,8 @@ class ConnectPhasePolicyTest {
     }
 
     @Test
-    fun everyCheck_isAfterTheGrace_andTheRingStopsByTheLastOne() {
+    fun everyCheck_isAfterTheGrace_andTheLastOneCanEndTheWait() {
         assertTrue(ConnectPhasePolicy.CHECK_AT_MS.all { it >= ConnectPhasePolicy.ABSENT_GRACE_MS })
-        assertEquals(ConnectPhasePolicy.SPIN_MAX_MS, ConnectPhasePolicy.CHECK_AT_MS.last())
-    }
-
-    @Test
-    fun motion_isOffInBatterySaverOrWithAnimationsRemoved() {
-        assertTrue(ConnectPhasePolicy.motionAllowed(powerSave = false, animatorsEnabled = true))
-        assertFalse(ConnectPhasePolicy.motionAllowed(powerSave = true, animatorsEnabled = true))
-        assertFalse(ConnectPhasePolicy.motionAllowed(powerSave = false, animatorsEnabled = false))
+        assertEquals(ConnectPhasePolicy.CONNECTING_MAX_MS, ConnectPhasePolicy.CHECK_AT_MS.last())
     }
 }

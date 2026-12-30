@@ -46,6 +46,10 @@ internal object EmbeddedBootstrap {
     private const val HOST = "127.0.0.1"
     private const val DISCOVER_MS = 15_000L
     private const val REACH_MS = 12_000L
+
+    /** Where TIM3Ray could not turn debugging on, adbd answers at once or not at all. */
+    private const val GLANCE_MS = 1_500L
+    private const val GLANCE_WIRELESS_MS = 4_000L
     private const val RETRY_MS = 250L
     private val key: AdbKey by lazy { AdbKey(MmkvAdbKeyStore(), "TIM3Ray") }
 
@@ -55,6 +59,9 @@ internal object EmbeddedBootstrap {
 
         /** The phone was restarted (or never prepared): Wireless debugging has to be on, on a Wi-Fi. */
         data object NeedsWireless : Result
+
+        /** Android does not let TIM3Ray turn USB debugging on: the user has to. No Wi-Fi needed. */
+        data object NeedsDebugging : Result
         data class Failed(val detail: String) : Result
     }
 
@@ -67,9 +74,21 @@ internal object EmbeddedBootstrap {
         }
     }
 
-    /** Right after pairing, while Wireless debugging is on: later starts then need no Wi-Fi. */
-    suspend fun prepare(context: Context): Result = withContext(Dispatchers.IO) {
-        guarded("prepare") { reach(context.applicationContext).close() }
+    /**
+     * Right after pairing, while Wireless debugging is on: later starts then need no Wi-Fi. Leaves debugging
+     * off, unless [isSharing] or TIM3Ray would not be able to turn it on again for the hotspot.
+     */
+    suspend fun prepare(context: Context, isSharing: Boolean): Result = withContext(Dispatchers.IO) {
+        guarded("prepare") {
+            reach(context.applicationContext).use { client ->
+                if (isSharing || DebugSwitch.isRefused()) return@use
+                try {
+                    client.shell(DebugSwitch.SHELL_OFF)
+                } catch (_: IOException) {
+                    // As it should be: adbd is gone.
+                }
+            }
+        }
     }
 
     /** Runs the starter. The helper's binder arrives by itself, see [TetherProvider] and [EmbeddedHelper]. */
@@ -103,19 +122,22 @@ internal object EmbeddedBootstrap {
 
     /** A connection to adbd that outlasts Wi-Fi, by the phone's own port if it is open already. */
     private suspend fun reach(app: Context): AdbClient {
-        if (DebugSwitch.turnOn(app) && isPortSet(app)) {
-            reachPort()?.let { return it }
-            LogUtil.w(AppConfig.TAG, "Hotspot: adb port gone, back to wireless debugging (component=tim3-embedded)")
+        val isSwitchedOn = DebugSwitch.turnOn(app)
+        val isPortSet = isPortSet(app)
+        if (isPortSet) {
+            reachPort(if (isSwitchedOn) REACH_MS else GLANCE_MS)?.let { return it }
+            LogUtil.w(AppConfig.TAG, "Hotspot: no answer from the adb port, switched on=$isSwitchedOn (component=tim3-embedded)")
         }
         DebugSwitch.turnOnWireless(app)
-        val wireless = reachWireless(app)
+        // The port only waits for USB debugging, which is less to ask of the user than Wi-Fi.
+        val wireless = if (isPortSet && !isSwitchedOn) reachWireless(app, GLANCE_WIRELESS_MS, Result.NeedsDebugging)
+        else reachWireless(app)
         try {
             wireless.shell("pm grant ${app.packageName} android.permission.WRITE_SECURE_SETTINGS")
             // From here on adbd must not depend on Wireless debugging, which ends with the Wi-Fi.
-            if (!DebugSwitch.turnOn(app)) {
-                // Some phones let the shell user change the setting but not hand on the right to.
-                wireless.shell("settings put global ${Settings.Global.ADB_ENABLED} 1")
-            }
+            // The shell user does it too: some phones do not let it hand on the right to.
+            DebugSwitch.turnOn(app)
+            wireless.shell("settings put global ${Settings.Global.ADB_ENABLED} 1")
             // adbd restarts with the port, which ends all it started: always before the helper.
             wireless.restartOnPort(port)
         } catch (e: Exception) {
@@ -123,14 +145,18 @@ internal object EmbeddedBootstrap {
             throw e
         }
         wireless.close()
-        val own = reachPort() ?: return reachWireless(app) // no port on this phone: Wi-Fi is needed each time
+        val own = reachPort(REACH_MS) ?: return reachWireless(app) // no port on this phone: Wi-Fi is needed each time
         MmkvManager.encodeSettings(AppConfig.PREF_TIM3_ADB_BOOT, DebugSwitch.bootCount(app))
-        DebugSwitch.turnOffWireless(app)
+        own.shell("settings put global ${DebugSwitch.WIRELESS} 0")
         return own
     }
 
-    private suspend fun reachWireless(app: Context): AdbClient {
-        val wirelessPort = discover(app, AdbMdns.TLS_CONNECT) ?: throw Stop(Result.NeedsWireless)
+    private suspend fun reachWireless(
+        app: Context,
+        limitMs: Long = DISCOVER_MS,
+        otherwise: Result = Result.NeedsWireless,
+    ): AdbClient {
+        val wirelessPort = discover(app, AdbMdns.TLS_CONNECT, limitMs) ?: throw Stop(otherwise)
         val client = AdbClient(HOST, wirelessPort, key)
         try {
             client.connect()
@@ -144,8 +170,8 @@ internal object EmbeddedBootstrap {
     }
 
     /** Waits for adbd, which takes a moment to come back. Null when nothing answers there. */
-    private suspend fun reachPort(): AdbClient? {
-        val end = SystemClock.elapsedRealtime() + REACH_MS
+    private suspend fun reachPort(limitMs: Long): AdbClient? {
+        val end = SystemClock.elapsedRealtime() + limitMs
         while (true) {
             val client = AdbClient(HOST, port, key)
             try {
@@ -165,12 +191,12 @@ internal object EmbeddedBootstrap {
         return boot > 0 && MmkvManager.decodeSettingsInt(AppConfig.PREF_TIM3_ADB_BOOT, 0) == boot
     }
 
-    private suspend fun discover(context: Context, serviceType: String): Int? {
+    private suspend fun discover(context: Context, serviceType: String, limitMs: Long): Int? {
         val found = CompletableDeferred<Int>()
         val mdns = AdbMdns(context, serviceType, Observer { port -> if (port > 0) found.complete(port) })
         mdns.start()
         return try {
-            withTimeoutOrNull(DISCOVER_MS) { found.await() }
+            withTimeoutOrNull(limitMs) { found.await() }
         } finally {
             mdns.stop()
         }

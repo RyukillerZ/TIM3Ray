@@ -144,6 +144,7 @@ class TetherService : Service() {
             when (val ended = result) {
                 EmbeddedBootstrap.Result.Started -> Unit
                 EmbeddedBootstrap.Result.NeedsWireless -> endUnbound("wireless debugging is off", TetherEnd.NEEDS_WIRELESS)
+                EmbeddedBootstrap.Result.NeedsDebugging -> endUnbound("USB debugging is off", TetherEnd.NEEDS_DEBUGGING)
                 EmbeddedBootstrap.Result.NeedsPairing -> {
                     MmkvManager.encodeSettings(AppConfig.PREF_TIM3_TETHER_PAIRED, false)
                     PairingCenter.publish(PairingState.OFF)
@@ -199,6 +200,7 @@ class TetherService : Service() {
         }
         helper = ready
         TetherCenter.attach(ready)
+        if (isEmbedded && DebugSwitch.isKept()) runCatching { ready.keepDebugging() }
         try {
             service.linkToDeath({ scope.launch { onHelperLost("died") } }, 0)
         } catch (e: Exception) {
@@ -396,7 +398,7 @@ class TetherService : Service() {
         private suspend fun leaveBuiltIn(context: Context, helper: ITetherHelper?) =
             withContext(Dispatchers.IO + NonCancellable) {
                 runCatching { helper?.destroy() } // throws as the process ends
-                DebugSwitch.turnOff(context)
+                if (!DebugSwitch.isKept()) DebugSwitch.turnOff(context)
             }
 
         private const val ACTION_START = "com.v2ray.ang.hotspot.START"

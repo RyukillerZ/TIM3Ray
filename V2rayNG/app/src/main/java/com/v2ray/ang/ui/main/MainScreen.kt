@@ -354,7 +354,6 @@ fun MainScreen(
             MainBottomBar(
                 displayText = displayText,
                 phase = uiState.connectPhase,
-                spinning = uiState.connectSpinning,
                 isDarkTheme = isDarkTheme,
                 onAction = onAction,
                 modifier = Modifier

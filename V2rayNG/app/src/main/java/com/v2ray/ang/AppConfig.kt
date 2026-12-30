@@ -99,6 +99,10 @@ object AppConfig {
     const val PREF_TIM3_ADB_BOOT = "pref_tim3_adb_boot"
     /** The boot count when USB debugging was turned on for the hotspot, 0 once it is off again. */
     const val PREF_TIM3_TETHER_DEBUG_ON = "pref_tim3_tether_debug_on"
+    /** Android did not let TIM3Ray turn USB debugging on at the last try. */
+    const val PREF_TIM3_DEBUG_REFUSED = "pref_tim3_debug_refused"
+    /** The user leaves USB debugging on between hotspots, for phones that refuse the above. */
+    const val PREF_TIM3_DEBUG_KEEP = "pref_tim3_debug_keep"
     const val PREF_ENABLE_LOCAL_PROXY = "pref_enable_local_proxy"
     const val PREF_SOCKS_PORT = "pref_socks_port"
     const val PREF_DYNAMIC_SOCKS_PORT = "pref_dynamic_socks_port"

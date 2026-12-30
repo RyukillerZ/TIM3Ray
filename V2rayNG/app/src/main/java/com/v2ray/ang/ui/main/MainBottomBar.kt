@@ -52,7 +52,6 @@ private const val TEXT_LINE_HEIGHT_FACTOR = 1.3f
 fun MainBottomBar(
     displayText: String,
     phase: ConnectPhase,
-    spinning: Boolean,
     isDarkTheme: Boolean,
     onAction: (MainAction) -> Unit,
     modifier: Modifier = Modifier
@@ -64,7 +63,7 @@ fun MainBottomBar(
     val twoLinesHeight = with(LocalDensity.current) {
         (TEXT_MAX_SP * TEXT_LINE_HEIGHT_FACTOR * 2).sp.toDp()
     }
-    val trackHeight = maxOf(CONNECT_BUTTON_SIZE + 2.dp, twoLinesHeight + 20.dp)
+    val trackHeight = maxOf(CONNECT_BUTTON_SIZE + 4.dp, twoLinesHeight + 20.dp)
     val knobInset = (trackHeight - CONNECT_BUTTON_SIZE) / 2
 
     Box(
@@ -129,7 +128,6 @@ fun MainBottomBar(
                 }
                 ConnectButton(
                     phase = phase,
-                    spinning = spinning,
                     isDarkTheme = isDarkTheme,
                     onClick = { onAction(MainAction.ToggleService) },
                     modifier = Modifier

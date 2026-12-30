@@ -23,4 +23,7 @@ interface ITetherHelper {
      * phoneNetwork is the phone's own connection (0 for none), or -1 when the app cannot tell.
      */
     oneway void look(long phoneNetwork) = 5;
+
+    /** The user wants USB debugging left on when the built-in helper leaves. */
+    oneway void keepDebugging() = 6;
 }
