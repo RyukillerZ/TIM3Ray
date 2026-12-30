@@ -7,9 +7,9 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -22,15 +22,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -42,9 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
 import com.v2ray.ang.ui.compose.GlowColors
-import com.v2ray.ang.ui.compose.drawGlow
 import com.v2ray.ang.ui.compose.glowColors
-import com.v2ray.ang.ui.compose.unitGlow
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
@@ -81,30 +82,57 @@ internal fun ConnectButton(phase: ConnectPhase, areaHeight: Dp, onClick: () -> U
     val colors = glowColors()
     val scheme = MaterialTheme.colorScheme
     val symbol = painterResource(R.drawable.ic_glow_power_24dp)
-    val glow = remember(colors) {
-        unitGlow(
-            0.42f to colors.light.copy(alpha = 0.50f),
-            0.60f to colors.light.copy(alpha = 0.24f),
-            0.80f to colors.light.copy(alpha = 0.07f),
-            1f to colors.light.copy(alpha = 0f),
-        )
-    }
-    val core = remember(colors) { unitGlow(0f to colors.core, 0.97f to colors.coreRim, 0.98f to colors.coreRim.copy(alpha = 0f), 1f to colors.coreRim.copy(alpha = 0f)) }
 
     Box(modifier.fillMaxWidth().height(areaHeight), contentAlignment = Alignment.Center) {
+        // Drawn once; lighting up only fades and stretches the finished picture.
+        Spacer(
+            Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                    val bloom = light.bloom.value
+                    alpha = bloom.coerceIn(0f, 1f)
+                    scaleX = 0.55f + 0.45f * bloom
+                    scaleY = scaleX
+                    // Wider than its box on a small screen, so no buffer of the box's size.
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                }
+                .drawWithCache {
+                    val middle = Offset(size.width / 2, size.height / 2)
+                    val radius = buttonRadius.toPx() * GLOW_OF_RADIUS
+                    val glow = Brush.radialGradient(
+                        0.42f to colors.light.copy(alpha = 0.50f),
+                        0.60f to colors.light.copy(alpha = 0.24f),
+                        0.80f to colors.light.copy(alpha = 0.07f),
+                        1f to colors.light.copy(alpha = 0f),
+                        center = middle,
+                        radius = radius,
+                    )
+                    onDrawBehind { drawCircle(glow, radius, middle) }
+                }
+        )
         // Read inside the drawing only, so that a movement draws again but composes nothing.
-        Canvas(Modifier.matchParentSize()) {
-            drawLight(light, buttonRadius.toPx(), colors, glow, core, offRing = scheme.outline.copy(alpha = 0.55f), track = scheme.outlineVariant)
-            val side = buttonRadius.toPx() * SYMBOL_OF_RADIUS
-            val ink = lerp(
-                lerp(scheme.onSurfaceVariant, scheme.onSurface, light.ring.value.coerceIn(0f, 1f)),
-                colors.coreInk,
-                light.lit.value,
-            )
-            translate(center.x - side / 2, center.y - side / 2) {
-                with(symbol) { draw(Size(side, side), colorFilter = ColorFilter.tint(ink)) }
-            }
-        }
+        Spacer(
+            Modifier
+                .matchParentSize()
+                .drawWithCache {
+                    val radius = buttonRadius.toPx()
+                    val side = radius * SYMBOL_OF_RADIUS
+                    val middle = Offset(size.width / 2, size.height / 2)
+                    val core = Brush.radialGradient(0f to colors.core, 1f to colors.coreRim, center = middle, radius = radius)
+                    val offRing = scheme.outline.copy(alpha = 0.55f)
+                    onDrawBehind {
+                        drawLight(light, radius, colors, core, offRing, track = scheme.outlineVariant)
+                        val ink = lerp(
+                            lerp(scheme.onSurfaceVariant, scheme.onSurface, light.ring.value.coerceIn(0f, 1f)),
+                            colors.coreInk,
+                            light.lit.value,
+                        )
+                        translate(middle.x - side / 2, middle.y - side / 2) {
+                            with(symbol) { draw(Size(side, side), colorFilter = ColorFilter.tint(ink)) }
+                        }
+                    }
+                }
+        )
         Box(
             Modifier
                 .size(buttonRadius * 2)
@@ -119,24 +147,17 @@ private fun DrawScope.drawLight(
     light: ConnectLight,
     radius: Float,
     colors: GlowColors,
-    glow: Brush,
     core: Brush,
     offRing: Color,
     track: Color,
 ) {
     val lit = light.lit.value
-    val bloom = light.bloom.value
-    if (bloom > 0f) {
-        val reach = radius * GLOW_OF_RADIUS * (0.55f + 0.45f * bloom)
-        drawGlow(glow, center, reach, reach, alpha = bloom.coerceIn(0f, 1f))
-    }
     val ripple = light.ripple.value
     if (ripple in 0.001f..0.999f) {
         drawCircle(colors.light, radius * (1f + 0.8f * ripple), center, alpha = 0.7f * (1f - ripple), style = Stroke(3.dp.toPx()))
     }
     drawCircle(colors.card, radius, center)
-    // Ends just inside the ring, which covers the step.
-    if (lit > 0f) drawGlow(core, center, radius, radius, alpha = lit)
+    if (lit > 0f) drawCircle(core, radius, center, alpha = lit)
 
     val ring = light.ring.value
     val ringAlpha = light.ringAlpha.value

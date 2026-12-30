@@ -19,11 +19,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
 import com.v2ray.ang.ui.compose.drawGlow
 import com.v2ray.ang.ui.compose.glowColors
-import com.v2ray.ang.ui.compose.unitGlow
 
 /** TIM3Ray: the four parts of the main screen. */
 enum class MainTab(@DrawableRes val iconRes: Int, @StringRes val labelRes: Int) {
@@ -44,7 +43,6 @@ enum class MainTab(@DrawableRes val iconRes: Int, @StringRes val labelRes: Int) 
 @Composable
 internal fun MainTabBar(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifier = Modifier) {
     val light = glowColors().light
-    val glow = remember(light) { unitGlow(0f to light.copy(alpha = 0.30f), 1f to light.copy(alpha = 0f)) }
     Row(
         modifier
             .fillMaxWidth()
@@ -62,8 +60,16 @@ internal fun MainTabBar(selected: MainTab, onSelect: (MainTab) -> Unit, modifier
                 Modifier
                     .weight(1f)
                     .selectable(selected = isSelected, role = Role.Tab, onClick = { onSelect(tab) })
-                    .drawBehind {
-                        if (isSelected) drawGlow(glow, Offset(center.x, size.height * 0.42f), 38.dp.toPx(), size.height * 0.41f, alpha = 1f)
+                    .drawWithCache {
+                        val middle = Offset(size.width / 2, size.height * 0.42f)
+                        val radius = 38.dp.toPx()
+                        val glow = Brush.radialGradient(
+                            0f to light.copy(alpha = 0.30f),
+                            1f to light.copy(alpha = 0f),
+                            center = middle,
+                            radius = radius,
+                        )
+                        onDrawBehind { if (isSelected) drawGlow(glow, middle, radius, flatten = size.height * 0.41f / radius) }
                     }
                     .padding(vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

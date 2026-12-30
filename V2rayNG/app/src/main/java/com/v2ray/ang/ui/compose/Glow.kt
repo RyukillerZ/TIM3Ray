@@ -11,9 +11,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -86,40 +85,29 @@ fun Modifier.glowCard(
 ): Modifier {
     val colors = glowColors()
     val glow by animateFloatAsState(if (isLit) 1f else 0f, tween(GLOW_FADE_MS), label = "glow")
-    val brush = remember(colors, from) {
-        unitGlow(
-            0f to colors.light.copy(alpha = from.strength),
-            0.55f to colors.light.copy(alpha = from.strength * 0.27f),
-            1f to colors.light.copy(alpha = 0f),
-        )
-    }
     return this
         .clip(shape)
         .background(colors.card)
-        .drawBehind {
-            if (glow > 0f) {
-                drawGlow(
-                    brush = brush,
-                    center = Offset(size.width * from.x, size.height * from.y),
-                    radiusX = size.width * from.width,
-                    radiusY = size.height * from.height,
-                    alpha = glow,
-                )
+        .drawWithCache {
+            val radius = (size.width * from.width).coerceAtLeast(1f)
+            val center = Offset(size.width * from.x, size.height * from.y)
+            val brush = Brush.radialGradient(
+                0f to colors.light.copy(alpha = from.strength),
+                0.55f to colors.light.copy(alpha = from.strength * 0.27f),
+                1f to colors.light.copy(alpha = 0f),
+                center = center,
+                radius = radius,
+            )
+            onDrawBehind {
+                if (glow > 0f) drawGlow(brush, center, radius, flatten = size.height * from.height / radius, alpha = glow)
             }
         }
         .border(1.dp, if (isLit || isMarked) colors.edgeOn else colors.edgeOff, shape)
 }
 
-/** A round gradient of radius 1 around the origin; [drawGlow] stretches it to its place. */
-internal fun unitGlow(vararg stops: Pair<Float, Color>): Brush =
-    Brush.radialGradient(*stops, center = Offset.Zero, radius = 1f)
-
-internal fun DrawScope.drawGlow(brush: Brush, center: Offset, radiusX: Float, radiusY: Float, alpha: Float) {
-    withTransform({
-        translate(center.x, center.y)
-        scale(radiusX, radiusY, pivot = Offset.Zero)
-    }) {
-        // A square: the gradient ends inside it, and a circle's edge would be drawn as faint ticks.
-        drawRect(brush = brush, topLeft = Offset(-1f, -1f), size = Size(2f, 2f), alpha = alpha)
+/** Draws the round gradient [brush] around [center], [flatten] times as high as it is wide. */
+internal fun DrawScope.drawGlow(brush: Brush, center: Offset, radius: Float, flatten: Float = 1f, alpha: Float = 1f) {
+    withTransform({ scale(1f, flatten, pivot = center) }) {
+        drawCircle(brush = brush, radius = radius, center = center, alpha = alpha)
     }
 }
