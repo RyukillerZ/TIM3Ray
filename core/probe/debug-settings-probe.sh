@@ -10,8 +10,9 @@ adb install -r "$1" | tail -1; adb push "$2" $T/probe.dex >/dev/null
 sh_ pm grant $APP android.permission.WRITE_SECURE_SETTINGS
 echo "MANAGE_DEBUGGING: $(sh_ pm list permissions -f | grep -A6 'permission:android.permission.MANAGE_DEBUGGING' | grep -oE 'protectionLevel:.*')"
 echo "shell may: $(sh_ dumpsys package com.android.shell | grep -oE 'android.permission.(MANAGE_DEBUGGING|WRITE_SECURE_SETTINGS): granted=[a-z]*' | sort -u | tr '\n' ' ')"
-echo "--- flags"; sh_ aflags list | grep -iE "debug|adb|redact|developer|settings_?provider|provider.settings" | grep -viE "graphics|bluetooth|camera|nfc|media" | head -60
-U=$(sh_ dumpsys package $APP | grep -m1 -oE '(userId|appId)=[0-9]+' | cut -d= -f2)
+adb root >/dev/null 2>&1; sleep 4; adb wait-for-device
+echo "--- flags"; sh_ aflags list | grep -E "redacted_value|manage_debugging|developer_options|^android.provider|^com.android.server.adb|^android.debug|settings_provider" | head -40
+U=$(sh_ dumpsys package $APP | grep -m1 -oE '(userId|appId)=[0-9]+' | cut -d= -f2); echo "uid of the app: $U"
 app(){ sh_ "su $U sh -c 'CLASSPATH=$T/probe.dex app_process /system/bin Probe $APP $*'" | tr '\n' ' ' | cut -c1-300; }
 look(){ adb root >/dev/null 2>&1; sleep 4; adb wait-for-device; echo "--- $1: real adb=$(sh_ settings get global adb_enabled) wifi=$(sh_ settings get global adb_wifi_enabled) dev=$(sh_ settings get global development_settings_enabled)"
   for s in development_settings_enabled adb_enabled adb_wifi_enabled boot_count; do echo "   app reads $s: $(app $s)"; done
@@ -19,9 +20,8 @@ look(){ adb root >/dev/null 2>&1; sleep 4; adb wait-for-device; echo "--- $1: re
   echo "   shell writes: $(sh_ 'su 2000 settings put global adb_wifi_enabled 0 && echo ok')"
   echo "   developer screen: $(sh_ cmd package resolve-activity --brief -a android.settings.APPLICATION_DEVELOPMENT_SETTINGS | tail -1)"; }
 look "as shipped"
-adb root >/dev/null 2>&1; sleep 3
-for f in $(sh_ aflags list | awk '{print $1}' | grep -iE "manage_debugging|redact|adb_settings|developer_(mode|options)|debugging_settings|restrict.*(adb|debug)|hide.*(adb|dev)" | head -30); do echo "enable $f: $(sh_ aflags enable $f | tail -1)"; done
-adb reboot; sleep 15; up; sleep 10
-look "with those flags on"
-adb logcat -d | grep -iE "MANAGE_DEBUGGING|redact" | tail -8 | cut -c1-220
+sh_ logcat -d -b crash | head -30 | cut -c1-200
+echo "--- as the user's app, plainly"
+for s in development_settings_enabled adb_enabled adb_wifi_enabled; do echo "   run as $U: $s=$(sh_ "su $U settings get global $s")"; done
+echo "   put: $(sh_ "su $U settings put global adb_enabled 1" | head -3)"
 exit 0
