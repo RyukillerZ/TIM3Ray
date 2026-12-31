@@ -399,7 +399,8 @@ speed(){ local h t0 t1 c0 c1 n; h=$(helper_pid); c0=$(ticks $h); t0=$(date +%s%N
 check "Full VPN: a 40 MB download arrives whole" speed "Full VPN" http://93.184.215.14/
 
 if [ -n "$NOPORT" ]; then # without the parts about the port
-  turned_off(){ tap "Turn off"; wait_for 40 off_clean; }
+  turned_off(){ tap "Turn off"; wait_for 40 off_clean || left; }
+  left(){ echo "  left: hotspot=[$(hotspot_ip)] helper=[$(helper_pid)] $(adb shell ip -o link | grep -oE 'testtun[0-9]+.*state [A-Z]+' | tr '\n' ' ')"; adb shell "dumpsys tethering | grep -E 'eth5|Tethered|state' | head -12; dumpsys connectivity | grep -c testtun; for p in /proc/[0-9]*; do ls -l \$p/fd 2>/dev/null | grep -q '/dev/tun' && echo tun held by \$(cat \$p/cmdline | tr '\\0' ' '); done" | sed 's/^/    /'; return 1; }
   open_screen; note_new; check "off: hotspot, helper and test network are gone" turned_off
   check "off: USB debugging went off, after the helper had left" wait_for 20 debugging_off_noted
   check "off: the VPN is untouched" tun_up
@@ -412,7 +413,7 @@ if [ -n "$NOPORT" ]; then # without the parts about the port
   vpn_off; check "Direct: goes on when the VPN is off" wait_for 5 via_direct direct2
   r "kill -9 $(helper_pid)"; check "helper killed: the hotspot is turned off" wait_for 60 not hotspot_on; wait_for 30 off_clean
   open_screen; turn_on; check "and it starts again" wait_for 60 says "Direct ·"
-  note_new; adb shell am force-stop $PKG; check "app killed: the hotspot and the helper are gone" wait_for 40 off_clean
+  note_new; adb shell am force-stop $PKG; check "app killed: the hotspot and the helper are gone" wait_for 40 off_clean || left
   check "app killed: debugging went off too" wait_for 20 debugging_off_noted
   check "Android itself never restarted" [ "$SYS0" = "$(system_pid)" ]
   check "no crash" sh -c "[ $(adb logcat -d -b crash | grep -c "$PKG") = 0 ]"
