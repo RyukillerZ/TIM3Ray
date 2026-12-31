@@ -178,7 +178,7 @@ fi
 adb shell setprop debug.tim3.adb.port 5555     # the port this test comes in by
 # Android 11's emulator never opens an adb port, and loses this test's own way in when asked to. Port 0 is refused
 # without that, so TIM3Ray goes on as on a phone without the port: over Wi-Fi, each time.
-NOPORT=; [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 30 ] && { NOPORT=1; adb shell "setprop debug.tim3.adb.port 0; setprop debug.tim3.adb.refused 1"; echo "  no adb port on this emulator: the hotspot is started over Wi-Fi, with USB debugging kept on"; }
+NOPORT=; [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 30 ] && { NOPORT=1; adb shell setprop debug.tim3.adb.port 0; echo "  no adb port on this emulator: the hotspot is started over Wi-Fi"; }
 if [ -z "${SECURE:-}" ]; then
 adb shell setenforce 1; echo "  SELinux: $(adb shell getenforce)"
 cat > guard.sh <<'SH'
@@ -208,6 +208,26 @@ echo "  adbd runs as: $(adb shell id -u | tr -d '\r'); root through su: $(r id -
 r "setsid sh /data/local/tmp/guard.sh >/dev/null 2>&1 &"
 plug; sleep 2; echo "  namespace pid: ${NS:-none}"
 else echo "  a phone's kind of Android: $(adb shell getprop ro.build.type), adb keys checked: $(adb shell getprop ro.adb.secure), root: none"; adb shell input keyevent 82; fi
+
+if [ -n "$NOPORT" ]; then
+  # Android 11's emulator does not find its adbd again once that was ended. From here on `adb` is a root shell
+  # over the emulator's network instead, so the phone's own adbd is TIM3Ray's alone.
+  adb emu redir add tcp:17777:7777 | tail -1; adb shell "su 0 sh -c 'setsid /data/local/tmp/busybox nc -ll -p 7777 -e /system/bin/sh </dev/null >/dev/null 2>&1 &'"; sleep 2
+  mkdir -p "$W/bin"; cat > "$W/bin/adb" <<SH
+#!/bin/bash
+go(){ timeout 100 $BUSYBOX nc 127.0.0.1 17777; }
+c=\$1; shift
+case "\$c" in
+  shell|exec-out) printf '%s\\n' "\$*" | go;;
+  logcat) printf 'logcat %s\\n' "\$*" | go;;
+  push) { echo "base64 -d > \$2 <<'EOF'"; base64 "\$1"; echo EOF; } | go; echo pushed;;
+  *) true;;
+esac
+SH
+  chmod +x "$W/bin/adb"; export PATH="$W/bin:$PATH"; hash -r
+  echo "  control without adb: $(adb shell id)"; adb shell id | grep -q uid=0 || { echo "EMBEDDED TEST: FAILED (no control line)"; exit 1; }
+  adb shell "for g in /acct /dev/cg2_bpf; do echo \$PPID > \$g/cgroup.procs; done"
+fi
 
 # ---- 1. the setup, as a user does it ----
 adb shell svc wifi enable; wait_for 40 sh -c "adb shell cmd wifi status | grep -q 'connected to'"; adb shell cmd wifi status | head -2 | sed 's/^/  /'
@@ -321,8 +341,8 @@ fi
 sleep 10; back 60; adb shell cmd statusbar collapse   # adbd went before the test could close it
 paired(){ adb shell dumpsys package $PKG | grep -q "WRITE_SECURE_SETTINGS: granted=true"; }
 check "the right code: TIM3Ray may switch debugging" wait_for 40 paired
-[ -n "$NOPORT" ] && sleep 20 || { wait_for 40 debugging_off_noted; notes; }
-[ -n "$NOPORT" ] || check "after the setup USB and wireless debugging are off (a bank app would run)" debugging_off_noted
+wait_for 40 debugging_off_noted; notes
+check "after the setup USB and wireless debugging are off (a bank app would run)" debugging_off_noted
 [ $fail = 0 ] || { echo "EMBEDDED TEST: FAILED (stopped after the setup)"; shot 4-end; adb logcat -d | grep -E "tim3-embedded|hiddenapi.*tim3|AdbDebugging|adbd +: |NoSuch|Exception" | grep -v PackageConfig | tail -40 | cut -c1-240 | sed 's/^/    /'; exit 1; }
 [ -n "$NOPORT" ] || check "adbd keeps a port for later" [ "$(adb shell getprop service.adb.tcp.port | tr -d '\r')" = 5555 ]
 adb logcat -d | grep -E "GoLog|v2ray.ang" | grep -iE "tim3-embedded|starter" | tail -8 | cut -c1-240 | sed 's/^/    app: /'
@@ -334,7 +354,6 @@ open_screen
 SYS0=$(system_pid)
 check "the screen is ready to turn on" says "Turn on hotspot"; [ $fail = 0 ] || { echo "EMBEDDED TEST: FAILED (screen)"; shot 5-ready; exit 1; }
 shot 5-ready
-[ -n "$NOPORT" ] && { tap "Keep USB debugging on"; sleep 1; }
 T0=$(date +%s); turn_on
 check "$([ -n "$NOPORT" ] && echo "on Wi-Fi" || echo "Wi-Fi off"): the helper process appears" wait_for 40 helper_up
 echo "  helper: pid $(helper_pid) uid $(r "stat -c %u /proc/$(helper_pid)" 2>/dev/null | tr -d '\r')"
@@ -379,9 +398,10 @@ speed(){ local h t0 t1 c0 c1 n; h=$(helper_pid); c0=$(ticks $h); t0=$(date +%s%N
   echo "  speed ($1): $n bytes in $(( (t1-t0)/1000000 )) ms, helper CPU $(( (c1-c0)*10 )) ms"; [ "$n" = 41943040 ]; }
 check "Full VPN: a 40 MB download arrives whole" speed "Full VPN" http://93.184.215.14/
 
-if [ -n "$NOPORT" ]; then # Android 11's emulator is lost once USB debugging goes off, so without those parts
+if [ -n "$NOPORT" ]; then # without the parts about the port
   turned_off(){ tap "Turn off"; wait_for 40 off_clean; }
-  open_screen; check "off: hotspot, helper and test network are gone" turned_off
+  open_screen; note_new; check "off: hotspot, helper and test network are gone" turned_off
+  check "off: USB debugging went off, after the helper had left" wait_for 20 debugging_off_noted
   check "off: the VPN is untouched" tun_up
   open_screen; turn_on; check "on again" wait_for 60 says "Full VPN ·"; join >/dev/null; check "and it carries the device" wait_for 5 via_vpn vpn3
   open_screen; turned_off; choose_direct; turn_on
@@ -392,7 +412,8 @@ if [ -n "$NOPORT" ]; then # Android 11's emulator is lost once USB debugging goe
   vpn_off; check "Direct: goes on when the VPN is off" wait_for 5 via_direct direct2
   r "kill -9 $(helper_pid)"; check "helper killed: the hotspot is turned off" wait_for 60 not hotspot_on; wait_for 30 off_clean
   open_screen; turn_on; check "and it starts again" wait_for 60 says "Direct ·"
-  adb shell am force-stop $PKG; check "app killed: the hotspot and the helper are gone" wait_for 40 off_clean
+  note_new; adb shell am force-stop $PKG; check "app killed: the hotspot and the helper are gone" wait_for 40 off_clean
+  check "app killed: debugging went off too" wait_for 20 debugging_off_noted
   check "Android itself never restarted" [ "$SYS0" = "$(system_pid)" ]
   check "no crash" sh -c "[ $(adb logcat -d -b crash | grep -c "$PKG") = 0 ]"
   helper_log 60 | grep -E "sharing|ended|try"
