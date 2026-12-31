@@ -29,6 +29,7 @@ link(){ python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]
 open_app(){ adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 5; }
 version(){ adb shell dumpsys package $PKG | grep -m1 versionName | tr -d ' \r'; }
 echo "Android $(adb shell getprop ro.build.version.release | tr -d '\r')"
+adb shell settings put global hide_error_dialogs 1; sleep 15; adb shell am force-stop com.google.android.apps.nexuslauncher   # a slow emulator: "is not responding"
 adb install "$OLD" | tail -1; adb shell appops set $PKG ACTIVATE_VPN allow; adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null; adb shell pm grant $PKG android.permission.ACCESS_LOCAL_NETWORK 2>/dev/null
 echo "  old: $(version)"; open_app
 adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$(link Config-Kedua 99999999-2222-4333-8444-555555555555)&connect=1' $PKG" >/dev/null 2>&1; sleep 12
