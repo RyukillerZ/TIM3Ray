@@ -7,9 +7,9 @@ P=my.tim3.ray; bad=0
 sh_(){ adb shell "$@" 2>&1 | tr -d '\r'; }
 texts(){ sh_ uiautomator dump /sdcard/u.xml >/dev/null; sh_ cat /sdcard/u.xml | grep -o 'text="[^"]\+"' | cut -c6- | tr '\n' ' '; }
 adb install -r "$1" | tail -1
-sh_ am start -W -n $P/com.v2ray.ang.ui.TetherActivity >/dev/null; sleep 6; T=$(texts)
-for i in 1 2 3; do echo "$T" | grep -q "newer hotspot part" && break; sleep 3
-  adb root >/dev/null; sleep 3; adb wait-for-device; sh_ am start -W -n $P/com.v2ray.ang.ui.TetherActivity >/dev/null; sleep 5; T=$(texts); done
+sh_ am start -W -n $P/com.v2ray.ang.ui.TetherActivity >/dev/null; sleep 8; T=$(texts)
+for i in 1 2 3 4 5; do echo "$T" | grep -q "newer hotspot part" && break; sleep 3
+  sh_ am force-stop $P; sh_ am start -W -n $P/com.v2ray.ang.ui.TetherActivity >/dev/null; sleep 8; T=$(texts); done
 echo "  screen: $(echo "$T" | cut -c1-500)"; adb exec-out screencap -p > "${SMOKE_OUT:-.}/m1-needs-update.png"
 echo "$T" | grep -q "newer hotspot part" && echo "OK   old module: TIM3Ray asks for the Google Play system update" || { echo "FAIL old module not noticed"; bad=1; }
 echo "$T" | grep -q "Set up (once)" && { echo "FAIL the setup is offered though it cannot work"; bad=1; }

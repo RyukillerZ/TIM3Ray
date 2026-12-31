@@ -116,7 +116,10 @@ vpn_on(){
   adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$enc&connect=1' $PKG" >/dev/null 2>&1
   wait_for 40 tun_up && sleep 3
 }
-vpn_off(){ adb shell am broadcast -a $PKG.action.service -p $PKG --ei key 4 >/dev/null 2>&1; wait_for 20 not tun_up; }
+# before Android 13 the app's receiver is closed to the shell user, but not to root
+vpn_off(){ local b="am broadcast -a $PKG.action.service -p $PKG --ei key 4"
+  if [ "${SDK:-33}" -lt 33 ]; then r "$b" >/dev/null 2>&1; else adb shell "$b" >/dev/null 2>&1; fi
+  wait_for 20 not tun_up || { echo "FAIL the test could not turn the VPN off"; fail=1; }; }
 
 NS=
 cli(){ r "/data/local/tmp/busybox nsenter --net=/proc/$NS/ns/net $*" 2>&1 | tr -d '\r'; }
