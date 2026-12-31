@@ -4,7 +4,7 @@ usage: core-lab.py <minutes> <client xray> <server xray> (root: it reads packets
 import json,subprocess,socket,threading,time,random,struct,collections,sys
 MIN=float(sys.argv[1]); N=12; U='11111111-2222-3333-4444-555555555555'
 # name: client keepalive sockopt, client connIdle, server connIdle
-V={'A sekarang':(None,300,300),'B tanpa isyarat 45s':(-1,300,300),'C + telefon 30 min':(-1,1800,300),'D + server 30 min':(-1,1800,1800),'E isyarat 5 min + 30 min':(300,1800,1800)}
+V={'A sekarang':(None,300,300),'F isyarat 150s':(150,300,300),'B tiada isyarat':(-1,300,300),'G isyarat 5 min, telefon 30 min':(300,1800,300),'H tiada isyarat, server 30 min':(-1,300,1800)}
 random.seed(7); t0=time.time(); procs=[]; conns=collections.Counter(); P={}
 def push():
     s=socket.create_server(('127.0.0.1',9100),backlog=500)

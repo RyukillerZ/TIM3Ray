@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api-level: [34, 36]
+        ka: ['', '-1', '150']
     steps:
     - uses: actions/checkout@v7
     - name: The 1.1.0 build for the emulator
@@ -48,9 +48,9 @@ jobs:
         sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk 2>/dev/null || true
     - uses: reactivecircus/android-emulator-runner@v2
       with:
-        api-level: ${{ matrix.api-level }}
+        api-level: 34
         arch: x86_64
         target: google_apis
         disable-animations: true
         emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-        script: bash core/battery-lab/phone.sh "$(find apk -name '*.apk' | head -1)" xs/xray
+        script: KA=${{ matrix.ka }} bash core/battery-lab/phone.sh "$(find apk -name '*.apk' | head -1)" xs/xray
