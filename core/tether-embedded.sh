@@ -221,7 +221,8 @@ code_dialog(){ # Wireless debugging on, then Android's pairing dialog
   python3 ui.py "Pair device with pairing code" >/dev/null || { local k
     for k in $(seq 1 25); do seen "Wireless debugging" && break; adb shell input swipe 160 520 160 200 400; sleep 1; done
     adb shell input swipe 160 420 160 340 300; sleep 1; tap "Wireless debugging"; sleep 2; }
-  dump; if ! python3 ui.py "Pair device with pairing code" >/dev/null; then
+  local t; for t in 1 2 3; do   # a slow emulator shows Android's question late, and the switch goes back
+    dump; python3 ui.py "Pair device with pairing code" >/dev/null && break
     tap "Use wireless debugging" || tap "wireless debugging"; confirm; dump
     python3 ui.py "Always allow on this network" >/dev/null && tap "Always allow on this network"
     dump; python3 ui.py "Allow" >/dev/null && { X=$(python3 - <<'PY'
@@ -231,7 +232,8 @@ for n in ET.parse("ui.xml").getroot().iter("node"):
         a, b, c, d = map(int, re.findall(r"\d+", n.get("bounds"))); print((a + c) // 2, (b + d) // 2); break
 PY
 ); [ -n "$X" ] && adb shell input tap $X; sleep 2; }
-  fi
+    sleep $((t * 2))
+  done
   local i; for i in 1 2 3; do seen "Pair device with pairing code" && break; adb shell input swipe 160 520 160 220 400; sleep 1; done
   tap "Pair device with pairing code" || return 1; sleep 2; dump
   CODE=$(grep -oE 'text="[0-9]{6}"' ui.xml | head -1 | tr -dc 0-9); [ ${#CODE} = 6 ]

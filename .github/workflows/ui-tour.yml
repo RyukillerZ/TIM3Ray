@@ -9,6 +9,7 @@ on:
     paths:
       - 'V2rayNG/app/src/**'
       - 'core/ui-tour.sh'
+      - 'core/promo-test.sh'
       - '.github/workflows/ui-tour.yml'
 
 permissions:
@@ -106,6 +107,13 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - { test: ui-tour, api-level: 35 }
+        - { test: promo-test, api-level: 34 }
+        - { test: promo-test, api-level: 36 }
     steps:
     - uses: actions/checkout@v7
     - uses: actions/download-artifact@v7
@@ -120,19 +128,19 @@ jobs:
         sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
     - uses: reactivecircus/android-emulator-runner@v2
       with:
-        api-level: 35
+        api-level: ${{ matrix.api-level }}
         arch: x86_64
         target: google_apis
         profile: pixel_7
         disable-animations: true
         emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-        script: SMOKE_OUT=$GITHUB_WORKSPACE/ui-out bash core/ui-tour.sh apk/*.apk xs/xray
+        script: SMOKE_OUT=$GITHUB_WORKSPACE/ui-out bash core/${{ matrix.test }}.sh apk/*.apk xs/xray
     - uses: actions/upload-artifact@v7
       if: always()
       with:
-        name: ui-out
+        name: ${{ matrix.test }}-${{ matrix.api-level }}
         path: ui-out
     - if: always()
       env:
         GH_TOKEN: ${{ github.token }}
-      run: tar czf ui-out.tar.gz -C ui-out . && gh release upload smoke-shots ui-out.tar.gz --clobber --repo "$GITHUB_REPOSITORY"
+      run: T=${{ matrix.test }}-${{ matrix.api-level }}.tar.gz; tar czf $T -C ui-out . && gh release upload smoke-shots $T --clobber --repo "$GITHUB_REPOSITORY"

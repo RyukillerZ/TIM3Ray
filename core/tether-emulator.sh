@@ -160,7 +160,7 @@ adb shell dumpsys ethernet > "$OUT/ethernet-after.txt" 2>&1
 
 # ---- 1. first use: Shizuku's permission, asked and given on screen ----
 adb shell am start -W -n $PKG/com.v2ray.ang.ui.HotspotActivity >/dev/null 2>&1; sleep 2; shot 1-hotspot-mode
-tap "Hotspot without setup"; sleep 2; shot 1-first
+tap "Hotspot without setup"; sleep 3; says "Set up (once)" || { tap "Hotspot without setup"; sleep 3; }; shot 1-first
 check "Hotspot mode leads to the new screen, which offers the built-in setup" says "Set up (once)"
 down(){ local i; for i in 1 2 3; do adb shell input swipe 160 560 160 120 300; sleep 0.6; done; }   # to the end of the screen
 choose_shizuku(){ down; tap "Use Shizuku instead"; sleep 1; down
