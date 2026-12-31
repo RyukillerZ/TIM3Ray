@@ -12,6 +12,7 @@
 #
 # usage: tether-embedded.sh <apk> <server-xray> <static-busybox>
 set -u
+adb(){ timeout 120 "$(type -P adb)" "$@"; }   # an emulator that went away must not hold the test for ever
 APK=$(realpath "$1"); SERVER=$(realpath "$2"); BUSYBOX=$(realpath "$3")
 PKG=${SMOKE_PKG:-my.tim3.ray}
 U=11111111-2222-4333-8444-555555555555
@@ -95,7 +96,8 @@ open_screen(){ r "am start -W --activity-clear-task -n $PKG/com.v2ray.ang.ui.Tet
 
 r(){ adb shell "su 0 sh -c $(printf '%q' "$*")"; }   # as root; adbd itself runs as the shell user, as on a phone
 # After adbd was away: until the emulator answers again.
-back(){ local i; for i in $(seq 1 "${1:-60}"); do adb reconnect offline >/dev/null 2>&1
+back(){ local i; for i in $(seq 1 "${1:-60}"); do timeout 10 adb reconnect offline >/dev/null 2>&1
+  [ $((i % 8)) = 0 ] && { timeout 10 adb kill-server; timeout 20 adb start-server; } >/dev/null 2>&1   # Android 11: only a new start finds it again
   [ "$(timeout 5 adb shell echo hi 2>/dev/null | tr -d '\r')" = hi ] && { sleep 1; return 0; }; sleep 1; done; echo "  the emulator does not answer"; return 1; }
 G=/data/local/tmp/guard.log
 notes(){ r "cat $G 2>/dev/null" | tr -d '\r' | sed 's/^/    guard: /'; }
