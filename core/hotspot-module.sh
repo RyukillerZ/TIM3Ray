@@ -1,0 +1,21 @@
+#!/bin/bash
+# Android 11 and 12: before Google's hotspot module is updated TIM3Ray must say so and offer nothing that
+# cannot work; then the module is updated as Google Play would, and the phone restarts.
+# usage: hotspot-module.sh <apk> <newer module.apex>
+set -u
+P=my.tim3.ray; bad=0
+sh_(){ adb shell "$@" 2>&1 | tr -d '\r'; }
+texts(){ sh_ uiautomator dump /sdcard/u.xml >/dev/null; sh_ cat /sdcard/u.xml | grep -o 'text="[^"]\+"' | cut -c6- | tr '\n' ' '; }
+adb install -r "$1" | tail -1
+sh_ am start -W -n $P/com.v2ray.ang.ui.TetherActivity >/dev/null; sleep 6; T=$(texts)
+sh_ am start -W -n $P/com.v2ray.ang.ui.main.MainActivity >/dev/null; sleep 6; adb exec-out screencap -p > m0.png
+for i in 1 2 3; do echo "$T" | grep -q "newer hotspot part" && break; sleep 3
+  adb root >/dev/null; sleep 3; adb wait-for-device; sh_ am start -W -n $P/com.v2ray.ang.ui.TetherActivity >/dev/null; sleep 5; T=$(texts); done
+echo "  screen: $(echo "$T" | cut -c1-500)"; adb exec-out screencap -p > "${SMOKE_OUT:-.}/m1-needs-update.png"
+echo "$T" | grep -q "newer hotspot part" && echo "OK   old module: TIM3Ray asks for the Google Play system update" || { echo "FAIL old module not noticed"; bad=1; }
+echo "$T" | grep -q "Set up (once)" && { echo "FAIL the setup is offered though it cannot work"; bad=1; }
+echo "$T" | grep -q "Share by proxy" && echo "OK   the older way is offered meanwhile" || { echo "FAIL no other way offered"; bad=1; }
+adb uninstall $P >/dev/null; adb install --staged "$2" 2>&1 | tail -1; sleep 3; adb reboot; sleep 15; timeout 240 adb wait-for-device
+for i in $(seq 120); do [ "$(sh_ getprop sys.boot_completed)" = 1 ] && break; sleep 2; done; sleep 20
+echo "  module now: $(sh_ cmd package list packages --apex-only --show-versioncode | grep tether)"
+exit $bad

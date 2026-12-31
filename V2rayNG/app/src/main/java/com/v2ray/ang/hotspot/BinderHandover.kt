@@ -66,9 +66,11 @@ internal object BinderHandover {
                     "call", sourceClass, String::class.java, String::class.java, String::class.java, Bundle::class.java
                 ).invoke(provider, source, authority, METHOD_PUBLISH, null, extras) as? Bundle
             }
+            // Android 11: package, feature, authority, method, argument
             else -> iContentProvider.getMethod(
-                "call", String::class.java, String::class.java, String::class.java, String::class.java, Bundle::class.java
-            ).invoke(provider, SHELL_PACKAGE, null, authority, METHOD_PUBLISH, extras) as? Bundle
+                "call", String::class.java, String::class.java, String::class.java, String::class.java, String::class.java,
+                Bundle::class.java
+            ).invoke(provider, SHELL_PACKAGE, null, authority, METHOD_PUBLISH, null, extras) as? Bundle
         }
     }
 }

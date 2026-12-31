@@ -28,6 +28,7 @@ ktor = "3.6.2"
 tink = "1.24.0"
 shizuku = "13.1.5"
 boringssl = "20250114"
+hiddenapibypass = "4.3"
 bouncycastle = "1.78.1"
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -56,6 +57,7 @@ ktor-network = { module = "io.ktor:ktor-network", version.ref = "ktor" }
 tink = { module = "com.google.crypto.tink:tink", version.ref = "tink" }
 shizuku-api = { module = "dev.rikka.shizuku:api", version.ref = "shizuku" }
 shizuku-provider = { module = "dev.rikka.shizuku:provider", version.ref = "shizuku" }
+hiddenapibypass = { module = "org.lsposed.hiddenapibypass:hiddenapibypass", version.ref = "hiddenapibypass" }
 boringssl = { module = "io.github.vvb2060.ndk:boringssl", version.ref = "boringssl" }
 bouncycastle-pkix = { module = "org.bouncycastle:bcpkix-jdk18on", version.ref = "bouncycastle" }
 

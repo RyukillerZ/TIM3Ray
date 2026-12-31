@@ -4,6 +4,7 @@ import android.os.Build
 import android.net.ssl.SSLSockets
 import android.util.Log
 import androidx.annotation.RequiresApi
+import org.lsposed.hiddenapibypass.HiddenApiBypass
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -159,7 +160,7 @@ private class PairingContext private constructor(private val nativePtr: Long) {
     }
 }
 
-@RequiresApi(Build.VERSION_CODES.S) // SSLSockets.exportKeyingMaterial
+@RequiresApi(Build.VERSION_CODES.R) // the first Android with Wireless debugging
 class AdbPairingClient(private val host: String, private val port: Int, private val pairCode: String, private val key: AdbKey) : Closeable {
 
     private enum class State {
@@ -211,7 +212,7 @@ class AdbPairingClient(private val host: String, private val port: Int, private 
         outputStream = DataOutputStream(sslSocket.outputStream)
 
         val pairCodeBytes = pairCode.toByteArray()
-        val keyMaterial = checkNotNull(SSLSockets.exportKeyingMaterial(sslSocket, kExportedKeyLabel, null, kExportedKeySize)) {
+        val keyMaterial = checkNotNull(exportKey(sslSocket)) {
             "no TLS key material"
         }
         val passwordBytes = ByteArray(pairCode.length + keyMaterial.size)
@@ -222,6 +223,20 @@ class AdbPairingClient(private val host: String, private val port: Int, private 
         checkNotNull(pairingContext) { "Unable to create PairingContext." }
         this.pairingContext = pairingContext
     }
+
+    /**
+     * Android 11 has this function but only published it in Android 12, so there it is called through
+     * HiddenApiBypass. To go, with that library, once minSdk is 31.
+     */
+    private fun exportKey(tls: SSLSocket): ByteArray? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            SSLSockets.exportKeyingMaterial(tls, kExportedKeyLabel, null, kExportedKeySize)
+        } else {
+            HiddenApiBypass.invoke(
+                Class.forName("com.android.org.conscrypt.Conscrypt"), null, "exportKeyingMaterial",
+                tls, kExportedKeyLabel, null, kExportedKeySize,
+            ) as ByteArray?
+        }
 
     private fun createHeader(type: PairingPacketHeader.Type, payloadSize: Int): PairingPacketHeader {
         return PairingPacketHeader(kCurrentKeyHeaderVersion, type.value, payloadSize)

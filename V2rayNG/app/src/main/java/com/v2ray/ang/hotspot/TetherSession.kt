@@ -24,7 +24,7 @@ import java.net.InetAddress
  *
  * [start] and [finish] run on [worker]; callbacks arrive on [events], which [start] never blocks.
  */
-@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+@RequiresApi(Build.VERSION_CODES.R)
 internal class TetherSession(
     private val context: Context,
     private val mode: TetherMode,

@@ -3,6 +3,7 @@ package com.v2ray.ang.ui
 import android.app.Application
 import androidx.lifecycle.viewModelScope
 import com.v2ray.ang.R
+import com.v2ray.ang.hotspot.HotspotSupport
 import com.v2ray.ang.hotspot.PAIRING_CODE_LENGTH
 import com.v2ray.ang.hotspot.PairingState
 import com.v2ray.ang.hotspot.ShizukuState
@@ -32,8 +33,9 @@ class TetherViewModel @JvmOverloads constructor(
 ) : BaseViewModel(application) {
 
     data class UiState(
-        val isSupported: Boolean = true,
-        /** Null until Shizuku's state is known, so that the screen does not flash a wrong hint. */
+        /** Null until known, so that the screen does not flash a wrong hint. */
+        val support: HotspotSupport? = HotspotSupport.READY,
+        /** Null until Shizuku's state is known, as above. */
         val shizuku: ShizukuState? = null,
         val mode: TetherMode = TetherMode.VPN,
         /** The mode of the session that is running, or null. */
@@ -55,6 +57,8 @@ class TetherViewModel @JvmOverloads constructor(
         val isDebuggingRefused: Boolean = false,
         val isDebuggingKept: Boolean = false,
     ) {
+        val isSupported: Boolean get() = support == HotspotSupport.READY
+
         /** The chosen transport is ready to bring the helper up. */
         val transportReady: Boolean get() = if (isEmbedded) isPaired == true else shizuku == ShizukuState.READY
         val canStart: Boolean get() = isSupported && transportReady && !status.phase.isRunning
@@ -89,7 +93,7 @@ class TetherViewModel @JvmOverloads constructor(
     private var isStartWaiting = false
 
     private val scope = testScope ?: viewModelScope
-    private val _state = MutableStateFlow(UiState(isSupported = gateway.isSupported))
+    private val _state = MutableStateFlow(UiState(support = gateway.support))
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     init {
@@ -124,9 +128,15 @@ class TetherViewModel @JvmOverloads constructor(
                 if (pairing.isDone) readPaired()
             }
         }
-        if (gateway.isSupported) {
-            scope.launch { gateway.shizuku.collect { state -> _state.update { it.copy(shizuku = state) } } }
+        scope.launch {
+            if (gateway.support == null) readSupport()
+            if (_state.value.isSupported) gateway.shizuku.collect { state -> _state.update { it.copy(shizuku = state) } }
         }
+    }
+
+    private suspend fun readSupport() {
+        val support = withContext(ioDispatcher) { attempt("read the hotspot module") { gateway.readSupport() } }
+        _state.update { it.copy(support = support ?: HotspotSupport.READY) }
     }
 
     private suspend fun readPaired() {

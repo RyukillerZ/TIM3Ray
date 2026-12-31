@@ -33,7 +33,7 @@ import javax.net.ssl.SSLException
  * asks adbd to listen on a port of the phone itself, which works without any Wi-Fi until the next restart
  * and exists only while USB debugging is on ([DebugSwitch]). Blocking work runs on [Dispatchers.IO].
  */
-@RequiresApi(Build.VERSION_CODES.S)
+@RequiresApi(Build.VERSION_CODES.R)
 internal object EmbeddedBootstrap {
 
     /**

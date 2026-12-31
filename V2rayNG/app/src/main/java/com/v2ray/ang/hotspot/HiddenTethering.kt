@@ -6,6 +6,8 @@ import android.net.ConnectivityManager
 import android.net.LinkAddress
 import android.net.LinkProperties
 import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -35,8 +37,15 @@ private fun Method.call(target: Any?, vararg args: Any?): Any? = try {
  * Reports the phone's own connection: the default network without any VPN, which is also what tethering
  * takes by itself. (The SDK's "best matching network" can be another one while two are connected.)
  */
-@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+@RequiresApi(Build.VERSION_CODES.R)
 internal fun ConnectivityManager.followPhoneNetwork(callback: ConnectivityManager.NetworkCallback, handler: Handler) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        // Android 11 cannot name it. Asking for the internet without a VPN gives the best such network and
+        // follows it. A request, unlike a listener, reports that one only. It keeps nothing awake: the
+        // phone's own default request holds the same network.
+        val request = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
+        return requestNetwork(request, callback, handler)
+    }
     ConnectivityManager::class.java
         .getMethod("registerSystemDefaultNetworkCallback", ConnectivityManager.NetworkCallback::class.java, Handler::class.java)
         .call(this, callback, handler)
@@ -46,7 +55,7 @@ internal fun ConnectivityManager.followPhoneNetwork(callback: ConnectivityManage
 internal class TestTun(val name: String, val descriptor: ParcelFileDescriptor)
 
 /** android.net.TestNetworkManager: turns a TUN of ours into a network tethering can use. */
-@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+@RequiresApi(Build.VERSION_CODES.R)
 @SuppressLint("PrivateApi", "WrongConstant")
 internal class TestNetworks(context: Context) {
 
@@ -58,7 +67,7 @@ internal class TestNetworks(context: Context) {
             .getDeclaredConstructor(InetAddress::class.java, Int::class.javaPrimitiveType)
             .apply { isAccessible = true }
             .newInstance(address, prefixLength)
-        // Android 13+ takes a Collection, earlier modules an array.
+        // Newer hotspot modules take a Collection, older ones an array.
         val made = try {
             type.getMethod("createTunInterface", Collection::class.java).call(manager, listOf(link))
         } catch (_: NoSuchMethodException) {
@@ -87,7 +96,7 @@ internal class TestNetworks(context: Context) {
 }
 
 /** android.net.TetheringManager for one kind of hotspot ([type], 0 for Wi-Fi). */
-@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+@RequiresApi(Build.VERSION_CODES.R)
 @SuppressLint("PrivateApi", "WrongConstant")
 internal class Tethering(private val context: Context, private val type: Int, private val executor: Executor) {
 

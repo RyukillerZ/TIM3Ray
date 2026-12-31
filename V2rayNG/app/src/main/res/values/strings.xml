@@ -768,7 +768,10 @@
     <string name="tim3_tether_shizuku_open_summary">It is installed but not running. It must be started again each time the phone restarts.</string>
     <string name="tim3_tether_shizuku_allow">Allow TIM3Ray in Shizuku</string>
     <string name="tim3_tether_shizuku_allow_summary">Tap, then choose Allow</string>
-    <string name="tim3_tether_unsupported">Needs Android 13 or newer. On this phone, use Hotspot mode with the proxy instead.</string>
+    <string name="tim3_tether_unsupported">Needs Android 11 or newer. On this phone, use the older way below: each device is set up once.</string>
+    <string name="tim3_tether_needs_update">This phone first needs a newer hotspot part from Google. It is free, and your Android version stays the same.\n\n1. Open Google Play system update below and install what it offers.\n2. Restart the phone.\n3. Come back here. If this message is still here, look for one more update.\n\nUntil then, use the older way below.</string>
+    <string name="tim3_tether_open_update">Open Google Play system update</string>
+    <string name="tim3_tether_open_update_summary">In the phone\'s settings: Security (or About phone), Google Play system update</string>
     <string name="tim3_tether_notes">Uses the hotspot name and password from your phone\'s settings. If a hotspot is already on, it restarts once.\n\nWith Full VPN, devices use the VPN. If the VPN drops they lose internet until it reconnects; for a moment while it is coming back they may use the phone\'s own connection.\n\nTo save battery, the hotspot turns itself off after 10 minutes with no device.</string>
     <string name="tim3_tether_channel">Hotspot without setup</string>
     <string name="tim3_tether_notification_title">TIM3Ray hotspot</string>

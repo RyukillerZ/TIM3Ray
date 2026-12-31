@@ -1,6 +1,7 @@
 package com.v2ray.ang.ui
 
 import android.app.Application
+import com.v2ray.ang.hotspot.HotspotSupport
 import com.v2ray.ang.hotspot.PairingState
 import com.v2ray.ang.hotspot.ShizukuState
 import com.v2ray.ang.hotspot.TetherCenter.Sharing
@@ -24,7 +25,8 @@ import org.mockito.kotlin.mock
 class TetherViewModelTest {
 
     private class FakeGateway(
-        override val isSupported: Boolean = true,
+        override val support: HotspotSupport? = HotspotSupport.READY,
+        private val read: HotspotSupport = HotspotSupport.READY,
         var saved: TetherMode = TetherMode.VPN,
         state: ShizukuState = ShizukuState.READY,
         var embeddedState: Boolean = false,
@@ -38,6 +40,7 @@ class TetherViewModelTest {
         var isReadFailing = false
         var isPrepareFailing = false
 
+        override fun readSupport(): HotspotSupport { calls += "read support"; return if (isReadFailing) error("disk") else read }
         override fun savedMode(): TetherMode = if (isReadFailing) error("disk") else saved
         override fun saveMode(mode: TetherMode) { saved = mode }
         override fun prepareFullVpn() { calls += "prepare"; if (isPrepareFailing) error("disk") }
@@ -103,7 +106,7 @@ class TetherViewModelTest {
 
     @Test
     fun oldAndroid_offersNothingAndNeverAsksShizuku() {
-        val gateway = FakeGateway(isSupported = false)
+        val gateway = FakeGateway(support = HotspotSupport.TOO_OLD)
         val vm = viewModel(gateway)
         vm.start()
         vm.chooseMode(TetherMode.DIRECT)
@@ -111,6 +114,27 @@ class TetherViewModelTest {
         assertNull(vm.state.value.shizuku)
         assertEquals(TetherMode.VPN, vm.state.value.mode)
         assertEquals(emptyList<String>(), gateway.calls)
+    }
+
+    @Test
+    fun android11And12_followTheirHotspotModule() {
+        val old = FakeGateway(support = null, read = HotspotSupport.NEEDS_SYSTEM_UPDATE)
+        val waiting = viewModel(old)
+        waiting.start()
+        assertEquals(HotspotSupport.NEEDS_SYSTEM_UPDATE, waiting.state.value.support)
+        assertFalse(waiting.state.value.needsSetup)
+        assertNull(waiting.state.value.shizuku)
+        assertEquals(listOf("read support"), old.calls)
+
+        val updated = viewModel(FakeGateway(support = null, embeddedState = true))
+        assertTrue(updated.state.value.isSupported)
+        assertTrue(updated.state.value.needsSetup)
+    }
+
+    @Test
+    fun unreadableModule_isLeftToTheStart() {
+        val gateway = FakeGateway(support = null, read = HotspotSupport.NEEDS_SYSTEM_UPDATE).apply { isReadFailing = true }
+        assertTrue(viewModel(gateway).state.value.isSupported)
     }
 
     @Test

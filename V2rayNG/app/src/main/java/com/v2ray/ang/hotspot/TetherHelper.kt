@@ -19,7 +19,7 @@ import kotlin.system.exitProcess
  * tethering. TIM3Ray's own starter brings it up, or Shizuku. It exists only while sharing is on and ends
  * when TIM3Ray lets go or dies.
  */
-@RequiresApi(Build.VERSION_CODES.TIRAMISU) // TetherService checks before it asks Shizuku for this
+@RequiresApi(Build.VERSION_CODES.R) // TetherService checks before it asks Shizuku for this
 class TetherHelper(context: Context) : ITetherHelper.Stub() {
 
     /** For Shizuku versions that pass no context. */

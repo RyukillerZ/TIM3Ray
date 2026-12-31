@@ -15,8 +15,8 @@ android {
         targetSdk = 37
         // TIM3Ray: versionName restarted at 1.0.0 for the clean release; versionCode keeps rising
         // (after 1.0.8 = 108) so a new build still installs as an update over any earlier one.
-        versionCode = 123
-        versionName = "1.0.9"
+        versionCode = 124
+        versionName = "1.1.0"
 
         // TIM3Ray: -PTEST_APP=true builds "TIM3Ray Uji", which installs beside the real app.
         if ((project.findProperty("TEST_APP") as? String).toBoolean()) applicationIdSuffix = ".uji"
@@ -247,6 +247,7 @@ dependencies {
     implementation(libs.shizuku.provider)
     // ADB pairing native (SPAKE2/AEAD) for the embedded starter; prefab headers + libcrypto
     implementation(libs.boringssl)
+    implementation(libs.hiddenapibypass) // only used on Android 11, see AdbPairingClient
     // X.509 self-signed cert for the embedded adb TLS client (AdbKey)
     implementation(libs.bouncycastle.pkix)
 

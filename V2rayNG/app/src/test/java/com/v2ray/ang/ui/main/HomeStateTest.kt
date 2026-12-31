@@ -2,6 +2,7 @@ package com.v2ray.ang.ui.main
 
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.ConnectionTestResult
+import com.v2ray.ang.hotspot.HotspotSupport
 import com.v2ray.ang.hotspot.ShizukuState
 import com.v2ray.ang.hotspot.TetherEnd
 import com.v2ray.ang.hotspot.TetherPhase
@@ -81,7 +82,7 @@ class HomeStateTest {
     fun hotspotTap_opensTheScreenWhenSomethingIsMissing() {
         assertEquals(HotspotTap.OPEN, hotspotTap(TetherViewModel.UiState(isPaired = null), false))
         assertEquals(HotspotTap.OPEN, hotspotTap(TetherViewModel.UiState(isPaired = false), false))
-        assertEquals(HotspotTap.OPEN, hotspotTap(ready.copy(isSupported = false), false))
+        assertEquals(HotspotTap.OPEN, hotspotTap(ready.copy(support = HotspotSupport.TOO_OLD), false))
         assertEquals(HotspotTap.OPEN, hotspotTap(ready, true))
         assertEquals(HotspotTap.OPEN, hotspotTap(ready.copy(status = TetherStatus(TetherPhase.STOPPING)), false))
         assertEquals(HotspotTap.OPEN, hotspotTap(ended(TetherEnd.NEEDS_WIRELESS), false))

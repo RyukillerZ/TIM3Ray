@@ -81,8 +81,8 @@ class TetherService : Service() {
     private fun startSharing(wanted: TetherMode) {
         val now = TetherCenter.sharing.value.status.phase
         if (isCleaningUp || now == TetherPhase.STOPPING || (wanted == mode && now.isRunning)) return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            return end(TetherStatus(end = TetherEnd.FAILED, detail = "needs Android 13"))
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return end(TetherStatus(end = TetherEnd.FAILED, detail = "needs Android 11"))
         }
         mode = wanted
         notifications().cancel(END_NOTIFICATION_ID)
@@ -122,7 +122,7 @@ class TetherService : Service() {
 
     /** The built-in starter: the helper comes up as the shell user and hands its binder to TetherProvider. */
     private fun bindEmbedded() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return endUnbound("needs Android 12")
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return endUnbound("needs Android 11")
         limit(EMBED_LIMIT_MS) { endUnbound("the built-in starter did not bring the helper up") }
         embedJob?.cancel()
         embedWait?.cancel()

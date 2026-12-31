@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
  *
  * All state is touched on the main thread only.
  */
-@RequiresApi(Build.VERSION_CODES.S) // the setup is only offered from Android 13 on
+@RequiresApi(Build.VERSION_CODES.R) // Wireless debugging exists from Android 11 on
 class PairingService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

@@ -10,7 +10,7 @@ import androidx.annotation.RequiresApi
  * user. It builds the hotspot helper and hands its binder to the app, then stays alive. The helper's
  * own start()/callback death-link (see [TetherHelper]) makes it exit when the app goes away.
  */
-@RequiresApi(Build.VERSION_CODES.TIRAMISU) // only TetherService starts it, which checks
+@RequiresApi(Build.VERSION_CODES.R) // only TetherService starts it, which checks
 object BootstrapMain {
 
     private const val TAG = HELPER_LOG_TAG

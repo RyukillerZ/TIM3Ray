@@ -66,6 +66,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.extension.toTrafficString
+import com.v2ray.ang.hotspot.HotspotSupport
 import com.v2ray.ang.hotspot.PAIRING_CODE_LENGTH
 import com.v2ray.ang.hotspot.PairingState
 import com.v2ray.ang.hotspot.ShizukuState
@@ -88,6 +89,9 @@ import java.util.Locale
 /** Android's own names for the switches in its Developer options. */
 private const val WIRELESS_DEBUGGING = "toggle_adb_wireless"
 private const val USB_DEBUGGING = "enable_adb"
+
+/** "Google Play system update". Google Play answers it; not in the SDK. */
+private const val ACTION_MODULE_UPDATE = "android.settings.MODULE_UPDATE_SETTINGS"
 
 /**
  * TIM3Ray "Hotspot without setup": devices only join the phone's hotspot. Full VPN carries them
@@ -144,6 +148,7 @@ fun TetherRoute(
             context.openDeveloperOptions(if (state.needsDebugging) USB_DEBUGGING else WIRELESS_DEBUGGING)
         },
         onOpenAboutPhone = { context.openAboutPhone() },
+        onOpenSystemUpdate = { context.openSettings(Intent(ACTION_MODULE_UPDATE)) },
         onKeepDebugging = viewModel::keepDebugging,
     )
 }
@@ -186,6 +191,7 @@ fun TetherScreen(
     onResolveShizuku: () -> Unit,
     onOpenDebugging: () -> Unit,
     onOpenAboutPhone: () -> Unit,
+    onOpenSystemUpdate: () -> Unit,
     onKeepDebugging: (Boolean) -> Unit,
 ) {
     Scaffold(
@@ -203,7 +209,11 @@ fun TetherScreen(
                 .verticalScroll(rememberScrollState())
         ) {
             if (!state.isSupported) {
-                TetherNote(stringResource(R.string.tim3_tether_unsupported))
+                when (state.support) {
+                    HotspotSupport.NEEDS_SYSTEM_UPDATE -> SystemUpdateEntry(onOpenSystemUpdate)
+                    HotspotSupport.TOO_OLD -> TetherNote(stringResource(R.string.tim3_tether_unsupported))
+                    else -> Unit
+                }
                 onOpenProxyHotspot?.let { ProxyHotspotEntry(it) }
                 return@Column
             }
@@ -274,6 +284,18 @@ fun TetherScreen(
             if (onBackClick != null) NavigationBarsSpacer()
         }
     }
+}
+
+/** Android 11 and 12: Google Play brings a newer hotspot module, without a new Android. */
+@Composable
+private fun SystemUpdateEntry(onOpen: () -> Unit) {
+    TetherNote(stringResource(R.string.tim3_tether_needs_update))
+    SettingsMenuItem(
+        icon = painterResource(R.drawable.ic_settings_24dp),
+        title = stringResource(R.string.tim3_tether_open_update),
+        subtitle = stringResource(R.string.tim3_tether_open_update_summary),
+        onClick = onOpen,
+    )
 }
 
 /** The older way, over a proxy: also for phones and devices the hotspot above does not suit. */

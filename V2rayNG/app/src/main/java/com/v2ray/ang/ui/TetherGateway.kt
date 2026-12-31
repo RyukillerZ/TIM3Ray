@@ -12,6 +12,7 @@ import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.hotspot.DebugSwitch
 import com.v2ray.ang.hotspot.DeveloperOptions
+import com.v2ray.ang.hotspot.HotspotSupport
 import com.v2ray.ang.hotspot.PerAppVpnRules
 import com.v2ray.ang.hotspot.PairingCenter
 import com.v2ray.ang.hotspot.PairingService
@@ -29,8 +30,11 @@ import kotlinx.coroutines.flow.Flow
  * tested on the JVM. [savedMode], [saveMode], [prepareFullVpn] and [traffic] may block.
  */
 interface TetherGateway {
-    /** Android 13+ has everything this needs. */
-    val isSupported: Boolean
+    /** Null where it takes [readSupport] to tell. */
+    val support: HotspotSupport?
+
+    /** May block. */
+    fun readSupport(): HotspotSupport
     val sharing: Flow<TetherCenter.Sharing>
     val shizuku: Flow<ShizukuState>
 
@@ -76,7 +80,10 @@ interface TetherGateway {
 }
 
 class DefaultTetherGateway(private val application: Application) : TetherGateway {
-    override val isSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    override val support =
+        if (HotspotSupport.isUncertain(Build.VERSION.SDK_INT)) null else HotspotSupport.read(Build.VERSION.SDK_INT)
+
+    override fun readSupport(): HotspotSupport = HotspotSupport.read()
     override val sharing = TetherCenter.sharing
     override val shizuku = ShizukuGate.states(application)
 
@@ -113,11 +120,11 @@ class DefaultTetherGateway(private val application: Application) : TetherGateway
     override val pairing = PairingCenter.state
 
     override fun startPairing() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PairingService.start(application)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) PairingService.start(application)
     }
 
     override fun enterCode(code: String) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PairingService.enter(application, code)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) PairingService.enter(application, code)
     }
 
     override fun isDeveloperOff(): Boolean {

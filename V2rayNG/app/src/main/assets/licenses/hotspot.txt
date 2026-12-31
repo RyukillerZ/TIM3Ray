@@ -67,3 +67,7 @@ Apache License 2.0. SPAKE2/AEAD pairing uses BoringSSL
 (https://boringssl.googlesource.com/boringssl), ISC/OpenSSL-style license.
 As required by the Shizuku license, this app does not use the "Shizuku" name,
 its application id, its launcher icons, or its permission names.
+
+----------------------------------------------------------------------
+AndroidHiddenApiBypass (https://github.com/LSPosed/AndroidHiddenApiBypass),
+Copyright (C) 2021-2025 LSPosed, Apache License 2.0. Used on Android 11 only.
