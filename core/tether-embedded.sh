@@ -51,7 +51,7 @@ cat > server.json <<J
    {"network":"udp","port":"9999","outboundTag":"udp"}]}}
 J
 "$SERVER" run -c server.json > server.log 2>&1 & PIDS="$PIDS $!"
-cleanup(){ kill $PIDS 2>/dev/null; adb logcat -d > "$OUT/logcat.txt" 2>/dev/null; cp server.log web.log direct.log "$OUT"/ 2>/dev/null; }
+cleanup(){ kill $PIDS 2>/dev/null; timeout 60 adb logcat -d > "$OUT/logcat.txt" 2>/dev/null; cp server.log web.log direct.log "$OUT"/ 2>/dev/null; }
 trap cleanup EXIT
 
 cat > ui.py <<'PY'
@@ -95,7 +95,7 @@ open_screen(){ r "am start -W --activity-clear-task -n $PKG/com.v2ray.ang.ui.Tet
 
 r(){ adb shell "su 0 sh -c $(printf '%q' "$*")"; }   # as root; adbd itself runs as the shell user, as on a phone
 # After adbd was away: until the emulator answers again.
-back(){ local i; for i in $(seq 1 "${1:-60}"); do adb reconnect offline >/dev/null 2>&1; [ -n "${ANDROID_SERIAL:-}" ] && timeout 5 adb connect $ANDROID_SERIAL >/dev/null 2>&1
+back(){ local i; for i in $(seq 1 "${1:-60}"); do adb reconnect offline >/dev/null 2>&1
   [ "$(timeout 5 adb shell echo hi 2>/dev/null | tr -d '\r')" = hi ] && { sleep 1; return 0; }; sleep 1; done; echo "  the emulator does not answer"; return 1; }
 G=/data/local/tmp/guard.log
 notes(){ r "cat $G 2>/dev/null" | tr -d '\r' | sed 's/^/    guard: /'; }
@@ -174,6 +174,9 @@ adb shell appops set $PKG ACTIVATE_VPN allow
 adb shell setprop debug.tim3.tether.type 5     # an Ethernet hotspot
 fi
 adb shell setprop debug.tim3.adb.port 5555     # the port this test comes in by
+# Android 11's emulator never opens an adb port, and loses this test's own way in when asked to. Port 0 is refused
+# without that, so TIM3Ray goes on as on a phone without the port: over Wi-Fi, each time.
+NOPORT=; [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 30 ] && { NOPORT=1; adb shell setprop debug.tim3.adb.port 0; echo "  no adb port on this emulator: the hotspot is started over Wi-Fi"; }
 if [ -z "${SECURE:-}" ]; then
 adb shell setenforce 1; echo "  SELinux: $(adb shell getenforce)"
 cat > guard.sh <<'SH'
@@ -199,10 +202,6 @@ done
 SH
 adb push guard.sh /data/local/tmp/guard.sh >/dev/null
 adb unroot >/dev/null 2>&1; sleep 4; back 60
-if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 30 ]; then
-  # once adbd has a port, Android 11's emulator no longer passes on its own way in: come by that port from the start
-  adb emu redir add tcp:16555:5555 | tail -1; adb tcpip 5555; sleep 5; adb connect localhost:16555; export ANDROID_SERIAL=localhost:16555; back 60
-fi
 echo "  adbd runs as: $(adb shell id -u | tr -d '\r'); root through su: $(r id -u | tr -d '\r')"
 r "setsid sh /data/local/tmp/guard.sh >/dev/null 2>&1 &"
 plug; sleep 2; echo "  namespace pid: ${NS:-none}"
@@ -323,18 +322,18 @@ check "the right code: TIM3Ray may switch debugging" wait_for 40 paired
 wait_for 40 debugging_off_noted; notes
 check "after the setup USB and wireless debugging are off (a bank app would run)" debugging_off_noted
 [ $fail = 0 ] || { echo "EMBEDDED TEST: FAILED (stopped after the setup)"; shot 4-end; adb logcat -d | grep -E "tim3-embedded|hiddenapi.*tim3|AdbDebugging|adbd +: |NoSuch|Exception" | grep -v PackageConfig | tail -40 | cut -c1-240 | sed 's/^/    /'; exit 1; }
-check "adbd keeps a port for later" [ "$(adb shell getprop service.adb.tcp.port | tr -d '\r')" = 5555 ]
+[ -n "$NOPORT" ] || check "adbd keeps a port for later" [ "$(adb shell getprop service.adb.tcp.port | tr -d '\r')" = 5555 ]
 adb logcat -d | grep -E "GoLog|v2ray.ang" | grep -iE "tim3-embedded|starter" | tail -8 | cut -c1-240 | sed 's/^/    app: /'
 
 # ---- 2. the hotspot, now without any Wi-Fi ----
-adb shell svc wifi disable; sleep 3
+[ -n "$NOPORT" ] || adb shell svc wifi disable; sleep 3
 check "the VPN connects" vpn_on
 open_screen
 SYS0=$(system_pid)
 check "the screen is ready to turn on" says "Turn on hotspot"; [ $fail = 0 ] || { echo "EMBEDDED TEST: FAILED (screen)"; shot 5-ready; exit 1; }
 shot 5-ready
 T0=$(date +%s); turn_on
-check "Wi-Fi off: the helper process appears" wait_for 40 helper_up
+check "$([ -n "$NOPORT" ] && echo "on Wi-Fi" || echo "Wi-Fi off"): the helper process appears" wait_for 40 helper_up
 echo "  helper: pid $(helper_pid) uid $(r "stat -c %u /proc/$(helper_pid)" 2>/dev/null | tr -d '\r')"
 check "Full VPN: the hotspot comes on" wait_for 60 says "Full VPN ·"
 echo "  on after $(( $(date +%s) - T0 )) s"
@@ -460,6 +459,7 @@ BOOT=$(adb shell settings get global boot_count | tr -d '\r')
 open_screen; turn_on; wait_for 60 says "Direct ·"; note_new
 r "settings put global boot_count $((BOOT + 1))"
 adb shell am force-stop $PKG; sleep 6; back 60
+[ -n "$NOPORT" ] && { adb shell svc wifi disable; sleep 3; }
 r "am broadcast -a android.intent.action.BOOT_COMPLETED -n $PKG/com.v2ray.ang.receiver.BootReceiver" >/dev/null 2>&1; sleep 4; back 30
 open_screen; tap "Turn on hotspot"; sleep 25; back 60
 check "restarted, no Wi-Fi: the screen asks for Wi-Fi" wait_for 20 says "Join a Wi-Fi"
