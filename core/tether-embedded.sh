@@ -108,6 +108,7 @@ tap_later(){ dump; local xy; xy=$(python3 ui.py "$1") || return 1; r "echo $xy >
 
 # Android 11 names the switch after its state
 wireless_switch(){ if [ "${SDK:-0}" = 30 ]; then tap "Off"; else tap "Use wireless debugging"; fi; }
+off_clean(){ not hotspot_on && not helper_up && not testtun_up; }
 choose_direct(){ tap "Kongsi data telefon terus"; sleep 1; }
 turn_on(){ tap "Turn on hotspot"; sleep 2; back 60; }
 turn_off(){ tap "Turn off"; sleep 6; back 60; }
@@ -422,7 +423,6 @@ if [ -n "$NOPORT" ]; then # without the parts about the port
 fi
 
 # ---- 6. off is clean, and debugging goes with it; on again brings it back ----
-off_clean(){ not hotspot_on && not helper_up && not testtun_up; }
 open_screen; note_new; turn_off
 check "off: hotspot, helper and test network are gone" wait_for 30 off_clean
 check "off: USB debugging went off, after the helper had left" debugging_off_noted
