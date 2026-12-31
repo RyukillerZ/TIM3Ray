@@ -180,9 +180,12 @@ cat > guard.sh <<'SH'
 #!/system/bin/sh
 for g in /acct /dev/cg2_bpf /sys/fs/cgroup; do echo $$ > $g/cgroup.procs; done 2>/dev/null   # Android 11 has the first two
 T=/data/local/tmp; L=$T/guard.log
+k(){ echo "guard: $*" > /dev/kmsg; }   # readable while adb is away
+k "up in $(cat /proc/$$/cgroup | tr '\n' ' ')"; n=0
 while :; do
   sleep 1
-  pidof adbd >/dev/null && continue
+  pidof adbd >/dev/null && { n=0; continue; }
+  k "adbd is away, usb=$(settings get global adb_enabled) svc=$(getprop init.svc.adbd) port=$(getprop service.adb.tcp.port) usbconfig=$(getprop sys.usb.config)"
   usb=$(settings get global adb_enabled)
   [ "$usb" = 0 ] || continue          # only a restart of adbd
   echo "adbd gone: usb=$usb wireless=$(settings get global adb_wifi_enabled) helper=$(pidof tim3_hotspot || echo none) hotspot=[$(ip -o -4 addr show dev eth5 2>/dev/null | awk '{print $4}')]" >> $L
@@ -191,7 +194,7 @@ while :; do
   wait=3; [ -f $T/guard.wait ] && wait=$(cat $T/guard.wait); rm -f $T/guard.wait
   n=0; while [ $n -lt $wait ] && ! pidof adbd >/dev/null; do sleep 1; n=$((n+1)); done
   if [ $n -lt $wait ]; then echo "adbd back by the app after $n s" >> $L
-  else settings put global adb_enabled 1; echo "adbd back by the test" >> $L; fi
+  else settings put global adb_enabled 1; echo "adbd back by the test" >> $L; sleep 3; k "turned on: adbd=$(pidof adbd) svc=$(getprop init.svc.adbd) port=$(getprop service.adb.tcp.port) usbconfig=$(getprop sys.usb.config)"; fi
 done
 SH
 adb push guard.sh /data/local/tmp/guard.sh >/dev/null
