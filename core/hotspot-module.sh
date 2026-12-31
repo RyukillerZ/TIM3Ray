@@ -10,7 +10,8 @@ adb shell settings put global hide_error_dialogs 1; adb shell am broadcast -a an
 adb install -r "$1" | tail -1
 wake(){ sh_ input keyevent 82; case "$(texts)" in *"responding"*) sh_ input keyevent BACK; sleep 2;; esac; }
 for i in 1 2 3; do wake; sleep 3; done
-sh_ am start -W -n $P/com.v2ray.ang.ui.TetherActivity >/dev/null; sleep 8; T=$(texts)
+# not exported: only root may open it
+adb root >/dev/null; sleep 4; adb wait-for-device; sh_ am start -W -n $P/com.v2ray.ang.ui.TetherActivity >/dev/null; sleep 8; T=$(texts)
 for i in 1 2 3 4 5; do echo "$T" | grep -q "newer hotspot part" && break; wake; sleep 3
   sh_ am force-stop $P; sh_ am start -W -n $P/com.v2ray.ang.ui.TetherActivity >/dev/null; sleep 8; T=$(texts); done
 echo "  screen: $(echo "$T" | cut -c1-500)"; adb exec-out screencap -p > "${SMOKE_OUT:-.}/m1-needs-update.png"

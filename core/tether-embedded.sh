@@ -95,7 +95,7 @@ open_screen(){ r "am start -W --activity-clear-task -n $PKG/com.v2ray.ang.ui.Tet
 
 r(){ adb shell "su 0 sh -c $(printf '%q' "$*")"; }   # as root; adbd itself runs as the shell user, as on a phone
 # After adbd was away: until the emulator answers again.
-back(){ local i; for i in $(seq 1 "${1:-60}"); do adb reconnect offline >/dev/null 2>&1
+back(){ local i; for i in $(seq 1 "${1:-60}"); do adb reconnect offline >/dev/null 2>&1; [ -n "${ANDROID_SERIAL:-}" ] && timeout 5 adb connect $ANDROID_SERIAL >/dev/null 2>&1
   [ "$(timeout 5 adb shell echo hi 2>/dev/null | tr -d '\r')" = hi ] && { sleep 1; return 0; }; sleep 1; done; echo "  the emulator does not answer"; return 1; }
 G=/data/local/tmp/guard.log
 notes(){ r "cat $G 2>/dev/null" | tr -d '\r' | sed 's/^/    guard: /'; }
@@ -198,7 +198,12 @@ while :; do
 done
 SH
 adb push guard.sh /data/local/tmp/guard.sh >/dev/null
-adb unroot >/dev/null 2>&1; sleep 4; back 60; echo "  adbd runs as: $(adb shell id -u | tr -d '\r'); root through su: $(r id -u | tr -d '\r')"
+adb unroot >/dev/null 2>&1; sleep 4; back 60
+if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 30 ]; then
+  # once adbd has a port, Android 11's emulator no longer passes on its own way in: come by that port from the start
+  adb emu redir add tcp:16555:5555 | tail -1; adb tcpip 5555; sleep 5; adb connect localhost:16555; export ANDROID_SERIAL=localhost:16555; back 60
+fi
+echo "  adbd runs as: $(adb shell id -u | tr -d '\r'); root through su: $(r id -u | tr -d '\r')"
 r "setsid sh /data/local/tmp/guard.sh >/dev/null 2>&1 &"
 plug; sleep 2; echo "  namespace pid: ${NS:-none}"
 else echo "  a phone's kind of Android: $(adb shell getprop ro.build.type), adb keys checked: $(adb shell getprop ro.adb.secure), root: none"; adb shell input keyevent 82; fi
