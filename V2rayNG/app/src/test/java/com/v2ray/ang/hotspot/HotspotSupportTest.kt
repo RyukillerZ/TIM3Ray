@@ -37,6 +37,8 @@ class HotspotSupportTest {
 
     @Test
     fun unreadableModule_isNotCalledTooOld() {
-        assertEquals(HotspotSupport.READY, HotspotSupport.read(31, File(dir, "none.jar")))
+        var reported = 0
+        assertEquals(HotspotSupport.READY, HotspotSupport.read(31, File(dir, "none.jar")) { reported++ })
+        assertEquals(1, reported)
     }
 }

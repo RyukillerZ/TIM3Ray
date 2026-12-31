@@ -27,17 +27,24 @@ enum class HotspotSupport {
         fun isUncertain(sdk: Int): Boolean = sdk in Build.VERSION_CODES.R until ALWAYS_SINCE_SDK
 
         /** Reads a file of Android's on 11 to 12L: not for the main thread. */
-        fun read(sdk: Int = Build.VERSION.SDK_INT, module: File = File(MODULE)): HotspotSupport = when {
+        fun read(
+            sdk: Int = Build.VERSION.SDK_INT,
+            module: File = File(MODULE),
+            onUnreadable: (IOException) -> Unit = ::logUnreadable,
+        ): HotspotSupport = when {
             sdk >= ALWAYS_SINCE_SDK -> READY
             !isUncertain(sdk) -> TOO_OLD
             else -> try {
                 if (hasInDex(module, NEEDED)) READY else NEEDS_SYSTEM_UPDATE
             } catch (e: IOException) {
                 // Cannot be told from here. The start then says whether it works.
-                LogUtil.w(AppConfig.TAG, "Hotspot: could not read Android's hotspot module (component=tim3-tether)", e)
+                onUnreadable(e)
                 READY
             }
         }
+
+        private fun logUnreadable(e: IOException) =
+            LogUtil.w(AppConfig.TAG, "Hotspot: could not read Android's hotspot module (component=tim3-tether)", e)
 
         /** Apps may not ask for hidden methods by name, but the names stand in the module's code. */
         private fun hasInDex(jar: File, name: String): Boolean = ZipFile(jar).use { zip ->
