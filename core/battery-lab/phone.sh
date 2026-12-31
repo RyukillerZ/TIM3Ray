@@ -21,6 +21,8 @@ while True:
 PY
 trap 'kill $P1 $P2 ${P3:-}' EXIT
 adb root >/dev/null; sleep 4; adb wait-for-device; adb install -r "$APK" | tail -1
+# Google's own services keep retrying through the refused route and would hide the app's own traffic
+for g in com.google.android.gms com.android.vending com.google.android.googlequicksearchbox; do s pm disable-user --user 0 $g; done
 adb shell appops set $PKG ACTIVATE_VPN allow; adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
 echo "=== $(s dumpsys package $PKG | grep -m1 versionName | xargs) on Android $(s getprop ro.build.version.release)"
 # KA=<seconds|-1>: the same connection as a hand-written config, with that keepalive; empty = as the app makes it
@@ -36,7 +38,7 @@ echo "screen: $(s dumpsys power | grep -m1 mWakefulness=)"
 adb shell "tcpdump -i any -n -l -tt tcp port 9001" > pk 2> pk.err & P3=$!
 sleep 3; kill -0 $P3 2>/dev/null || { echo "no packet capture: $(head -3 pk.err)"; exit 1; }
 cost(){ # the app's processes: cpu ticks, voluntary switches (= wake-ups) of all threads
-  adb shell 'c=0; w=0; for p in $(pidof my.tim3.ray my.tim3.ray:RunSoLibV2RayDaemon); do set -- $(sed "s/.*) //" /proc/$p/stat); c=$((c + ${12} + ${13})); for t in /proc/$p/task/*/status; do v=$(grep ^voluntary $t | tr -dc 0-9); w=$((w + ${v:-0})); done; done; echo $c $w' | tr -d '\r'; }
+  adb shell 'c=0; w=0; for p in $(ps -A -o PID,NAME | grep my.tim3.ray | sed "s/^ *//;s/ .*//"); do set -- $(sed "s/.*) //" /proc/$p/stat); c=$((c + ${12} + ${13})); for t in /proc/$p/task/*/status; do v=$(grep ^voluntary $t | tr -dc 0-9); w=$((w + ${v:-0})); done; done; echo $c $w' | tr -d '\r'; }
 phase(){ # name, minutes
   local a b t0; t0=$(adb shell date +%s | tr -d '\r'); a=$(cost); sleep $(($2 * 60)); b=$(cost)
   python3 - "$1" $2 $t0 $a $b <<'PY'
@@ -48,7 +50,7 @@ for x in T:
 print(f"{n:34s} {m:g} min: CPU {(c1-c0)*10/m:6.0f} ms/min, thread wake-ups {(w1-w0)/m:6.0f}/min, packets {len(T)/m:6.1f}/min, radio bursts {b/m:4.1f}/min, radio awake {100*aw/m/60:4.0f}%")
 PY
 }
-echo "processes: $(s pidof $PKG) / $(s pidof $PKG:RunSoLibV2RayDaemon), counters: $(cost)"
+echo "processes: $(s "ps -A -o PID,NAME | grep my.tim3.ray" | xargs), counters: $(cost)"
 phase "nothing going on" 4
 echo "packets by size (first phase):"; grep -oE "Flags [^,]*,|length [0-9]+" pk | paste - - | sort | uniq -c | sort -rn | head -6; tail -6 pk | cut -c1-170
 O0=$(cat opened 2>/dev/null || echo 0)
