@@ -104,6 +104,8 @@ noted(){ r "cat $G" 2>/dev/null | grep -qE "$1"; }
 debugging_off_noted(){ noted "adbd gone: usb=0 wireless=0 helper=none"; }
 tap_later(){ dump; local xy; xy=$(python3 ui.py "$1") || return 1; r "echo $xy > /data/local/tmp/guard.tap"; }
 
+# Android 11 names the switch after its state
+wireless_switch(){ if [ "${SDK:-0}" = 30 ]; then tap "Off"; else tap "Use wireless debugging"; fi; }
 choose_direct(){ tap "Kongsi data telefon terus"; sleep 1; }
 turn_on(){ tap "Turn on hotspot"; sleep 2; back 60; }
 turn_off(){ tap "Turn off"; sleep 6; back 60; }
@@ -154,8 +156,16 @@ if [ -z "${SECURE:-}" ]; then
 adb root >/dev/null 2>&1; sleep 4; adb wait-for-device
 F=$(adb shell "ls /vendor/etc/permissions/*core_hardware.xml /system/etc/permissions/*core_hardware.xml /vendor/etc/permissions/*.xml 2>/dev/null" | head -1 | tr -d '\r')
 adb shell "sed 's#</permissions>#<feature name=\"android.hardware.ethernet\" /></permissions>#' $F > /data/local/tmp/features.xml; chcon \$(stat -c %C $F) /data/local/tmp/features.xml; chmod 644 /data/local/tmp/features.xml; mount -o bind /data/local/tmp/features.xml $F && grep -c hardware.ethernet $F"
-adb shell "setprop sys.boot_completed 0; stop; sleep 2; start"
+OLD=; [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -lt 33 ] && OLD=1
+# Older emulators have their mobile data on eth0, and Android would share that as the "Ethernet hotspot":
+# under another name while Android starts it is not taken for one.
+[ -n "$OLD" ] && UPLINK=$(adb shell ip -o -4 addr show dev eth0 | awk '{print $4}')
+adb shell "setprop sys.boot_completed 0; stop; sleep 2; ${OLD:+ip link set eth0 down; ip link set eth0 name rad0;} start"
 wait_for 180 sh -c "[ \"\$(adb shell getprop sys.boot_completed | tr -d '\r')\" = 1 ]"; sleep 10
+if [ -n "$OLD" ]; then
+  adb shell "ip link set rad0 name eth0; ip link set eth0 up; ${UPLINK:+ip addr add $UPLINK dev eth0;} svc data disable; sleep 3; svc data enable"; sleep 6
+  echo "  mobile data back on: $(adb shell ip -o -4 addr show dev eth0 | awk '{print $4}'), $(adb shell dumpsys connectivity | grep -c 'MOBILE.*CONNECTED')"
+fi
 adb shell input keyevent 82
 adb shell appops set $PKG ACTIVATE_VPN allow
 adb shell setprop debug.tim3.tether.type 5     # an Ethernet hotspot
@@ -223,7 +233,7 @@ code_dialog(){ # Wireless debugging on, then Android's pairing dialog
     adb shell input swipe 160 420 160 340 300; sleep 1; tap "Wireless debugging"; sleep 2; }
   local t; for t in 1 2 3; do   # a slow emulator shows Android's question late, and the switch goes back
     dump; python3 ui.py "Pair device with pairing code" >/dev/null && break
-    tap "Use wireless debugging" || tap "wireless debugging"; confirm; dump
+    wireless_switch || tap "wireless debugging"; confirm; dump
     python3 ui.py "Always allow on this network" >/dev/null && tap "Always allow on this network"
     dump; python3 ui.py "Allow" >/dev/null && { X=$(python3 - <<'PY'
 import re, xml.etree.ElementTree as ET
@@ -447,7 +457,7 @@ adb shell svc wifi enable; wait_for 40 sh -c "adb shell cmd wifi status | grep -
 tap "Turn on hotspot"; sleep 8; back 60
 if wait_for 30 says "Direct ·"; then echo "OK   restarted, on Wi-Fi: one tap is enough (Android $(adb shell getprop ro.build.version.sdk | tr -d '\r'))"
 else echo "INFO restarted, on Wi-Fi: Android wants Wireless debugging turned on by hand"; screen | cut -c1-300; echo
-  code_free(){ tap "Open Wireless debugging"; sleep 3; tap "Wireless debugging"; sleep 2; dump; python3 ui.py "Pair device with pairing code" >/dev/null || { tap "Use wireless debugging"; confirm; sleep 2; }; }
+  code_free(){ tap "Open Wireless debugging"; sleep 3; tap "Wireless debugging"; sleep 2; dump; python3 ui.py "Pair device with pairing code" >/dev/null || { wireless_switch; confirm; sleep 2; }; }
   code_free; for k in 1 2 3 4; do seen "Hotspot without setup" && break; adb shell input keyevent BACK; sleep 2; done; sleep 6; back 60
   check "restarted, Wireless debugging on: back in TIM3Ray the hotspot comes on by itself" wait_for 60 says "Direct ·"; fi
 turn_off; wait_for 30 off_clean
