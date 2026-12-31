@@ -178,7 +178,7 @@ fi
 adb shell setprop debug.tim3.adb.port 5555     # the port this test comes in by
 # Android 11's emulator never opens an adb port, and loses this test's own way in when asked to. Port 0 is refused
 # without that, so TIM3Ray goes on as on a phone without the port: over Wi-Fi, each time.
-NOPORT=; [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 30 ] && { NOPORT=1; adb shell setprop debug.tim3.adb.port 0; echo "  no adb port on this emulator: the hotspot is started over Wi-Fi"; }
+NOPORT=; [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 30 ] && { NOPORT=1; adb shell "setprop debug.tim3.adb.port 0; setprop debug.tim3.adb.refused 1"; echo "  no adb port on this emulator: the hotspot is started over Wi-Fi, with USB debugging kept on"; }
 if [ -z "${SECURE:-}" ]; then
 adb shell setenforce 1; echo "  SELinux: $(adb shell getenforce)"
 cat > guard.sh <<'SH'
@@ -321,8 +321,8 @@ fi
 sleep 10; back 60; adb shell cmd statusbar collapse   # adbd went before the test could close it
 paired(){ adb shell dumpsys package $PKG | grep -q "WRITE_SECURE_SETTINGS: granted=true"; }
 check "the right code: TIM3Ray may switch debugging" wait_for 40 paired
-wait_for 40 debugging_off_noted; notes
-check "after the setup USB and wireless debugging are off (a bank app would run)" debugging_off_noted
+[ -n "$NOPORT" ] && sleep 20 || { wait_for 40 debugging_off_noted; notes; }
+[ -n "$NOPORT" ] || check "after the setup USB and wireless debugging are off (a bank app would run)" debugging_off_noted
 [ $fail = 0 ] || { echo "EMBEDDED TEST: FAILED (stopped after the setup)"; shot 4-end; adb logcat -d | grep -E "tim3-embedded|hiddenapi.*tim3|AdbDebugging|adbd +: |NoSuch|Exception" | grep -v PackageConfig | tail -40 | cut -c1-240 | sed 's/^/    /'; exit 1; }
 [ -n "$NOPORT" ] || check "adbd keeps a port for later" [ "$(adb shell getprop service.adb.tcp.port | tr -d '\r')" = 5555 ]
 adb logcat -d | grep -E "GoLog|v2ray.ang" | grep -iE "tim3-embedded|starter" | tail -8 | cut -c1-240 | sed 's/^/    app: /'
@@ -334,6 +334,7 @@ open_screen
 SYS0=$(system_pid)
 check "the screen is ready to turn on" says "Turn on hotspot"; [ $fail = 0 ] || { echo "EMBEDDED TEST: FAILED (screen)"; shot 5-ready; exit 1; }
 shot 5-ready
+[ -n "$NOPORT" ] && { tap "Keep USB debugging on"; sleep 1; }
 T0=$(date +%s); turn_on
 check "$([ -n "$NOPORT" ] && echo "on Wi-Fi" || echo "Wi-Fi off"): the helper process appears" wait_for 40 helper_up
 echo "  helper: pid $(helper_pid) uid $(r "stat -c %u /proc/$(helper_pid)" 2>/dev/null | tr -d '\r')"
@@ -377,6 +378,26 @@ speed(){ local h t0 t1 c0 c1 n; h=$(helper_pid); c0=$(ticks $h); t0=$(date +%s%N
   n=$(cli "sh -c '/data/local/tmp/busybox wget -q -T 60 -O - \"$2?big=41943040\" | wc -c'" | tail -1); t1=$(date +%s%N); c1=$(ticks $h)
   echo "  speed ($1): $n bytes in $(( (t1-t0)/1000000 )) ms, helper CPU $(( (c1-c0)*10 )) ms"; [ "$n" = 41943040 ]; }
 check "Full VPN: a 40 MB download arrives whole" speed "Full VPN" http://93.184.215.14/
+
+if [ -n "$NOPORT" ]; then # Android 11's emulator is lost once USB debugging goes off, so without those parts
+  turned_off(){ tap "Turn off"; wait_for 40 off_clean; }
+  open_screen; check "off: hotspot, helper and test network are gone" turned_off
+  check "off: the VPN is untouched" tun_up
+  open_screen; turn_on; check "on again" wait_for 60 says "Full VPN ·"; join >/dev/null; check "and it carries the device" wait_for 5 via_vpn vpn3
+  open_screen; turned_off; choose_direct; turn_on
+  check "Direct: the hotspot comes on" wait_for 60 says "Direct ·"
+  check "Direct: a device joins" join
+  check "Direct: its traffic goes past the VPN" wait_for 5 via_direct direct1
+  check "Direct: nothing of it goes through the VPN" not grep -q direct1 web.log
+  vpn_off; check "Direct: goes on when the VPN is off" wait_for 5 via_direct direct2
+  r "kill -9 $(helper_pid)"; check "helper killed: the hotspot is turned off" wait_for 60 not hotspot_on; wait_for 30 off_clean
+  open_screen; turn_on; check "and it starts again" wait_for 60 says "Direct ·"
+  adb shell am force-stop $PKG; check "app killed: the hotspot and the helper are gone" wait_for 40 off_clean
+  check "Android itself never restarted" [ "$SYS0" = "$(system_pid)" ]
+  check "no crash" sh -c "[ $(adb logcat -d -b crash | grep -c "$PKG") = 0 ]"
+  helper_log 60 | grep -E "sharing|ended|try"
+  [ $fail = 0 ] && echo "EMBEDDED TEST: PASSED (Android 11's part)" || { echo "EMBEDDED TEST: FAILED"; helper_log 60; }; exit $fail
+fi
 
 # ---- 6. off is clean, and debugging goes with it; on again brings it back ----
 off_clean(){ not hotspot_on && not helper_up && not testtun_up; }
