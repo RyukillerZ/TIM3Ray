@@ -1,0 +1,56 @@
+name: tutorial-shots
+
+# Pictures of the real hotspot setup for the video guide (core/tutorial-shots.sh).
+on:
+  workflow_dispatch:
+  push:
+    branches: [hotspot-shizuku]
+    paths: ['core/tutorial-shots.sh', '.github/workflows/tutorial-shots.yml']
+
+permissions:
+  contents: write   # the pictures go to the smoke-shots pre-release
+  actions: read
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [36, '37.2']
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/download-artifact@v7
+      with:
+        name: tether-x86_64
+        path: apk
+        run-id: 52862329673
+        github-token: ${{ github.token }}
+    - name: Shizuku, busybox and the VPN server
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        gh release download -R RikkaApps/Shizuku -p '*release.apk' -D shizuku; ls -la shizuku; sha256sum shizuku/*
+        sudo apt-get update -qq && sudo apt-get install -y -qq busybox-static >/dev/null
+        cp "$(dpkg -L busybox-static | grep -E 'bin/busybox$' | head -1)" busybox; file busybox
+        curl -fsSL -o xs.zip https://github.com/XTLS/Xray-core/releases/download/v25.10.15/Xray-linux-64.zip
+        mkdir -p xs && unzip -q -o xs.zip -d xs && chmod +x xs/xray
+    - name: Free disk space and enable KVM
+      run: |
+        sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/lib/android/sdk/ndk /usr/share/swift 2>/dev/null || true
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+    - uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: ${{ matrix.api-level }}
+        arch: x86_64
+        target: google_apis
+        disable-animations: true
+        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+        script: SMOKE_OUT=$GITHUB_WORKSPACE/out timeout -k 20 2400 bash core/tutorial-shots.sh apk/*.apk xs/xray busybox
+    - if: always()
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: T=tutorial-${{ matrix.api-level }}.tar.gz; tar czf $T -C out . && gh release upload smoke-shots $T --clobber --repo "$GITHUB_REPOSITORY"
