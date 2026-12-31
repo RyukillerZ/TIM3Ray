@@ -38,7 +38,7 @@ adb shell am start -W -a android.settings.WIFI_SETTINGS >/dev/null 2>&1; sleep 3
 adb shell settings put global development_settings_enabled 0
 adb shell am start -W -a android.settings.SETTINGS >/dev/null 2>&1; sleep 2; S 04-settings; for i in 1 2 3 4; do up 200; done; S 05-settings-end
 tab "Hotspot"; main; tab "Hotspot"; adb shell am force-stop com.android.settings; adb shell am start -W -a android.settings.DEVICE_INFO_SETTINGS >/dev/null 2>&1; sleep 3; S 06-about; for i in 1 2 3 4 5 6; do up 200; done; S 07-build-number
-XY="400 430"   # its clock never rests, so its text cannot be read: the line is at the top after the scroll
+XY="400 2150"; [ "$(adb shell getprop ro.build.version.sdk | tr -d "\r")" -ge 37 ] && XY="400 430"   # its clock never rests, so its text cannot be read
 for i in 1 2 3 4 5 6 7; do adb shell input tap $XY; sleep 0.3; done; sleep 0.4; shot 08-developer; sleep 3
 echo "  developer: $(adb shell settings get global development_settings_enabled)"; adb shell settings put global development_settings_enabled 1
 # ---- the setup
