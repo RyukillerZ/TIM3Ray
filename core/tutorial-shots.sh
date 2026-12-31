@@ -12,7 +12,13 @@ clean(){ adb shell settings put global sysui_demo_allowed 1; local d="am broadca
 S(){ dump; cp ui.xml "$OUT/$1.xml" 2>/dev/null; shot "$1"; echo "shot $1: $(grep -o 'text="[^"]\+"' ui.xml | cut -c6- | tr '\n' ' ' | cut -c1-260)"; }
 up(){ adb shell input swipe 540 1800 540 700 ${1:-300}; sleep 1; }
 main(){ adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 3; }
-home(){ main; tap "Home"; sleep 1; }
+tab(){ dump; local xy; xy=$(python3 - "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+b = [[int(v) for v in re.findall(r"\d+", n.get("bounds"))] for n in ET.parse("ui.xml").getroot().iter("node") if n.get("text") == sys.argv[1]]
+if b: m = max(b, key=lambda x: x[1]); print((m[0] + m[2]) // 2, (m[1] + m[3]) // 2)
+PY
+); [ -n "$xy" ] && adb shell input tap $xy; sleep 2; }
+home(){ main; tab "Home"; }
 only(){ python3 - "$1" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
 for n in ET.parse("ui.xml").getroot().iter("node"):
@@ -26,24 +32,17 @@ adb shell svc wifi enable; wait_for 40 sh -c "adb shell cmd wifi status | grep -
 L=$(python3 -c "import urllib.parse;print(urllib.parse.quote('vless://$U@10.0.2.2:$PA?type=tcp&security=none&encryption=none#VPN%20Saya',safe=''))")
 main; adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$L' $PKG" >/dev/null 2>&1; sleep 4; main
 adb shell pm revoke $PKG android.permission.POST_NOTIFICATIONS; adb shell pm clear-permission-flags $PKG android.permission.POST_NOTIFICATIONS user-set user-fixed; sleep 2
-home; S 01-home; tap "Hotspot"; sleep 2; S 02-setup
+clean; main; S 00-first; press "Allow"; home; S 01-home; tab "Hotspot"; S 02-setup
 # ---- Wi-Fi and Developer options, as a user finds them
 adb shell am start -W -a android.settings.WIFI_SETTINGS >/dev/null 2>&1; sleep 3; S 03-wifi
 adb shell settings put global development_settings_enabled 0
 adb shell am start -W -a android.settings.SETTINGS >/dev/null 2>&1; sleep 2; S 04-settings; for i in 1 2 3 4; do up 200; done; S 05-settings-end
-adb shell am start -W -a android.settings.DEVICE_INFO_SETTINGS >/dev/null 2>&1; sleep 3; S 06-about; for i in 1 2 3 4 5 6; do up 200; done; S 07-build-number
-XY=$(python3 - <<'PY'
-import re, xml.etree.ElementTree as ET
-try:
-    for n in ET.parse("ui.xml").getroot().iter("node"):
-        if n.get("text") == "Build number": a, b, c, d = map(int, re.findall(r"\d+", n.get("bounds"))); print((a + c) // 2, (b + d) // 2); break
-except Exception: pass
-PY
-); XY=${XY:-300 2230}; echo "  build number at $XY"
+tab "Hotspot"; main; tab "Hotspot"; adb shell am force-stop com.android.settings; adb shell am start -W -a android.settings.DEVICE_INFO_SETTINGS >/dev/null 2>&1; sleep 3; S 06-about; for i in 1 2 3 4 5 6; do up 200; done; S 07-build-number
+XY="400 430"   # its clock never rests, so its text cannot be read: the line is at the top after the scroll
 for i in 1 2 3 4 5 6 7; do adb shell input tap $XY; sleep 0.3; done; sleep 0.4; shot 08-developer; sleep 3
 echo "  developer: $(adb shell settings get global development_settings_enabled)"; adb shell settings put global development_settings_enabled 1
 # ---- the setup
-main; tap "Hotspot"; sleep 1; tap "Set up (once)"; sleep 3; S 10-notifications; press "Allow"; sleep 3; S 11-developer-options
+clean; adb shell am force-stop com.android.settings; main; tab "Hotspot"; tap "Set up (once)"; sleep 5; S 11-developer-options
 seen "Wireless debugging" || for i in $(seq 1 15); do up; seen "Wireless debugging" && break; done
 S 12-wireless-row; press "Wireless debugging"; S 13-wireless-off
 press "Use wireless debugging" || press "Wireless debugging"; sleep 1; S 14-allow
@@ -61,29 +60,25 @@ o = [mid(n) for n in N if (n.get("text") or "").startswith("TIM3Ray hotspot setu
 if o and f: b = min(f, key=lambda b: abs(b[1] - o[0][1])); print((b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
 PY
 ); [ -n "$XY" ] && adb shell input tap $XY; sleep 2; S 17-shade-open; }
-tap "Enter code"; sleep 2; S 18-typing; adb shell input text "$CODE"; sleep 1; S 19-typed
+tap "Enter code"; sleep 2; S 18-typing; adb shell input text 000000; adb shell input keyevent 66; sleep 5; S 18-wrong; seen "Enter code" && tap "Enter code"; sleep 1; adb shell input text "$CODE"; sleep 1; S 19-typed
 r "echo 1 > /data/local/tmp/guard.wait"; adb shell input keyevent 66; sleep 14; back 60; clean
 adb shell cmd statusbar expand-notifications; sleep 2; S 20-done; adb shell cmd statusbar collapse; sleep 1
 echo "  paired: $(adb shell dumpsys package $PKG | grep -c 'WRITE_SECURE_SETTINGS: granted=true')"
 # ---- daily use
-main; for i in 1 2 3 4; do seen "Turn on hotspot" && break; main; tap "Hotspot"; sleep 1; done; S 21-ready
+main; tab "Hotspot"; S 21-ready
 home; tap "Start service"; wait_for 30 tun_up; sleep 5; S 22-connected
-tap "Hotspot"; sleep 1; r "echo 1 > /data/local/tmp/guard.wait"; shot 23-starting; sleep 12; back 60; wait_for 30 hotspot_on; clean; join; sleep 4
-home; S 24-home-on; adb shell "input tap $(only Hotspot)"; sleep 1; dump
-P=$(python3 - <<'PY'
-import re, xml.etree.ElementTree as ET
-b = [[int(v) for v in re.findall(r"\d+", n.get("bounds"))] for n in ET.parse("ui.xml").getroot().iter("node") if n.get("text") == "Hotspot"]
-if b: m = max(b, key=lambda x: x[1]); print((m[0] + m[2]) // 2, (m[1] + m[3]) // 2)
-PY
-)
-sleep 8; back 60; clean; adb shell input tap $P; sleep 2; S 25-tab-off; tap "Turn on hotspot"; sleep 12; back 60; wait_for 30 hotspot_on; join; sleep 4; clean; S 26-tab-on
-up; S 27-tab-modes; up; S 28-tab-guide; tap "Bank apps and restarts"; sleep 1; up; S 29-guide
-adb shell am start -W -a android.settings.TETHER_SETTINGS >/dev/null 2>&1; sleep 2; S 30-android-hotspot
-main; for i in 1 2 3; do adb shell input swipe 540 900 540 1900 200; done; tap "Turn off"; sleep 8; back 60; clean; S 31-off
+quick(){ r "echo 1 > /data/local/tmp/guard.wait"; }
+tab "Hotspot"; S 23-ready-vpn; quick; tap "Turn on hotspot"; shot 23-starting; sleep 14; back 60; wait_for 30 hotspot_on; join; sleep 6; clean; S 24-tab-on
+up; S 25-tab-modes; tap "Bank apps and restarts"; sleep 1; up; up; S 26-guide
+home; S 27-home-on; quick; tap "Hotspot"; sleep 9; back 60; clean; S 28-home-off
+adb shell am start -W -a android.settings.TETHER_SETTINGS >/dev/null 2>&1; sleep 2; S 30-android-hotspot; tap "Wi‑Fi hotspot"; sleep 2; S 31-hotspot-name
+main; tab "Hotspot"; tap "Kongsi data telefon terus"; sleep 1; S 32-direct
+quick; tap "Turn on hotspot"; sleep 14; back 60; wait_for 30 hotspot_on; join; sleep 6; clean; S 33-direct-on; quick; tap "Turn off"; sleep 9; back 60; clean
+tap "Full VPN"; sleep 1; S 34-off
 # ---- after a restart
 adb shell svc wifi disable; r "settings put global boot_count 99"; adb shell am force-stop $PKG; sleep 5; back 60
 r "am broadcast -a android.intent.action.BOOT_COMPLETED -n $PKG/com.v2ray.ang.receiver.BootReceiver" >/dev/null 2>&1; sleep 4; back 30; clean
-main; tap "Hotspot"; sleep 1; dump; seen "Turn on hotspot" || tap "Hotspot"; S 40-restart; tap "Turn on hotspot"; sleep 25; back 60; clean; S 41-needs-wifi
+main; tab "Hotspot"; S 40-restart; quick; tap "Turn on hotspot"; sleep 25; back 60; clean; S 41-needs-wifi
 adb shell cmd statusbar expand-settings; sleep 2; S 42-quick; adb shell cmd statusbar collapse
 adb shell svc wifi enable; wait_for 40 sh -c "adb shell cmd wifi status | grep -q 'connected to'"; sleep 3; clean
 tap "Turn on hotspot"; sleep 10; back 60; sleep 10; clean; S 43-after-wifi
