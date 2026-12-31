@@ -23,7 +23,7 @@ public class OldProbe {
             Field x = c.getClass().getDeclaredField(f); x.setAccessible(true); Object v = x.get(c);
             x.set(c, v instanceof String || v == null ? "com.android.shell" : v.getClass().getMethod("withPackageName", String.class).invoke(v, "com.android.shell"));
         } catch (NoSuchFieldException e) { say("no field " + f); }
-        say("Android " + Build.VERSION.RELEASE + " api " + Build.VERSION.SDK_INT + " uid " + Process.myUid() + " op " + c.getClass().getMethod("getOpPackageName").invoke(c));
+        say("Android " + Build.VERSION.RELEASE + " api " + Build.VERSION.SDK_INT + " uid " + android.os.Process.myUid() + " op " + c.getClass().getMethod("getOpPackageName").invoke(c));
         final Object tm = c.getSystemService("tethering"), tn = c.getSystemService("test_network");
         say("tethering service: " + tm + ", test network service: " + tn);
         if (tm != null) for (Method m : tm.getClass().getMethods()) if (m.getName().contains("referTest")) say("has " + m);

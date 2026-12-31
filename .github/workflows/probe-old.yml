@@ -44,7 +44,7 @@ jobs:
         set -eux
         J=$(ls -d $ANDROID_HOME/platforms/android-3[4-9]*/android.jar | tail -1); B=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
         mkdir -p st out && javac --release 17 -cp "$J" -d st core/probe-old/stub/android/net/*.java
-        javac --release 17 -cp "st:$J" -d out core/probe-old/*.java && $B/d8 --min-api 29 --lib "$J" --classpath st --output out out/*.class
+        javac --release 17 -cp "st:$J" -d out core/probe-old/*.java; $B/d8 --min-api 29 --lib "$J" --classpath st --output out out/*.class
         echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
         sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm; ls -l mods || true
     - uses: reactivecircus/android-emulator-runner@v2
