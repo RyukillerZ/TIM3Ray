@@ -125,7 +125,7 @@ NS=
 cli(){ r "/data/local/tmp/busybox nsenter --net=/proc/$NS/ns/net $*" 2>&1 | tr -d '\r'; }
 plug(){ # the holder leaves adbd's group, or it would end with adbd
   r "ip link del $IF 2>/dev/null; pkill -f 'sleep 99999'; rm -f /data/local/tmp/ns.pid; true"
-  r "setsid unshare -n sh -c 'echo \$\$ > /sys/fs/cgroup/cgroup.procs; echo \$\$ > /data/local/tmp/ns.pid; exec sleep 99999' >/dev/null 2>&1 &"
+  r "setsid unshare -n sh -c 'for g in /acct /dev/cg2_bpf /sys/fs/cgroup; do echo \$\$ > \$g/cgroup.procs; done; echo \$\$ > /data/local/tmp/ns.pid; exec sleep 99999' >/dev/null 2>&1 &"
   sleep 1; NS=$(r "cat /data/local/tmp/ns.pid" | tr -d '\r')
   r "ip link add $IF type veth peer name cli0 && ip link set cli0 netns $NS && ip link set $IF up"
   cli "ip link set lo up"; cli "ip link set cli0 up"
@@ -178,7 +178,7 @@ if [ -z "${SECURE:-}" ]; then
 adb shell setenforce 1; echo "  SELinux: $(adb shell getenforce)"
 cat > guard.sh <<'SH'
 #!/system/bin/sh
-echo $$ > /sys/fs/cgroup/cgroup.procs
+for g in /acct /dev/cg2_bpf /sys/fs/cgroup; do echo $$ > $g/cgroup.procs; done 2>/dev/null   # Android 11 has the first two
 T=/data/local/tmp; L=$T/guard.log
 while :; do
   sleep 1

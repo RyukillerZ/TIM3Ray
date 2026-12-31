@@ -5,7 +5,7 @@
 set -u
 P=my.tim3.ray; bad=0
 sh_(){ adb shell "$@" 2>&1 | tr -d '\r'; }
-texts(){ sh_ uiautomator dump /sdcard/u.xml >/dev/null; sh_ cat /sdcard/u.xml | grep -o 'text="[^"]\+"' | cut -c6- | tr '\n' ' '; }
+texts(){ sh_ uiautomator dump /sdcard/u.xml >/dev/null; sh_ cat /sdcard/u.xml | grep -oE "text=(\"[^\"]+\"|'[^']+')" | cut -c6- | tr '\n' ' '; }
 adb install -r "$1" | tail -1
 sh_ am start -W -n $P/com.v2ray.ang.ui.TetherActivity >/dev/null; sleep 8; T=$(texts)
 for i in 1 2 3 4 5; do echo "$T" | grep -q "newer hotspot part" && break; sleep 3
