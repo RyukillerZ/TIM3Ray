@@ -1,0 +1,56 @@
+name: battery-lab
+
+# Research: what TIM3Ray costs while connected with the screen off, and which core timers cause it.
+on:
+  push:
+    branches: [hotspot-shizuku]
+    paths: ['core/battery-lab/**', '.github/workflows/battery-lab.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@v7
+    - name: The core of 1.1.0 and the Xray release the VPS runs
+      run: |
+        gh run download 52932657976 -n xray-tim3-linux-amd64 -D core-bin; find core-bin -type f
+        curl -fsSL -o xs.zip https://github.com/XTLS/Xray-core/releases/download/v25.10.15/Xray-linux-64.zip
+        mkdir xs && unzip -q xs.zip -d xs
+        cp "$(find core-bin -type f -name 'xray*' | head -1)" cx && chmod +x cx xs/xray && ./cx version | head -1
+    - name: Measure
+      run: |
+        sudo python3 core/battery-lab/core-lab.py 31 "$PWD/cx" "$PWD/xs/xray"
+        head -3 c*.log s*.log
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [34, 36]
+    steps:
+    - uses: actions/checkout@v7
+    - name: The 1.1.0 build for the emulator
+      run: |
+        gh run download 52932657976 -n TIM3Ray-emulator-x86_64-release -D apk; ls -la apk
+        curl -fsSL -o xs.zip https://github.com/XTLS/Xray-core/releases/download/v25.10.15/Xray-linux-64.zip
+        mkdir xs && unzip -q xs.zip -d xs && chmod +x xs/xray
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+        sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk 2>/dev/null || true
+    - uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: ${{ matrix.api-level }}
+        arch: x86_64
+        target: google_apis
+        disable-animations: true
+        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+        script: bash core/battery-lab/phone.sh "$(find apk -name '*.apk' | head -1)" xs/xray

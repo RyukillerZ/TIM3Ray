@@ -1,0 +1,53 @@
+#!/bin/bash
+# What TIM3Ray itself costs with the screen off: CPU time, wake-ups of its threads and packets to the server,
+# first with nothing going on, then with app connections that only stay open (as push services keep them).
+# usage: phone.sh <apk> <server-xray>   MINUTES=11 CONNS=10
+set -u; APK=$1; XS=$(realpath "$2"); PKG=my.tim3.ray; M=${MINUTES:-11}; N=${CONNS:-10}; U=11111111-2222-3333-4444-555555555555
+s(){ timeout 60 adb shell "$@" 2>/dev/null | tr -d '\r'; }
+cat > srv.json <<J
+{"log":{"loglevel":"error"},"inbounds":[{"port":9001,"listen":"127.0.0.1","protocol":"vless","settings":{"clients":[{"id":"$U"}],"decryption":"none"},"streamSettings":{"network":"httpupgrade","httpupgradeSettings":{"path":"/x"}}}],
+"outbounds":[{"protocol":"freedom","tag":"web"},{"protocol":"freedom","tag":"push","settings":{"redirect":"127.0.0.1:9100"}}],"routing":{"rules":[{"type":"field","ip":["93.184.215.14"],"outboundTag":"push"}]}}
+J
+"$XS" run -c srv.json > srv.log 2>&1 & P1=$!
+python3 - <<'PY' & P2=$!
+import socket, threading, time
+s = socket.create_server(("127.0.0.1", 9100), backlog=200); n = 0
+def one(c):
+    try: c.settimeout(None); c.recv(100)
+    except OSError: pass
+keep = []
+while True:
+    c, _ = s.accept(); keep.append(c); n += 1; open("opened", "w").write(str(n))
+PY
+trap 'kill $P1 $P2 ${P3:-}' EXIT
+adb root >/dev/null; sleep 4; adb wait-for-device; adb install -r "$APK" | tail -1
+adb shell appops set $PKG ACTIVATE_VPN allow; adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
+echo "=== $(s dumpsys package $PKG | grep -m1 versionName | xargs) on Android $(s getprop ro.build.version.release)"
+E=$(python3 -c "import urllib.parse;print(urllib.parse.quote('vless://$U@10.0.2.2:9001?path=%2Fx&security=none&encryption=none&host=a.test&type=httpupgrade#lab',safe=''))")
+adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$E&connect=1' $PKG" >/dev/null 2>&1
+for i in $(seq 40); do s ip -o link | grep -q ' tun[0-9]' && break; sleep 2; done; s ip -o link | grep -q ' tun[0-9]' || { echo "VPN did not come up"; exit 1; }
+sleep 10; s input keyevent KEYCODE_HOME; s input keyevent KEYCODE_SLEEP; sleep 20
+echo "screen: $(s dumpsys power | grep -m1 mWakefulness=)"
+# Counted inside the phone: the emulator answers keepalives itself, so they never reach this machine.
+adb shell "tcpdump -i any -n -l -tt tcp port 9001" > pk 2> pk.err & P3=$!
+sleep 3; kill -0 $P3 2>/dev/null || { echo "no packet capture: $(head -3 pk.err)"; exit 1; }
+cost(){ # the app's processes: cpu ticks, voluntary switches (= wake-ups) of all threads
+  adb shell 'c=0; w=0; for p in $(pidof my.tim3.ray my.tim3.ray:RunSoLibV2RayDaemon); do set -- $(sed "s/.*) //" /proc/$p/stat); c=$((c + ${12} + ${13})); for t in /proc/$p/task/*/status; do v=$(grep ^voluntary $t | tr -dc 0-9); w=$((w + ${v:-0})); done; done; echo $c $w' | tr -d '\r'; }
+phase(){ # name, minutes
+  local a b t0; t0=$(adb shell date +%s | tr -d '\r'); a=$(cost); sleep $(($2 * 60)); b=$(cost)
+  python3 - "$1" $2 $t0 $a $b <<'PY'
+import sys
+n, m, t0, c0, w0, c1, w1 = sys.argv[1], *map(float, sys.argv[2:]); T = [t for t in (float(l.split()[0]) for l in open("pk", errors="ignore") if l[:1].isdigit() and l.count(" ") > 2) if t0 < t <= t0 + m * 60]
+b = last = aw = e = 0
+for x in T:
+    b += x - last > 10; last = x; aw += x + 10 - max(x, e); e = max(e, x + 10)
+print(f"{n:34s} {m:g} min: CPU {(c1-c0)*10/m:6.0f} ms/min, thread wake-ups {(w1-w0)/m:6.0f}/min, packets {len(T)/m:6.1f}/min, radio bursts {b/m:4.1f}/min, radio awake {100*aw/m/60:4.0f}%")
+PY
+}
+phase "nothing going on" 3
+O0=$(cat opened 2>/dev/null || echo 0)
+adb push core/battery-lab/hold.sh /data/local/tmp/ >/dev/null; adb shell "su 2000 sh /data/local/tmp/hold.sh $N >/dev/null 2>&1 &" & sleep 50
+O1=$(cat opened 2>/dev/null || echo 0)
+phase "$N open, silent app connections" $M
+echo "connections opened: $((O1 - O0)) at the start, $(( $(cat opened) - O1 )) again during the $M min"
+s ls -R /data/data/$PKG/files | grep -c . >/dev/null; echo "=== BATTERY LAB DONE"
