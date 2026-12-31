@@ -30,7 +30,9 @@ internal sealed interface PingState {
 
     /** [place] is the country and address the test reached, or null. */
     data class Delay(val millis: Long, val place: String?) : PingState
-    data class Failed(val reason: String) : PingState
+
+    /** Nothing came back. The core's own words for it ("EOF") are in the log, not on this screen. */
+    data object Failed : PingState
 }
 
 internal fun pingState(phase: ConnectPhase, status: MainStatus): PingState = when {
@@ -39,11 +41,11 @@ internal fun pingState(phase: ConnectPhase, status: MainStatus): PingState = whe
     phase == ConnectPhase.CHECKING -> PingState.Testing
     !phase.isRunning -> PingState.None
     status is MainStatus.ConnectionTest -> with(status.result) {
-        if (delayMillis < 0) PingState.Failed(errorMessage)
+        if (delayMillis < 0) PingState.Failed
         else PingState.Delay(delayMillis, listOfNotNull(country, ipAddress).joinToString(" · ").ifEmpty { null })
     }
 
-    phase == ConnectPhase.NO_INTERNET -> PingState.Failed("")
+    phase == ConnectPhase.NO_INTERNET -> PingState.Failed
     else -> PingState.Ready
 }
 

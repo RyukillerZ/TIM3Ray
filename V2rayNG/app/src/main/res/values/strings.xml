@@ -835,7 +835,7 @@
     <string name="tim3_home_tap_retry">Tap to try again</string>
     <string name="tim3_home_checking">Checking that this config works…</string>
     <string name="tim3_home_no_internet">No internet</string>
-    <string name="tim3_home_no_internet_hint">Check your phone\'s data, or try another config.</string>
+    <string name="tim3_home_no_internet_hint">Check your data or try another config</string>
     <string name="tim3_home_check_again">Check again</string>
     <string name="tim3_home_since">Since %1$s</string>
     <string name="tim3_home_no_ping">No ping yet</string>

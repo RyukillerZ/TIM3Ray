@@ -32,14 +32,14 @@ class HomeStateTest {
         assertEquals(PingState.Delay(42, "MY · 1.2.3.4"), pingState(ConnectPhase.CONNECTED, tested(42, country = "MY", ip = "1.2.3.4")))
         assertEquals(PingState.Delay(42, "1.2.3.4"), pingState(ConnectPhase.CONNECTED, tested(42, ip = "1.2.3.4")))
         assertEquals(PingState.Delay(0, null), pingState(ConnectPhase.CONNECTED, tested(0)))
-        assertEquals(PingState.Failed("timeout"), pingState(ConnectPhase.CONNECTED, tested(-1, error = "timeout")))
+        assertEquals(PingState.Failed, pingState(ConnectPhase.CONNECTED, tested(-1, error = "timeout")))
     }
 
     @Test
     fun ping_whileCheckingAndWithoutInternet() {
         assertEquals(PingState.Testing, pingState(ConnectPhase.CHECKING, MainStatus.Connecting))
-        assertEquals(PingState.Failed(""), pingState(ConnectPhase.NO_INTERNET, MainStatus.Connected))
-        assertEquals(PingState.Failed("timeout"), pingState(ConnectPhase.NO_INTERNET, tested(-1, error = "timeout")))
+        assertEquals(PingState.Failed, pingState(ConnectPhase.NO_INTERNET, MainStatus.Connected))
+        assertEquals(PingState.Failed, pingState(ConnectPhase.NO_INTERNET, tested(-1, error = "timeout")))
         assertEquals(PingState.Testing, pingState(ConnectPhase.NO_INTERNET, MainStatus.Testing))
     }
 

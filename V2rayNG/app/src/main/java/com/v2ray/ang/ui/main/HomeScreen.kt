@@ -286,7 +286,7 @@ private fun PingButton(state: PingState, onTest: () -> Unit) {
             PingQuality.SLOW -> scheme.error
         }
 
-        is PingState.Failed -> scheme.error
+        PingState.Failed -> scheme.error
         PingState.Testing -> scheme.primary
         else -> scheme.outline
     }
@@ -324,11 +324,7 @@ private fun PingButton(state: PingState, onTest: () -> Unit) {
     }
     // Always there, so that a result does not move the tiles below.
     Box(Modifier.heightIn(min = 24.dp)) {
-        val detail = when (state) {
-            is PingState.Delay -> state.place
-            is PingState.Failed -> state.reason.ifBlank { null }
-            else -> null
-        }
+        val detail = (state as? PingState.Delay)?.place
         if (detail != null) {
             Text(
                 text = detail,
@@ -349,7 +345,7 @@ private fun pingText(state: PingState): String = when (state) {
     PingState.Testing -> stringResource(R.string.connection_test_testing)
     is PingState.Progress -> stringResource(R.string.connection_running_task_left, state.left)
     is PingState.Delay -> stringResource(R.string.server_test_delay_value, state.millis)
-    is PingState.Failed -> stringResource(R.string.tim3_home_check_again)
+    PingState.Failed -> stringResource(R.string.tim3_home_check_again)
 }
 
 @Composable
