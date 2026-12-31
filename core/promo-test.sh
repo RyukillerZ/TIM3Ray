@@ -79,7 +79,7 @@ POWER=$(at "Start service"); CONFIG=$(at "Config")
 gone(){ dump; ! grep -q "Iklan Ujian" ui.xml; }
 ad_up(){ local i; for i in $(seq 1 25); do dump; grep -q "Iklan Ujian" ui.xml && return 0; sleep 1; done; return 1; }
 
-ad '{"active":true,"id":"ujian1","title":"Iklan Ujian","text":"Baris **pertama** iklan.\n\nPerenggan kedua.","image":"https://api.tim3.org/ad.png","button_text":"Buka","button_url":"https://t.me/example","skip_after":25,"frequency":"every"}'
+ad '{"active":true,"id":"ujian1","title":"Iklan Ujian","text":"Baris **pertama** iklan.\n\nPerenggan kedua.","image":"https://api.tim3.org/ad.png","button_text":"Buka","button_url":"https://t.me/example","skip_after":45,"frequency":"every"}'
 sleep 6; check "not connected: no ad" gone
 adb shell input tap $POWER; check "connected: the ad comes up" ad_up; shot ad-1-countdown
 echo "  asked for: $(sort ad.log | uniq -c | tr '\n' ' ')"
@@ -88,15 +88,17 @@ check "nothing of the app is in reach behind it" not grep -qE "Stop service|text
 adb shell input keyevent BACK; sleep 1; check "Back does not close it before the time" not gone
 adb shell input tap $CONFIG; sleep 1; check "a tap on the tabs behind it does nothing" not gone
 tap "Close"; sleep 1; check "nor does its button, still counting" not gone
-sleep 24; dump; check "after the countdown the button is free" sh -c "grep -q 'text=\"Close\"' ui.xml"; shot ad-2-closable
+sleep 44; dump; check "after the countdown the button is free" sh -c "grep -q 'text=\"Close\"' ui.xml"; shot ad-2-closable
 tap "Close"; sleep 1; check "Close closes it" gone
 check "and the app is there, on Home, connected" says '"Connected"'; shot ad-3-after
 tap "Config"; check "and can be used" says "Options for Config Iklan"
 tap "Hotspot"; tap "Home"
 
 ad '{"active":true,"id":"ujian2","title":"Iklan Ujian","text":"Tanpa gambar dan pautan.","skip_after":0,"frequency":"every"}'
-adb shell input tap $POWER; sleep 4; adb shell input tap $POWER; sleep 1; adb shell input tap $CONFIG
-check "connecting again, on another tab: the next ad comes over it" ad_up; shot ad-4-over-config
+# The other tab at once: this ad may be closed from the start, and it can come up within a second. A tap that
+# arrives after it lands beside it, which closes it, and the test then looked for an ad that had been there.
+: > ad.log; adb shell input tap $POWER; sleep 4; adb shell "input tap $POWER; input tap $CONFIG"
+check "connecting again, on another tab: the next ad comes over it" ad_up; shot ad-4-over-config; echo "  asked for: $(sort ad.log | uniq -c | tr '\n' ' ')"
 check "nothing of that tab is in reach" not grep -q "Options for Config Iklan" ui.xml
 tap "Close"; sleep 1; check "closed at once when it has no countdown" gone; check "the tab under it is as it was" says "Options for Config Iklan"
 tap "Home"
