@@ -38,6 +38,9 @@ class TetherHelper(context: Context) : ITetherHelper.Stub() {
     private var isDebuggingKept = false
 
     @Volatile
+    private var isDeveloperTurnedOff = false
+
+    @Volatile
     private var session: TetherSession? = null
     private var callback: ITetherCallback? = null
 
@@ -102,8 +105,9 @@ class TetherHelper(context: Context) : ITetherHelper.Stub() {
         session?.look(phoneNetwork)
     }
 
-    override fun keepDebugging() {
-        isDebuggingKept = true
+    override fun atTheEnd(keepDebugging: Boolean, turnDeveloperOff: Boolean) {
+        isDebuggingKept = keepDebugging
+        isDeveloperTurnedOff = turnDeveloperOff
     }
 
     override fun stop() {
@@ -158,7 +162,8 @@ class TetherHelper(context: Context) : ITetherHelper.Stub() {
      * may not. adbd ends this process along with itself, so USB debugging goes last.
      */
     private fun turnOffDebugging() {
-        for (setting in listOf(DebugSwitch.WIRELESS, Settings.Global.ADB_ENABLED)) {
+        val developer = listOfNotNull(DebugSwitch.DEVELOPER.takeIf { isDeveloperTurnedOff })
+        for (setting in developer + listOf(DebugSwitch.WIRELESS, Settings.Global.ADB_ENABLED)) {
             runCatching {
                 ProcessBuilder("/system/bin/settings", "put", "global", setting, "0").start()
                     .waitFor(SETTING_MS, TimeUnit.MILLISECONDS)

@@ -83,7 +83,7 @@ internal object EmbeddedBootstrap {
             reach(context.applicationContext).use { client ->
                 if (isSharing || DebugSwitch.isRefused()) return@use
                 try {
-                    client.shell(DebugSwitch.SHELL_OFF)
+                    client.shell(DebugSwitch.shellOff(context.applicationContext))
                 } catch (_: IOException) {
                     // As it should be: adbd is gone.
                 }

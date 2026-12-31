@@ -36,6 +36,23 @@ class HomeStateTest {
     }
 
     @Test
+    fun ping_whileCheckingAndWithoutInternet() {
+        assertEquals(PingState.Testing, pingState(ConnectPhase.CHECKING, MainStatus.Connecting))
+        assertEquals(PingState.Failed(""), pingState(ConnectPhase.NO_INTERNET, MainStatus.Connected))
+        assertEquals(PingState.Failed("timeout"), pingState(ConnectPhase.NO_INTERNET, tested(-1, error = "timeout")))
+        assertEquals(PingState.Testing, pingState(ConnectPhase.NO_INTERNET, MainStatus.Testing))
+    }
+
+    @Test
+    fun ping_colourFollowsTheDelay() {
+        assertEquals(PingQuality.GOOD, pingQuality(0))
+        assertEquals(PingQuality.GOOD, pingQuality(300))
+        assertEquals(PingQuality.FAIR, pingQuality(301))
+        assertEquals(PingQuality.FAIR, pingQuality(800))
+        assertEquals(PingQuality.SLOW, pingQuality(801))
+    }
+
+    @Test
     fun ping_ofAnEndedConnectionIsNotShown() {
         assertEquals(PingState.None, pingState(ConnectPhase.IDLE, tested(42)))
     }

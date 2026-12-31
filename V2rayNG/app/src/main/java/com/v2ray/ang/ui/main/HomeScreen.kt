@@ -2,6 +2,11 @@ package com.v2ray.ang.ui.main
 
 import android.text.format.DateFormat
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +24,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -29,10 +35,13 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -54,6 +63,7 @@ import com.v2ray.ang.hotspot.TetherPhase
 import com.v2ray.ang.ui.TetherViewModel
 import com.v2ray.ang.ui.compose.GlowFrom
 import com.v2ray.ang.ui.compose.glowCard
+import com.v2ray.ang.ui.compose.pingGoodColor
 import java.util.Date
 
 internal val SCREEN_MAX_WIDTH = 480.dp
@@ -202,14 +212,17 @@ private fun ConnectionText(phase: ConnectPhase, connectedSince: Long?) {
     val title = stringResource(
         when (phase) {
             ConnectPhase.IDLE -> R.string.connection_not_connected
-            ConnectPhase.CONNECTING -> R.string.tim3_connection_connecting
+            ConnectPhase.CONNECTING, ConnectPhase.CHECKING -> R.string.tim3_connection_connecting
             ConnectPhase.CONNECTED -> R.string.tim3_home_connected
+            ConnectPhase.NO_INTERNET -> R.string.tim3_home_no_internet
             ConnectPhase.FAILED -> R.string.tim3_home_failed
         }
     )
     val detail = when (phase) {
         ConnectPhase.IDLE -> stringResource(R.string.tim3_home_tap_connect)
         ConnectPhase.CONNECTING -> stringResource(R.string.tim3_home_tap_cancel)
+        ConnectPhase.CHECKING -> stringResource(R.string.tim3_home_checking)
+        ConnectPhase.NO_INTERNET -> stringResource(R.string.tim3_home_no_internet_hint)
         ConnectPhase.FAILED -> stringResource(R.string.tim3_home_tap_retry)
         // The time it began, not a running clock: that would draw the screen again every second.
         ConnectPhase.CONNECTED -> if (connectedSince == null) stringResource(R.string.tim3_home_tap_disconnect) else {
@@ -226,66 +239,117 @@ private fun ConnectionText(phase: ConnectPhase, connectedSince: Long?) {
             style = MaterialTheme.typography.titleLarge,
             color = when (phase) {
                 ConnectPhase.CONNECTED -> MaterialTheme.colorScheme.primary
-                ConnectPhase.FAILED -> MaterialTheme.colorScheme.error
+                ConnectPhase.FAILED, ConnectPhase.NO_INTERNET -> MaterialTheme.colorScheme.error
                 else -> MaterialTheme.colorScheme.onSurface
             },
         )
-        Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            text = detail,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
-/** The last test's result; a tap tests again. Never tests by itself. */
+private const val PING_FADE_MS = 220
+private const val PING_SWEEP_MS = 2_500
+private const val PING_SWEEP_WAITING = 0.9f
+private const val PING_DONE_MS = 260
+
+/**
+ * The last test's result; a tap tests again. Once after connecting it is tested by itself, never later.
+ *
+ * Battery: while testing, a light runs through once and waits; the text only fades over. Then all is still.
+ */
 @Composable
 private fun PingButton(state: PingState, onTest: () -> Unit) {
     val isEnabled = state is PingState.Ready || state is PingState.Delay || state is PingState.Failed
-    val text = when (state) {
-        PingState.None -> stringResource(R.string.tim3_home_no_ping)
-        PingState.Ready -> stringResource(R.string.tim3_home_check_ping)
-        PingState.Testing -> stringResource(R.string.connection_test_testing)
-        is PingState.Progress -> stringResource(R.string.connection_running_task_left, state.left)
-        is PingState.Delay -> stringResource(R.string.server_test_delay_value, state.millis)
-        is PingState.Failed -> stringResource(R.string.connection_test_fail)
+    val isTesting = state is PingState.Testing
+    val scheme = MaterialTheme.colorScheme
+    val sweep = remember { Animatable(0f) }
+    val sweepAlpha = remember { Animatable(0f) }
+    LaunchedEffect(isTesting) {
+        if (isTesting) {
+            sweep.snapTo(0f)
+            sweepAlpha.snapTo(1f)
+            sweep.animateTo(PING_SWEEP_WAITING, tween(PING_SWEEP_MS, easing = LinearOutSlowInEasing))
+        } else if (sweepAlpha.value > 0f) {
+            sweep.animateTo(1f, tween(PING_DONE_MS))
+            sweepAlpha.animateTo(0f, tween(PING_DONE_MS))
+        }
     }
-    val detail = when (state) {
-        is PingState.Delay -> state.place
-        is PingState.Failed -> state.reason.ifBlank { null }
-        else -> null
+    val dot = when (state) {
+        is PingState.Delay -> when (pingQuality(state.millis)) {
+            PingQuality.GOOD -> pingGoodColor()
+            PingQuality.FAIR -> scheme.primary
+            PingQuality.SLOW -> scheme.error
+        }
+
+        is PingState.Failed -> scheme.error
+        PingState.Testing -> scheme.primary
+        else -> scheme.outline
     }
     val testLabel = stringResource(R.string.connection_test_pending)
     Box(
         Modifier
             .heightIn(min = 48.dp)
+            // A result must not change the button's size.
+            .widthIn(min = 136.dp)
             .clip(CircleShape)
             .clickable(enabled = isEnabled, role = Role.Button, onClickLabel = testLabel, onClick = onTest)
             .padding(vertical = 4.dp)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+            .clip(CircleShape)
+            .drawBehind {
+                if (sweepAlpha.value > 0f) {
+                    drawRect(scheme.primary, size = Size(size.width * sweep.value, size.height), alpha = 0.18f * sweepAlpha.value)
+                }
+            }
+            .border(1.dp, scheme.outlineVariant, CircleShape)
             .padding(horizontal = 18.dp, vertical = 9.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge,
-            color = when {
-                state is PingState.Failed -> MaterialTheme.colorScheme.error
-                isEnabled -> MaterialTheme.colorScheme.onSurface
-                else -> MaterialTheme.colorScheme.onSurfaceVariant
-            },
-        )
+        Crossfade(targetState = state to dot, animationSpec = tween(PING_FADE_MS), label = "ping") { (shown, dotColor) ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                Box(Modifier.size(8.dp).background(dotColor, CircleShape))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = pingText(shown),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (shown is PingState.None || shown is PingState.Progress) scheme.onSurfaceVariant else scheme.onSurface,
+                )
+            }
+        }
     }
     // Always there, so that a result does not move the tiles below.
     Box(Modifier.heightIn(min = 24.dp)) {
+        val detail = when (state) {
+            is PingState.Delay -> state.place
+            is PingState.Failed -> state.reason.ifBlank { null }
+            else -> null
+        }
         if (detail != null) {
             Text(
                 text = detail,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = scheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
     }
+}
+
+@Composable
+private fun pingText(state: PingState): String = when (state) {
+    PingState.None -> stringResource(R.string.tim3_home_no_ping)
+    PingState.Ready -> stringResource(R.string.tim3_home_check_ping)
+    PingState.Testing -> stringResource(R.string.connection_test_testing)
+    is PingState.Progress -> stringResource(R.string.connection_running_task_left, state.left)
+    is PingState.Delay -> stringResource(R.string.server_test_delay_value, state.millis)
+    is PingState.Failed -> stringResource(R.string.tim3_home_check_again)
 }
 
 @Composable

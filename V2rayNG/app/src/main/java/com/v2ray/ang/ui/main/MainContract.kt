@@ -30,7 +30,7 @@ data class MainUiState(
     val selectedGroupId: String = "",
     val selectedGuid: String? = null,
     val isRunning: Boolean = false,
-    /** TIM3Ray: what the connect button shows; [isRunning] is true exactly in [ConnectPhase.CONNECTED]. */
+    /** TIM3Ray: what the connect button shows; [isRunning] is its [ConnectPhase.isRunning]. */
     val connectPhase: ConnectPhase = ConnectPhase.IDLE,
     val isTesting: Boolean = false,
     val status: MainStatus = MainStatus.Disconnected,

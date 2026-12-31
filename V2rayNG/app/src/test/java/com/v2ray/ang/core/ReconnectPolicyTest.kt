@@ -2,7 +2,9 @@ package com.v2ray.ang.core
 
 import com.v2ray.ang.core.ReconnectPolicy.NetworkEvent
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class ReconnectPolicyTest {
@@ -77,5 +79,14 @@ class ReconnectPolicyTest {
         assertEquals(NetworkEvent.HANDOVER, ReconnectPolicy.classifyAvailable("cell", "wifi", lostSinceAvailable = true))
         assertEquals(NetworkEvent.REGAINED, ReconnectPolicy.classifyAvailable("cell", "cell", lostSinceAvailable = true))
         assertEquals(NetworkEvent.UNCHANGED, ReconnectPolicy.classifyAvailable("cell", "cell", lostSinceAvailable = false))
+    }
+
+    @Test
+    fun aChangeOfSignal_isNotToldToAndroidAgain() {
+        assertFalse(ReconnectPolicy.announcesAgain("wifi", "wifi", 29))
+        assertTrue(ReconnectPolicy.announcesAgain("wifi", "cell", 29))
+        assertTrue(ReconnectPolicy.announcesAgain(null, "wifi", 36))
+        // Android 9 does not pass the capabilities on by itself
+        assertTrue(ReconnectPolicy.announcesAgain("wifi", "wifi", 28))
     }
 }

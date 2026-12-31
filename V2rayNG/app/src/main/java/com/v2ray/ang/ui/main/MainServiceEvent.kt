@@ -4,7 +4,11 @@ import com.v2ray.ang.dto.ConnectionTestResult
 import com.v2ray.ang.dto.RealPingResult
 
 sealed class MainServiceEvent {
-    data object StateRunning : MainServiceEvent()
+    /** TIM3Ray: the VPN is up. [works]: whether its last test came through, null when there was none yet. */
+    data class StateRunning(val works: Boolean?) : MainServiceEvent()
+
+    /** TIM3Ray: the running VPN began or stopped to carry traffic. */
+    data class TunnelChanged(val works: Boolean) : MainServiceEvent()
     data object StateNotRunning : MainServiceEvent()
 
     /** TIM3Ray: the service is starting (or restarting) and has not reported a connection yet. */

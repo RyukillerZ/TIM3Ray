@@ -55,9 +55,14 @@ class MainRepository(
             val safeIntent = intent ?: return
             val requestId = safeIntent.getStringExtra(MessageHelper.EXTRA_REQUEST_ID).orEmpty()
             val event = when (safeIntent.getIntExtra("key", 0)) {
-                AppConfig.MSG_STATE_RUNNING ->
-                    if (safeIntent.getStringExtra("content") == AppConfig.TIM3_STATE_STARTING) MainServiceEvent.StateStarting
-                    else MainServiceEvent.StateRunning
+                AppConfig.MSG_STATE_RUNNING -> when (safeIntent.getStringExtra("content")) {
+                    AppConfig.TIM3_STATE_STARTING -> MainServiceEvent.StateStarting
+                    AppConfig.TIM3_STATE_UNCHECKED -> MainServiceEvent.StateRunning(works = null)
+                    AppConfig.TIM3_STATE_NO_TRAFFIC -> MainServiceEvent.StateRunning(works = false)
+                    else -> MainServiceEvent.StateRunning(works = true)
+                }
+                AppConfig.MSG_TIM3_TUNNEL ->
+                    MainServiceEvent.TunnelChanged(works = safeIntent.getStringExtra("content") != AppConfig.TIM3_STATE_NO_TRAFFIC)
                 AppConfig.MSG_TIM3_STARTING -> MainServiceEvent.StateStarting
                 AppConfig.MSG_STATE_NOT_RUNNING -> MainServiceEvent.StateNotRunning
                 AppConfig.MSG_STATE_START_SUCCESS -> MainServiceEvent.StateStartSuccess

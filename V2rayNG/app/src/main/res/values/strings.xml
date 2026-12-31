@@ -24,7 +24,7 @@
     <string name="toast_services_start">Starting service</string>
     <string name="toast_services_stop">Stopping service</string>
     <string name="toast_services_success">Service started successfully</string>
-    <string name="toast_services_failure">Failed to start service</string>
+    <string name="toast_services_failure">Could not start the VPN</string>
 
     <!--ServerActivity-->
     <string name="title_server">Config</string>
@@ -711,7 +711,7 @@
     <string name="tim3_notification_action_restart">Restart</string>
     <string name="tim3_notification_used">Used %1$s</string>
     <string name="tim3_notification_direct">Direct %1$s</string>
-    <string name="tim3_notification_idle">Connected, no traffic right now</string>
+    <string name="tim3_notification_idle">VPN on, no traffic right now</string>
     <string name="tim3_title_easy_dns">DNS</string>
     <string name="tim3_easy_dns_custom">Custom (set in the DNS fields below)</string>
     <string name="tim3_site_rule_menu">Choose a route for a website</string>
@@ -744,7 +744,7 @@
     <string name="tim3_tether_mode_vpn">Full VPN</string>
     <string name="tim3_tether_mode_vpn_summary">Every device and every app on your hotspot uses this VPN.</string>
     <string name="tim3_tether_mode_direct">Direct</string>
-    <string name="tim3_tether_mode_direct_summary">Kongsi data telefon terus, tanpa VPN. Ikut pelan data anda.</string>
+    <string name="tim3_tether_mode_direct_summary">Shares the phone\'s own internet, without the VPN. It uses your data plan.</string>
     <string name="tim3_tether_start">Turn on hotspot</string>
     <string name="tim3_tether_stop">Turn off</string>
     <string name="tim3_tether_state_off">Off</string>
@@ -790,14 +790,19 @@
     <string name="tim3_tether_open_usb_summary">Tap here, turn it on, then come back: the hotspot starts by itself. If it is on already, turn on Wireless debugging instead.</string>
     <string name="tim3_tether_keep_debugging">Keep USB debugging on</string>
     <string name="tim3_tether_keep_debugging_summary">This phone lets TIM3Ray turn USB debugging off, but not on. Keep it on to start the hotspot with one tap. If a bank app complains, turn this off, and USB debugging too in Developer options.</string>
+    <string name="tim3_tether_off_title">When the hotspot turns off, also turn off</string>
+    <string name="tim3_tether_off_usb">USB debugging only</string>
+    <string name="tim3_tether_off_usb_summary">Developer options stay on, as you have them.</string>
+    <string name="tim3_tether_off_both">USB debugging and Developer options</string>
+    <string name="tim3_tether_off_both_summary">For bank apps that do not open while Developer options are on. The hotspot still turns on with one tap.</string>
     <string name="tim3_tether_open_about">Open About phone</string>
     <string name="tim3_tether_open_about_summary">Tap Build number 7 times to turn on Developer options</string>
     <string name="tim3_tether_search_blocked">Android does not let TIM3Ray look for the pairing dialog. In the app settings that open, tap Permissions and allow the local network (Nearby devices), then tap Set up again.</string>
     <string name="tim3_tether_guide">Bank apps and restarts</string>
-    <string name="tim3_tether_guide_bank">Bank apps: the hotspot needs USB debugging, which many bank apps refuse. TIM3Ray turns it on with the hotspot and off again with it, so turn the hotspot off here before you open a bank app.</string>
+    <string name="tim3_tether_guide_bank">Bank apps: the hotspot needs USB debugging, which many bank apps refuse. TIM3Ray turns it on with the hotspot and off again with it, so turn the hotspot off here before you open a bank app. If the bank app still refuses, choose above to turn off Developer options too. If a bank app also refuses a VPN, disconnect it first.</string>
     <string name="tim3_tether_guide_bank_by_hand">Bank apps: the hotspot needs USB debugging, which many bank apps refuse. On this phone you turn it on yourself, and TIM3Ray turns it off together with the hotspot unless you choose to keep it on above.</string>
     <string name="tim3_tether_guide_restart">After the phone restarts: join a Wi-Fi and tap Turn on hotspot once. If Android asks to allow wireless debugging, tap Allow. After that no Wi-Fi is needed until the next restart. If you do not use the hotspot for a week, Android may ask you to set it up again.</string>
-    <string name="tim3_tether_guide_restart_17">After the phone restarts: join a Wi-Fi, turn on Wireless debugging in Developer options and tap Turn on hotspot once. After that no Wi-Fi is needed until the next restart. If you do not use the hotspot for a week, Android may ask you to set it up again.</string>
+    <string name="tim3_tether_guide_restart_17">After the phone restarts: join a Wi-Fi and tap Turn on hotspot. If it asks for Wireless debugging, tap the button that appears, turn it on and come back. After that no Wi-Fi is needed until the next restart. If you do not use the hotspot for a week, Android may ask you to set it up again.</string>
     <string name="tim3_tether_guide_xiaomi">Xiaomi, Redmi and POCO: also turn on \"USB debugging (Security settings)\" in Developer options before the setup.</string>
     <string name="tim3_tether_guide_samsung">Samsung: if USB debugging cannot be turned on, turn off Settings &gt; Security and privacy &gt; Auto Blocker.</string>
     <string name="tim3_tether_guide_oppo">OPPO, realme and OnePlus: also turn on \"Disable permission monitoring\" in Developer options before the setup.</string>
@@ -828,6 +833,10 @@
     <string name="tim3_home_tap_cancel">Tap again to cancel</string>
     <string name="tim3_home_tap_disconnect">Tap to disconnect</string>
     <string name="tim3_home_tap_retry">Tap to try again</string>
+    <string name="tim3_home_checking">Checking that this config works…</string>
+    <string name="tim3_home_no_internet">No internet</string>
+    <string name="tim3_home_no_internet_hint">Check your phone\'s data, or try another config.</string>
+    <string name="tim3_home_check_again">Check again</string>
     <string name="tim3_home_since">Since %1$s</string>
     <string name="tim3_home_no_ping">No ping yet</string>
     <string name="tim3_home_check_ping">Check ping</string>

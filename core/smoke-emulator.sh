@@ -141,7 +141,7 @@ run_link(){ # name link probe-path
     printf 'OK   %-4s VPN up, request crossed the tunnel (reply to emulator: %s)\n' "$name" "${body:-none}"
     echo "  screen: $(screen_text)"
     # the bar must follow the service (a toast can cover the first look at a slow, just-installed app)
-    check "$name: the main screen says Connected" bar_says "Check ping" 10
+    check "$name: the main screen says Connected" bar_says '"Connected"' 10
   else
     fail=1
     printf 'FAIL %-4s VPN interface=%s  request reached target=%s\n' "$name" "$up" "$got"
@@ -706,7 +706,7 @@ connect_button_case(){
   tap_text "Start service" || echo "  (no Start button)"
   local text; check "button: says Connecting while the login runs" bar_says "Connecting…" 4
   shot button-1-connecting
-  check "button: Connected once the login is done" bar_says "Check ping" 12
+  check "button: Connected once the login is done" bar_says '"Connected"' 12
   shot button-2-connected
   tap_text "Stop service"; check "button: Not connected after Stop" bar_says "Not connected" 10
   # cancel: the button is Stop while connecting
@@ -716,7 +716,7 @@ connect_button_case(){
   sleep 15
   check "button: a cancelled start stays off (no late connect)" sh -c "! adb shell ip -o link 2>/dev/null | grep -qE '^[0-9]+: tun[0-9]+'"
   # the VPN process killed from outside while the app is in the background: the screen must not keep saying Connected
-  tap_text "Start service"; wait_until 20 bar_says "Check ping" 1
+  tap_text "Start service"; wait_until 20 bar_says '"Connected"' 1
   adb shell input keyevent KEYCODE_HOME; sleep 1
   vpn_pid(){ adb shell ps -A -o PID,ARGS 2>/dev/null | tr -d '\r' | awk -v n="$PKG:daemon" 'index($2,n)==1{print $1; exit}'; }
   local dp; dp=$(vpn_pid)
@@ -725,8 +725,8 @@ connect_button_case(){
   adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 3
   text=$(screen_text)
   echo "  VPN process killed (pid ${dp:-none}, now ${dp2:-none}); screen: $(echo "$text" | cut -c1-160)"
-  if tun_up; then check "button: Android restarted the VPN and the screen follows" bar_says "Check ping" 15
-  else check "button: after the VPN process dies the screen stops saying Connected" sh -c "! echo \"\$1\" | grep -q 'Check ping'" _ "$text"; fi
+  if tun_up; then check "button: Android restarted the VPN and the screen follows" bar_says '"Connected"' 15
+  else check "button: after the VPN process dies the screen stops saying Connected" sh -c "! echo \"\$1\" | grep -qF '\"Connected\"'" _ "$text"; fi
   as_stop; sleep 1
 
   # battery: neither waiting for a connection nor having one keeps the screen drawing
@@ -734,7 +734,7 @@ connect_button_case(){
   adb shell am force-stop $PKG; adb shell am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity >/dev/null 2>&1; sleep 4
   tap_text "Start service"; sleep 6; frames_reset; sleep 3   # the touch and the "Starting service" message are over
   local spin; spin=$(frames); shot button-3-connecting
-  wait_until 30 tun_up; bar_says "Check ping" 12; sleep 8   # login and the success toast are over
+  wait_until 30 tun_up; bar_says '"Connected"' 12; sleep 8   # login and the success toast are over
   shot button-4-still
   frames_reset; sleep 15
   local still; still=$(frames)
@@ -743,6 +743,45 @@ connect_button_case(){
   check "battery: the connected main screen draws nothing (15 s)" sh -c "[ \"${still:-99}\" -le 2 ]"
   tap_text "Stop service"; sleep 3
   animations 0
+  as_stop
+}
+
+# A config that starts but carries nothing must not be called connected, and says so again once it works.
+no_internet_case(){
+  fresh_app
+  local seen="" i text=""
+  # 1) the server refuses this user
+  open_link "vless://99999999-2222-4333-8444-555555555555@$ADDR:$PA?$WSQ#smoke-dead"
+  wait_until 30 tun_up
+  for i in $(seq 1 14); do text=$(screen_text); echo "$text" | grep -qF '"Connected"' && seen=yes; echo "$text" | grep -qF '"No internet"' && break; done
+  shot no-internet
+  check "a config that does not work: Home says No internet" sh -c "echo \"\$1\" | grep -qF 'No internet'" _ "$text"
+  check "a config that does not work: Home never said Connected" [ -z "$seen" ]
+  check "a config that does not work: the VPN is still up, to stop it or test again" sh -c "echo \"\$1\" | grep -qF 'Check again'" _ "$text"
+  as_stop
+  # 2) a server that is away and comes back: nobody taps anything
+  open_link "vless://$U@$ADDR:18877?type=tcp&security=none&encryption=none#smoke-away"
+  wait_until 30 tun_up; check "server away: Home says No internet" bar_says '"No internet"' 14
+  python3 - 18877 $PA <<'PY' & local fwd=$!
+import socket, sys, threading
+s = socket.create_server(("0.0.0.0", int(sys.argv[1])), backlog=50)
+def pipe(a, b):
+    try:
+        while d := a.recv(65536): b.sendall(d)
+    except OSError: pass
+    for x in (a, b):
+        try: x.shutdown(2)
+        except OSError: pass
+while True:
+    c, _ = s.accept(); o = socket.create_connection(("127.0.0.1", int(sys.argv[2])))
+    for x in ((c, o), (o, c)): threading.Thread(target=pipe, args=x, daemon=True).start()
+PY
+  local t0; t0=$(date +%s)
+  check "server back: Home says Connected by itself" bar_says '"Connected"' 45
+  echo "  back after about $(( $(date +%s) - t0 )) s"; shot no-internet-back
+  # 3) and it goes away while connected: the next test says so, by a tap or by the app's own check
+  kill $fwd; sleep 1; tap_text " ms" || tap_exact "Check ping"
+  check "server gone while connected: a ping says No internet" bar_says '"No internet"' 14
   as_stop
 }
 
@@ -868,6 +907,7 @@ ssh_key_case(){
 }
 adb root >/dev/null 2>&1; sleep 3; adb wait-for-device
 connect_button_case
+no_internet_case
 notification_case
 rules_dns_case
 ssh_key_case
@@ -908,7 +948,7 @@ PY
   check "promo: pops after connecting" promo_seen 30
   shot promo-2-after-connect
   # it has to be closed before the app can be used: nothing behind it can be reached
-  check "promo: the screen behind it is out of reach" sh -c "! (adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml) | grep -qE 'Stop service|Check ping'"
+  check "promo: the screen behind it is out of reach" sh -c "! (adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml) | grep -qE 'Stop service|text="Connected"'"
   [ -n "$tab_xy" ] && adb shell input tap $tab_xy; sleep 1
   local cdir=/data/data/$PKG/cache/tim3-promo cached=""
   if [ "$img" = 1 ]; then
@@ -922,7 +962,7 @@ PY
     check "promo: picture saved once in the app cache (one file)" sh -c "[ \$(adb shell 'ls $cdir 2>/dev/null' | tr -d '\r' | grep -c '\.img\$') = 1 ]"
   fi
   sleep $((skip + 2)); tap_text "Close"; sleep 2
-  check "promo: a tap beside it did not reach the app (still on Home)" bar_says "Check ping" 4
+  check "promo: a tap beside it did not reach the app (still on Home)" bar_says '"Connected"' 4
   check "promo: Close closes it" sh -c "! (adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml) | grep -qF '$word'"
   # reconnect inside the same screen session (one-tap link again = restart on the selected server)
   adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$enc&connect=1' $PKG" >/dev/null 2>&1

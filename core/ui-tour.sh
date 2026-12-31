@@ -136,8 +136,9 @@ adb shell input tap $XY; wait $REC; adb pull /sdcard/on.mp4 "$OUT/on.mp4" >/dev/
 check "the VPN is up" tun; sleep 4; shot 13-home-on
 check "it says since when" says "Since "
 check "connected: nothing is drawn" still 15 0
-check "Check ping is offered" says "Check ping"
-B1=$(bounds "Block ads"); tap "Check ping"; sleep 8; shot 14-ping; echo "  after the test: $(screen | cut -c1-240)"
+check "it says Connected" says '"Connected"'
+check "the ping is there without a tap" says ' ms"'
+B1=$(bounds "Block ads"); tap " ms"; sleep 1; shot 14a-pinging; sleep 7; shot 14-ping; echo "  after the test: $(screen | cut -c1-240)"
 check "the result does not move the tiles" [ "$B1" = "$(bounds "Block ads")" ]
 # the tiles while they are in use: each choice reaches the running VPN
 web(){ adb shell "printf 'GET / HTTP/1.0\r\nHost: $1\r\n\r\n' | nc -w 6 93.184.215.14 80" 2>/dev/null | grep -q "HTTP/1"; }

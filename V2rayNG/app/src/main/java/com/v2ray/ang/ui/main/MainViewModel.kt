@@ -137,20 +137,21 @@ class MainViewModel(
 
     private fun handleServiceEvent(event: MainServiceEvent) {
         when (event) {
-            MainServiceEvent.StateRunning -> {
-                onConnectEvent(ConnectPhasePolicy.Event.CONNECTED, clearTestingText = false)
+            is MainServiceEvent.StateRunning -> {
+                onTunnel(event.works)
                 readConnectedSince()
                 // The VPN is already on (screen opened while connected, or the tunnel came back):
                 // the promo can be fetched through it now. Once per screen session.
                 requestPromo(PromoSession.Event.VPN_RUNNING)
                 countPhoneIfDue()
             }
+            is MainServiceEvent.TunnelChanged -> if (uiState.value.isRunning) onTunnel(event.works)
             MainServiceEvent.StateNotRunning -> onConnectEvent(ConnectPhasePolicy.Event.NOT_RUNNING, clearTestingText = false)
             MainServiceEvent.StateStarting -> onConnectEvent(ConnectPhasePolicy.Event.STARTING)
             MainServiceEvent.ServiceAbsent -> onConnectEvent(ConnectPhasePolicy.Event.SERVICE_ABSENT, clearTestingText = false)
             MainServiceEvent.StateStartSuccess -> {
-                toastSuccess(R.string.toast_services_success)
-                onConnectEvent(ConnectPhasePolicy.Event.CONNECTED)
+                onConnectEvent(ConnectPhasePolicy.Event.STARTED)
+                beginCheck()
                 _uiState.update { it.copy(connectedSince = it.connectedSince ?: System.currentTimeMillis()) }
                 // A new connect: the promo may show again (its frequency rule still decides).
                 requestPromo(PromoSession.Event.NEW_CONNECT)
@@ -179,7 +180,7 @@ class MainViewModel(
             MainServiceEvent.ServerSwitched -> refreshSelectedGuid()
             is MainServiceEvent.MeasureDelayResult -> {
                 if (!uiState.value.isRunning) return
-                _uiState.update { it.copy(isTesting = false, status = MainStatus.ConnectionTest(event.result)) }
+                onPingResult(event.result)
             }
 
             is MainServiceEvent.MeasureConfigSuccess -> {
@@ -204,9 +205,7 @@ class MainViewModel(
                 }
             }
 
-            is MainServiceEvent.MeasureDelayCancelled -> {
-                //if (testRequests.completeCurrent(event.requestId)) resetTestStatus()
-            }
+            is MainServiceEvent.MeasureDelayCancelled -> onPingCancelled()
 
             is MainServiceEvent.MeasureConfigCancelled -> {
                 if (testRequests.completeBulk(event.requestId) != null) {
@@ -1255,7 +1254,8 @@ class MainViewModel(
     private fun onConnectEvent(event: ConnectPhasePolicy.Event, clearTestingText: Boolean = true) {
         val before = _uiState.value.connectPhase
         val phase = ConnectPhasePolicy.next(before, event, SystemClock.elapsedRealtime() - connectingSince)
-        val running = phase == ConnectPhase.CONNECTED
+        val running = phase.isRunning
+        if (phase != ConnectPhase.CHECKING) endCheck()
         if (!running || clearTestingText) testRequests.invalidateCurrent()
         if (phase != ConnectPhase.CONNECTING) {
             connectingJob?.cancel()
@@ -1271,6 +1271,73 @@ class MainViewModel(
                 isTesting = testRequests.isTesting,
                 status = if (!clearTestingText && before == phase) state.status else statusFor(phase)
             )
+        }
+    }
+
+    // ── TIM3Ray: is the config carrying anything? One request right after connecting, none of our own later. ──
+    private var checkJob: Job? = null
+    private var checkTries = 0
+    private var checkBegan = 0L
+
+    private fun beginCheck() {
+        checkTries = 0
+        check(afterMs = 0L)
+    }
+
+    private fun check(afterMs: Long) {
+        checkJob?.cancel()
+        checkJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(afterMs)
+            checkTries++
+            checkBegan = SystemClock.elapsedRealtime()
+            dataSource.testCurrentServerRealPing(AppConfig.TIM3_CONNECT_CHECK)
+            kotlinx.coroutines.delay(ConnectPhasePolicy.CHECK_LIMIT_MS)
+            onConnectEvent(ConnectPhasePolicy.Event.NO_TRAFFIC)
+        }
+    }
+
+    private fun endCheck() {
+        checkJob?.cancel()
+        checkJob = null
+    }
+
+    /** What the service knows about the tunnel; null: nobody has looked yet, so this screen does. */
+    private fun onTunnel(works: Boolean?) {
+        val before = _uiState.value.connectPhase
+        // This screen's own check may still try again; it decides.
+        if (works == false && before == ConnectPhase.CHECKING) return
+        onConnectEvent(
+            when (works) {
+                null -> ConnectPhasePolicy.Event.UNCHECKED
+                true -> ConnectPhasePolicy.Event.WORKS
+                false -> ConnectPhasePolicy.Event.NO_TRAFFIC
+            },
+            clearTestingText = false,
+        )
+        if (works == null && !before.isRunning) beginCheck()
+    }
+
+    private fun onPingResult(result: ConnectionTestResult) {
+        val works = result.delayMillis >= 0
+        val isCheck = _uiState.value.connectPhase == ConnectPhase.CHECKING
+        val took = SystemClock.elapsedRealtime() - checkBegan
+        if (isCheck && !works && ConnectPhasePolicy.checksAgain(checkTries, took)) {
+            return check(ConnectPhasePolicy.CHECK_AGAIN_AFTER_MS)
+        }
+        onConnectEvent(if (works) ConnectPhasePolicy.Event.WORKS else ConnectPhasePolicy.Event.NO_TRAFFIC, clearTestingText = false)
+        // The test of a whole list has the line to itself.
+        if (testRequests.bulk == null) _uiState.update { it.copy(isTesting = false, status = MainStatus.ConnectionTest(result)) }
+    }
+
+    /** The core was reloading, or the VPN stopped: there will be no answer. */
+    private fun onPingCancelled() {
+        val state = _uiState.value
+        when {
+            state.connectPhase != ConnectPhase.CHECKING ->
+                if (state.status == MainStatus.Testing) _uiState.update { it.copy(isTesting = testRequests.isTesting, status = statusFor(it.connectPhase)) }
+
+            ConnectPhasePolicy.checksAgain(checkTries, tookMs = null) -> check(ConnectPhasePolicy.CHECK_AGAIN_AFTER_MS)
+            else -> onConnectEvent(ConnectPhasePolicy.Event.NO_TRAFFIC)
         }
     }
 
@@ -1290,8 +1357,8 @@ class MainViewModel(
 
     private fun statusFor(phase: ConnectPhase): MainStatus = when (phase) {
         ConnectPhase.IDLE -> MainStatus.Disconnected
-        ConnectPhase.CONNECTING -> MainStatus.Connecting
-        ConnectPhase.CONNECTED -> MainStatus.Connected
+        ConnectPhase.CONNECTING, ConnectPhase.CHECKING -> MainStatus.Connecting
+        ConnectPhase.CONNECTED, ConnectPhase.NO_INTERNET -> MainStatus.Connected
         ConnectPhase.FAILED -> MainStatus.StartFailed
     }
 

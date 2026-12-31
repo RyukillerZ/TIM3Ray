@@ -109,7 +109,7 @@ tap_later(){ dump; local xy; xy=$(python3 ui.py "$1") || return 1; r "echo $xy >
 # Android 11 names the switch after its state
 wireless_switch(){ if [ "${SDK:-0}" = 30 ]; then tap "Off"; else tap "Use wireless debugging"; fi; }
 off_clean(){ not hotspot_on && not helper_up && not testtun_up; }
-choose_direct(){ tap "Kongsi data telefon terus"; sleep 1; }
+choose_direct(){ tap "Shares the phone's own internet"; sleep 1; }
 turn_on(){ tap "Turn on hotspot"; sleep 2; back 60; }
 turn_off(){ tap "Turn off"; sleep 6; back 60; }
 
@@ -123,6 +123,22 @@ vpn_on(){
 vpn_off(){ local b="am broadcast -a $PKG.action.service -p $PKG --ei key 4"
   if [ "${SDK:-33}" -lt 33 ]; then r "$b" >/dev/null 2>&1; else adb shell "$b" >/dev/null 2>&1; fi
   wait_for 20 not tun_up || { echo "FAIL the test could not turn the VPN off"; fail=1; }; }
+
+# A choice further down the hotspot screen
+reach(){ local i; for i in 1 2 3 4 5 6; do seen "$1" && break; adb shell input swipe 160 480 160 260 300; sleep 1; done; tap "$1"; sleep 1; }
+developer(){ adb shell settings get global development_settings_enabled | tr -d '\r'; }
+# What leaves the phone for a device whose own packets start with TTL $1 (Windows 128, phones 64). Plain
+# Android tethering sends them on one lower; TIM3Ray opens the connection itself, so they start at 64.
+ttl_sent(){ local i
+  cli "sh -c 'echo $1 > /proc/sys/net/ipv4/ip_default_ttl'"
+  for i in eth0 wlan0 $IF; do r "rm -f /data/local/tmp/ttl.$i; setsid timeout 12 tcpdump -i $i -c 30 -v -n dst host 10.0.2.2 and '(tcp port $DIRECT or udp port 9999)' >/data/local/tmp/ttl.$i 2>/dev/null &" >/dev/null 2>&1; done
+  sleep 3; get "http://10.0.2.2:$DIRECT/ttl$1" 6 >/dev/null
+  printf "echo tim3 | /system/bin/nc -u -q 1 -W 2 10.0.2.2 9999\n" > udp2.sh; adb push udp2.sh /data/local/tmp/udp2.sh >/dev/null; cli "/system/bin/sh /data/local/tmp/udp2.sh" >/dev/null
+  sleep 10
+  local own out; own=$(r "cat /data/local/tmp/ttl.$IF" | grep -oE "ttl [0-9]+" | sort | uniq -c | xargs); out=$(r "cat /data/local/tmp/ttl.eth0 /data/local/tmp/ttl.wlan0" | grep -oE "ttl [0-9]+" | sort | uniq -c | xargs)
+  echo "  device sends [$own], the phone sends [$out]"
+  cli "sh -c 'echo 64 > /proc/sys/net/ipv4/ip_default_ttl'"
+  echo "$own" | grep -qE "^[0-9]+ ttl $1\$" && echo "$out" | grep -qE "^[0-9]+ ttl 64\$"; }
 
 NS=
 cli(){ r "/data/local/tmp/busybox nsenter --net=/proc/$NS/ns/net $*" 2>&1 | tr -d '\r'; }
@@ -411,6 +427,8 @@ if [ -n "$NOPORT" ]; then # without the parts about the port
   check "Direct: a device joins" join
   check "Direct: its traffic goes past the VPN" wait_for 5 via_direct direct1
   check "Direct: nothing of it goes through the VPN" not grep -q direct1 web.log
+  check "Direct: a computer's traffic (TTL 128) leaves with the phone's TTL 64" ttl_sent 128
+  check "Direct: another phone's traffic (TTL 64) leaves with 64, not 63" ttl_sent 64
   vpn_off; check "Direct: goes on when the VPN is off" wait_for 5 via_direct direct2
   r "kill -9 $(helper_pid)"; check "helper killed: the hotspot is turned off" wait_for 60 not hotspot_on; wait_for 30 off_clean
   open_screen; turn_on; check "and it starts again" wait_for 60 says "Direct ·"
@@ -451,11 +469,22 @@ check "Direct: a device joins" join
 check "Direct: its traffic goes past the VPN" wait_for 3 via_direct direct1
 get "http://93.184.215.14/direct-not-vpn" 5 >/dev/null
 check "Direct: nothing of it goes through the VPN" not grep -q direct-not-vpn web.log
+check "Direct: a computer's traffic (TTL 128) leaves with the phone's TTL 64" ttl_sent 128
+check "Direct: another phone's traffic (TTL 64) leaves with 64, not 63" ttl_sent 64
 vpn_off
 check "Direct: goes on when the VPN is off" wait_for 3 via_direct direct2
 
 # ---- 8b. an Android that lets no app turn USB debugging on: the user does, the rest stays automatic ----
 open_screen; note_new; turn_off; wait_for 30 off_clean
+check "off, as it comes: Developer options stay on" [ "$(developer)" = 1 ]
+# the other choice: Developer options go off too, at once and with every hotspot
+open_screen; reach "USB debugging and Developer options"; shot 8a-both
+check "both chosen: Developer options are off at once" wait_for 5 sh -c '[ "$(adb shell settings get global development_settings_enabled | tr -d "\r")" = 0 ]'
+open_screen; turn_on; check "both: the hotspot still starts with one tap" wait_for 60 says "Direct ·"
+join >/dev/null; check "both: its traffic flows" wait_for 5 via_direct both1
+open_screen; note_new; turn_off; wait_for 30 off_clean
+check "both: USB debugging went off with it" wait_for 10 debugging_off_noted
+check "both: and Developer options are off" [ "$(developer)" = 0 ]
 adb shell setprop debug.tim3.adb.refused 1
 open_screen; tap_later "Turn on hotspot"; note_new; r "echo 25 > /data/local/tmp/guard.next"
 r "setsid sh -c 'sleep 2; settings put global adb_enabled 0' >/dev/null 2>&1 &"; sleep 12; back 90; sleep 4   # the guard is the user's hand here
@@ -472,6 +501,9 @@ check "kept: one tap, the hotspot is on" wait_for 60 says "Direct ·"
 note_new; turn_off; check "kept: off is clean" wait_for 30 off_clean
 sleep 3; check "kept: USB debugging stays on" [ "$(adb shell settings get global adb_enabled | tr -d '\r')$(r "cat $G" | wc -c)" = 10 ]
 adb shell setprop debug.tim3.adb.refused 0
+open_screen; turn_on; wait_for 60 says "Direct ·"; note_new; turn_off; wait_for 30 off_clean
+open_screen; reach "USB debugging only"
+check "USB debugging only chosen again: Developer options are back on at once" wait_for 5 sh -c '[ "$(adb shell settings get global development_settings_enabled | tr -d "\r")" = 1 ]'
 open_screen; turn_on; check "allowed again: the hotspot is on" wait_for 60 says "Direct ·"
 
 # ---- 8c. the same from the Home screen: its Hotspot tile is one tap on, one tap off ----

@@ -103,6 +103,8 @@ object AppConfig {
     const val PREF_TIM3_DEBUG_REFUSED = "pref_tim3_debug_refused"
     /** The user leaves USB debugging on between hotspots, for phones that refuse the above. */
     const val PREF_TIM3_DEBUG_KEEP = "pref_tim3_debug_keep"
+    /** Developer options go off together with USB debugging, for bank apps that refuse them too. */
+    const val PREF_TIM3_DEVELOPER_OFF = "pref_tim3_developer_off"
     const val PREF_ENABLE_LOCAL_PROXY = "pref_enable_local_proxy"
     const val PREF_SOCKS_PORT = "pref_socks_port"
     const val PREF_DYNAMIC_SOCKS_PORT = "pref_dynamic_socks_port"
@@ -256,6 +258,18 @@ object AppConfig {
 
     /** TIM3Ray: content of MSG_STATE_RUNNING while the core is up but the connection is not reported yet. */
     const val TIM3_STATE_STARTING = "starting"
+
+    /** TIM3Ray: content of MSG_STATE_RUNNING while nothing was sent through the tunnel yet. */
+    const val TIM3_STATE_UNCHECKED = "unchecked"
+
+    /** TIM3Ray: content of MSG_STATE_RUNNING and MSG_TIM3_TUNNEL while nothing comes through the tunnel. */
+    const val TIM3_STATE_NO_TRAFFIC = "no-traffic"
+
+    /** TIM3Ray: whether the tunnel carries traffic changed; content is "" or [TIM3_STATE_NO_TRAFFIC]. */
+    const val MSG_TIM3_TUNNEL = 94
+
+    /** TIM3Ray: request id of the check after connecting; it leaves out the look-up of the address. */
+    const val TIM3_CONNECT_CHECK = "tim3-connect-check"
 
     /** TIM3Ray: content of MSG_STATE_STOP_SUCCESS when a start follows at once. */
     const val TIM3_STATE_RESTARTING = "restarting"

@@ -199,6 +199,7 @@ data class V2rayConfig(
             data class SockoptBean(
                 var TcpNoDelay: Boolean? = null,
                 var tcpKeepAliveIdle: Int? = null,
+                var tcpKeepAliveInterval: Int? = null,
                 var tcpFastOpen: Boolean? = null,
                 var tproxy: String? = null,
                 var mark: Int? = null,
@@ -511,5 +512,25 @@ data class V2rayConfig(
         return outbounds.filter { outbound ->
             EConfigType.entries.any { it.name.equals(outbound.protocol, ignoreCase = true) }
         }
+    }
+
+    /**
+     * TIM3Ray, for the battery: every app connection that is only kept open has its own connection to the
+     * server, and the core sends a sign of life on each of them every 45 s. With a dozen of them the phone's
+     * radio hardly ever rests. The core ends a silent connection after 5 minutes (connIdle) anyway, so one
+     * sign halfway is enough to keep the operator from forgetting it. What a config sets itself stays.
+     */
+    fun restKeepAlive() {
+        for (outbound in getAllProxyOutbound()) {
+            if (outbound.streamSettings == null || outbound.getServerAddress() == AppConfig.LOOPBACK) continue
+            val sockopt = outbound.ensureSockopt()
+            if (sockopt.tcpKeepAliveIdle != null || sockopt.tcpKeepAliveInterval != null) continue
+            sockopt.tcpKeepAliveIdle = KEEPALIVE_S
+            sockopt.tcpKeepAliveInterval = KEEPALIVE_S
+        }
+    }
+
+    companion object {
+        const val KEEPALIVE_S = 150
     }
 }

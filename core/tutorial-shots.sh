@@ -72,7 +72,7 @@ tab "Hotspot"; S 23-ready-vpn; quick; tap "Turn on hotspot"; shot 23-starting; s
 up; S 25-tab-modes; tap "Bank apps and restarts"; sleep 1; up; up; S 26-guide
 home; S 27-home-on; quick; tap "Hotspot"; sleep 9; back 60; clean; S 28-home-off
 adb shell am start -W -a android.settings.TETHER_SETTINGS >/dev/null 2>&1; sleep 2; S 30-android-hotspot; tap "Wi‑Fi hotspot"; sleep 2; S 31-hotspot-name
-main; tab "Hotspot"; tap "Kongsi data telefon terus"; sleep 1; S 32-direct
+main; tab "Hotspot"; tap "Shares the phone's own internet"; sleep 1; S 32-direct
 quick; tap "Turn on hotspot"; sleep 14; back 60; wait_for 30 hotspot_on; join; sleep 6; clean; S 33-direct-on; quick; tap "Turn off"; sleep 9; back 60; clean
 tap "Full VPN"; sleep 1; S 34-off
 # ---- after a restart

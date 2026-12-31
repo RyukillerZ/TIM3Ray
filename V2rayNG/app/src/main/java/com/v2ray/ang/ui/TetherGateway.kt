@@ -68,6 +68,13 @@ interface TetherGateway {
     fun isDebuggingKept(): Boolean
     fun keepDebugging(isKept: Boolean)
 
+    /** Developer options go off with USB debugging, for bank apps that refuse them too. Null: TIM3Ray may not. */
+    fun isDeveloperOffWanted(): Boolean?
+    fun wantDeveloperOff(isWanted: Boolean)
+
+    /** Before Android's Developer options are opened. False when the user has to turn them on. */
+    fun showDeveloperOptions(): Boolean
+
     /** Whether TIM3Ray may show notifications; without, the code has to be typed on the screen. */
     fun canNotify(): Boolean
 
@@ -143,6 +150,14 @@ class DefaultTetherGateway(private val application: Application) : TetherGateway
     override fun keepDebugging(isKept: Boolean) {
         MmkvManager.encodeSettings(AppConfig.PREF_TIM3_DEBUG_KEEP, isKept)
     }
+
+    override fun isDeveloperOffWanted(): Boolean? =
+        if (DebugSwitch.canSwitchDeveloper(application)) DebugSwitch.isDeveloperOffWanted() else null
+
+    override fun wantDeveloperOff(isWanted: Boolean) =
+        DebugSwitch.wantDeveloperOff(application, isWanted, isSharing = TetherCenter.sharing.value.status.phase.isRunning)
+
+    override fun showDeveloperOptions(): Boolean = DebugSwitch.showDeveloperOptions(application)
 
     override fun canNotify(): Boolean = NotificationManagerCompat.from(application).areNotificationsEnabled()
 

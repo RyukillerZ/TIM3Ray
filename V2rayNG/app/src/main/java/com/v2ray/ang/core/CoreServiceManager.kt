@@ -102,6 +102,10 @@ object CoreServiceManager {
     @Volatile
     private var startReported = false
 
+    /** TIM3Ray: the last test's outcome in this session, null before the first; the Home screen shows it. */
+    @Volatile
+    private var tunnelWorks: Boolean? = null
+
     /** TIM3Ray auto-switch: fingerprint -> time until which a failed config is tried last. Switch job only. */
     private val switchCooldown = HashMap<String, Long>()
 
@@ -216,6 +220,7 @@ object CoreServiceManager {
 
         currentVpnInterface = vpnInterface
         startReported = false
+        tunnelWorks = null
         allFailedNoticeShown = false
         val selectedNow = MmkvManager.getSelectServer()
         restarting = false
@@ -489,7 +494,7 @@ object CoreServiceManager {
             }
             if (!wasRunning) {
                 // The UI showed the earlier failure; tell it the tunnel is back without a toast.
-                MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_RUNNING, "")
+                MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_RUNNING, runningState())
             }
 
             LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload finished")
@@ -573,6 +578,11 @@ object CoreServiceManager {
             failuresBefore = watchdogFailures,
         )
         watchdogFailures = outcome.failures
+        when {
+            probeOk -> noteTunnel(true)
+            // One miss can be a slow server; without a network there is no doubt.
+            outcome.failures >= ReconnectPolicy.FAILURES_BEFORE_RELOAD || networkMonitor?.hasUpstream == false -> noteTunnel(false)
+        }
         if (outcome.reload && autoSwitchActive && AutoSwitchPolicy.shouldSwitch(outcome.failures)) {
             // The same config already failed after a reload: try the next ones.
             getService()?.let { beginAutoSwitch(it, initial = false) }
@@ -590,6 +600,25 @@ object CoreServiceManager {
             currentCoroutineContext().ensureActive()
         }
         ReconnectPolicy.nextProbeDelayMs(watchdogFailures, screenOn)?.let { scheduleProbe(it) }
+    }
+
+    /** What a screen that opens now has to know about the running tunnel. */
+    private fun runningState(): String = when {
+        // Up but not reported yet (SSH login or auto-switch still going): say so.
+        !startReported -> AppConfig.TIM3_STATE_STARTING
+        else -> when (tunnelWorks) {
+            null -> AppConfig.TIM3_STATE_UNCHECKED
+            true -> ""
+            false -> AppConfig.TIM3_STATE_NO_TRAFFIC
+        }
+    }
+
+    /** Tells the Home screen, only when it changes. */
+    private fun noteTunnel(works: Boolean) {
+        if (tunnelWorks == works || !serviceActive) return
+        tunnelWorks = works
+        if (!startReported) return
+        getService()?.let { MessageHelper.sendMsg2UI(it, AppConfig.MSG_TIM3_TUNNEL, if (works) "" else AppConfig.TIM3_STATE_NO_TRAFFIC) }
     }
 
     // ── TIM3Ray auto-switch ────────────────────────────────────────────────────
@@ -708,6 +737,7 @@ object CoreServiceManager {
         }
         trackRecovery()
         watchdogFailures = 0
+        noteTunnel(true)
         if (!startReported) {
             startReported = true
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_SUCCESS, "")
@@ -741,6 +771,7 @@ object CoreServiceManager {
             allFailedNoticeShown = true
             showNotice(service, service.getString(R.string.tim3_auto_switch_all_failed_retry))
         }
+        noteTunnel(false)
         watchdogFailures = maxOf(watchdogFailures, AutoSwitchPolicy.SWITCH_AFTER_FAILURES)
         ReconnectPolicy.nextProbeDelayMs(watchdogFailures, screenOn)?.let { scheduleProbe(it) }
     }
@@ -1045,13 +1076,16 @@ object CoreServiceManager {
             withContext(Dispatchers.Main.immediate) {
                 if (isRunning()) {
                     MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_RESULT, initialResult, requestId)
+                    noteTunnel(time >= 0)
+                    // Do not wait for the next regular probe: see soon whether it comes back.
+                    if (time < 0 && watchdogFailures == 0 && !isSwitching()) scheduleProbe(ReconnectPolicy.VERIFY_DELAY_MS)
                 } else {
                     MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_CANCEL, "", requestId)
                     return@withContext
                 }
             }
 
-            if (time >= 0) {
+            if (time >= 0 && requestId != AppConfig.TIM3_CONNECT_CHECK) {
                 val endpoint = SpeedtestManager.getRemoteIPInfo()
                 if (endpoint != null && (endpoint.country != null || endpoint.ipAddress != null)) {
                     ensureActive()
@@ -1172,9 +1206,7 @@ object CoreServiceManager {
                 AppConfig.MSG_REGISTER_CLIENT -> {
                     if (isOrderedBroadcast) resultCode = Activity.RESULT_OK
                     if (isRunning()) {
-                        // Up but not reported yet (SSH login or auto-switch still going): say so.
-                        val stage = if (startReported) "" else AppConfig.TIM3_STATE_STARTING
-                        MessageHelper.sendMsg2UI(serviceControl.getService(), AppConfig.MSG_STATE_RUNNING, stage)
+                        MessageHelper.sendMsg2UI(serviceControl.getService(), AppConfig.MSG_STATE_RUNNING, runningState())
                     } else {
                         MessageHelper.sendMsg2UI(serviceControl.getService(), AppConfig.MSG_STATE_NOT_RUNNING, "")
                     }

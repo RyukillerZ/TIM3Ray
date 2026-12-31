@@ -150,6 +150,7 @@ fun TetherRoute(
         onOpenAboutPhone = { context.openAboutPhone() },
         onOpenSystemUpdate = { context.openSettings(Intent(ACTION_MODULE_UPDATE)) },
         onKeepDebugging = viewModel::keepDebugging,
+        onTurnDeveloperOff = viewModel::turnDeveloperOff,
     )
 }
 
@@ -193,6 +194,7 @@ fun TetherScreen(
     onOpenAboutPhone: () -> Unit,
     onOpenSystemUpdate: () -> Unit,
     onKeepDebugging: (Boolean) -> Unit,
+    onTurnDeveloperOff: (Boolean) -> Unit,
 ) {
     Scaffold(
         contentWindowInsets = WindowInsets(0),
@@ -277,12 +279,40 @@ fun TetherScreen(
                 )
             }
             onOpenProxyHotspot?.let { ProxyHotspotEntry(it) }
+            if (state.canTurnDeveloperOff) OffChooser(state.isDeveloperOffWanted == true, onTurnDeveloperOff)
             TetherNote(stringResource(R.string.tim3_tether_notes))
             if (state.isEmbedded) TetherGuide(state.isDebuggingRefused)
             TransportChooser(state, onChooseTransport)
             // In the tab, the tab bar has taken care of it.
             if (onBackClick != null) NavigationBarsSpacer()
         }
+    }
+}
+
+/** What goes off with the hotspot. A change takes effect at once. */
+@Composable
+private fun OffChooser(isDeveloperToo: Boolean, onChoose: (Boolean) -> Unit) {
+    Text(
+        text = stringResource(R.string.tim3_tether_off_title),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+    )
+    Column(Modifier.selectableGroup()) {
+        TetherModeRow(
+            title = stringResource(R.string.tim3_tether_off_usb),
+            summary = stringResource(R.string.tim3_tether_off_usb_summary),
+            isSelected = !isDeveloperToo,
+            isEnabled = true,
+            onSelect = { onChoose(false) },
+        )
+        TetherModeRow(
+            title = stringResource(R.string.tim3_tether_off_both),
+            summary = stringResource(R.string.tim3_tether_off_both_summary),
+            isSelected = isDeveloperToo,
+            isEnabled = true,
+            onSelect = { onChoose(true) },
+        )
     }
 }
 

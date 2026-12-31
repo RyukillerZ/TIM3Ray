@@ -84,13 +84,13 @@ sleep 6; check "not connected: no ad" gone
 adb shell input tap $POWER; check "connected: the ad comes up" ad_up; shot ad-1-countdown
 echo "  asked for: $(sort ad.log | uniq -c | tr '\n' ' ')"
 check "it counts down before it can be closed" sh -c "grep -qE 'Close \([0-9]+\)' ui.xml"
-check "nothing of the app is in reach behind it" not grep -qE "Stop service|Check ping|Block ads" ui.xml
+check "nothing of the app is in reach behind it" not grep -qE "Stop service|text=\"Connected\"|Block ads" ui.xml
 adb shell input keyevent BACK; sleep 1; check "Back does not close it before the time" not gone
 adb shell input tap $CONFIG; sleep 1; check "a tap on the tabs behind it does nothing" not gone
 tap "Close"; sleep 1; check "nor does its button, still counting" not gone
 sleep 24; dump; check "after the countdown the button is free" sh -c "grep -q 'text=\"Close\"' ui.xml"; shot ad-2-closable
 tap "Close"; sleep 1; check "Close closes it" gone
-check "and the app is there, on Home, connected" says "Check ping"; shot ad-3-after
+check "and the app is there, on Home, connected" says '"Connected"'; shot ad-3-after
 tap "Config"; check "and can be used" says "Options for Config Iklan"
 tap "Hotspot"; tap "Home"
 

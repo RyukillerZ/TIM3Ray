@@ -61,6 +61,10 @@ fun glowColors(): GlowColors {
     }
 }
 
+/** The dot of a quick ping, readable on both themes. */
+@Composable
+fun pingGoodColor(): Color = if (LocalDarkTheme.current) Color(0xFF5FD38D) else Color(0xFF1B7F45)
+
 /** Where a card's glow comes from, in shares of its size. */
 enum class GlowFrom(internal val x: Float, internal val y: Float, internal val width: Float, internal val height: Float, internal val strength: Float) {
     /** A row: from its start. */

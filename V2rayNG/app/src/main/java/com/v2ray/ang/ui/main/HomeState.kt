@@ -36,13 +36,24 @@ internal sealed interface PingState {
 internal fun pingState(phase: ConnectPhase, status: MainStatus): PingState = when {
     status is MainStatus.TestProgress -> PingState.Progress(status.progress)
     status is MainStatus.Testing -> PingState.Testing
-    phase != ConnectPhase.CONNECTED -> PingState.None
+    phase == ConnectPhase.CHECKING -> PingState.Testing
+    !phase.isRunning -> PingState.None
     status is MainStatus.ConnectionTest -> with(status.result) {
         if (delayMillis < 0) PingState.Failed(errorMessage)
         else PingState.Delay(delayMillis, listOfNotNull(country, ipAddress).joinToString(" · ").ifEmpty { null })
     }
 
+    phase == ConnectPhase.NO_INTERNET -> PingState.Failed("")
     else -> PingState.Ready
+}
+
+/** The colour a delay is shown in. */
+internal enum class PingQuality { GOOD, FAIR, SLOW }
+
+internal fun pingQuality(millis: Long): PingQuality = when {
+    millis <= 300 -> PingQuality.GOOD
+    millis <= 800 -> PingQuality.FAIR
+    else -> PingQuality.SLOW
 }
 
 /** How a tile looks: only [IN_USE] glows. */

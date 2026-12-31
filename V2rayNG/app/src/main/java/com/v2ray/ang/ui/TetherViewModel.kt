@@ -56,6 +56,8 @@ class TetherViewModel @JvmOverloads constructor(
         /** This phone does not let TIM3Ray turn USB debugging on. */
         val isDebuggingRefused: Boolean = false,
         val isDebuggingKept: Boolean = false,
+        /** Developer options go off together with USB debugging. Null: not up to TIM3Ray on this phone. */
+        val isDeveloperOffWanted: Boolean? = null,
     ) {
         val isSupported: Boolean get() = support == HotspotSupport.READY
 
@@ -80,6 +82,11 @@ class TetherViewModel @JvmOverloads constructor(
 
         /** Where only the user can turn USB debugging on. */
         val needsDebugging: Boolean get() = !needsSetup && status.end == TetherEnd.NEEDS_DEBUGGING
+
+        /** Pointless while USB debugging is kept on. */
+        val canTurnDeveloperOff: Boolean
+            get() = isDeveloperOffWanted != null && isSupported && isEmbedded && isPaired == true &&
+                !(canKeepDebugging && isDebuggingKept)
         val canKeepDebugging: Boolean get() = isSupported && isEmbedded && isPaired == true && isDebuggingRefused
     }
 
@@ -146,10 +153,14 @@ class TetherViewModel @JvmOverloads constructor(
     }
 
     private suspend fun readDebugging() {
-        val (isRefused, isKept) = withContext(ioDispatcher) {
-            attempt("read the debugging choice") { gateway.isDebuggingRefused() to gateway.isDebuggingKept() }
-        } ?: (false to false)
-        _state.update { it.copy(isDebuggingRefused = isRefused, isDebuggingKept = isKept) }
+        val (isRefused, isKept, isDeveloperOff) = withContext(ioDispatcher) {
+            attempt("read the debugging choice") {
+                Triple(gateway.isDebuggingRefused(), gateway.isDebuggingKept(), gateway.isDeveloperOffWanted())
+            }
+        } ?: Triple(false, false, null)
+        _state.update {
+            it.copy(isDebuggingRefused = isRefused, isDebuggingKept = isKept, isDeveloperOffWanted = isDeveloperOff)
+        }
     }
 
     fun keepDebugging(isKept: Boolean) {
@@ -158,8 +169,15 @@ class TetherViewModel @JvmOverloads constructor(
         scope.launch(ioDispatcher) { attempt("save the debugging choice") { gateway.keepDebugging(isKept) } }
     }
 
+    fun turnDeveloperOff(isWanted: Boolean) {
+        if (!_state.value.canTurnDeveloperOff) return
+        _state.update { it.copy(isDeveloperOffWanted = isWanted) }
+        scope.launch(ioDispatcher) { attempt("save the Developer options choice") { gateway.wantDeveloperOff(isWanted) } }
+    }
+
     /** The user is sent to Android's settings to turn on what the hotspot waits for. */
     fun onSettingsOpened() {
+        attempt("show the Developer options") { gateway.showDeveloperOptions() }
         isStartWaiting = _state.value.needsWireless || _state.value.needsDebugging
     }
 
@@ -202,7 +220,9 @@ class TetherViewModel @JvmOverloads constructor(
 
     /** The one-time setup of the built-in starter; the screen then opens Android's settings. */
     fun startSetup(): SetupStep {
-        val isOff = attempt("read the developer setting") { gateway.isDeveloperOff() } ?: false
+        // Set up before (then forgotten by Android): TIM3Ray turned them off and can turn them on again.
+        val isShown = attempt("show the Developer options") { gateway.showDeveloperOptions() } ?: false
+        val isOff = !isShown && attempt("read the developer setting") { gateway.isDeveloperOff() } ?: false
         val canNotify = attempt("read the notification setting") { gateway.canNotify() } ?: true
         val canSearch = attempt("read the network permission") { gateway.canSearch() } ?: true
         _state.update { it.copy(isDeveloperOff = isOff, canNotify = canNotify, isSearchBlocked = !canSearch) }

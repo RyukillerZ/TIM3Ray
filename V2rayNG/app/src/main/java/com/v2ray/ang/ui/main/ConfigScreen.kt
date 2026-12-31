@@ -157,7 +157,7 @@ private fun GroupPager(
             groupId = group.id,
             mainViewModel = mainViewModel,
             selectedGuid = uiState.selectedGuid,
-            isConnected = uiState.isRunning,
+            isConnected = uiState.connectPhase == ConnectPhase.CONNECTED,
             locateTarget = uiState.locateTarget,
             doubleColumnDisplay = uiState.doubleColumnDisplay,
             searchQuery = searchQuery,

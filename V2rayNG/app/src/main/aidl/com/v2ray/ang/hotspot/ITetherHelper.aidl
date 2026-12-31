@@ -24,6 +24,9 @@ interface ITetherHelper {
      */
     oneway void look(long phoneNetwork) = 5;
 
-    /** The user wants USB debugging left on when the built-in helper leaves. */
-    oneway void keepDebugging() = 6;
+    /**
+     * What the built-in helper does when it leaves: keep USB debugging on, or turn it off,
+     * and Developer options with it.
+     */
+    oneway void atTheEnd(boolean keepDebugging, boolean turnDeveloperOff) = 6;
 }

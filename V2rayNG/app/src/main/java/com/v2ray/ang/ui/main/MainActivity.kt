@@ -226,8 +226,7 @@ class MainActivity : HelperBaseComponentActivity() {
 
     private fun handleFabAction() {
         // While connecting the button is Stop too, so a start can be cancelled.
-        val phase = mainViewModel.uiState.value.connectPhase
-        if (phase == ConnectPhase.CONNECTED || phase == ConnectPhase.CONNECTING) {
+        if (mainViewModel.uiState.value.connectPhase.isStop) {
             LauncherManager.stopService(this)
         } else {
             requestServiceStart()

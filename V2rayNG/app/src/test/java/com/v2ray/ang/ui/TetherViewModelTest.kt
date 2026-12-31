@@ -60,6 +60,11 @@ class TetherViewModelTest {
         override fun isDebuggingRefused(): Boolean = isRefused
         override fun isDebuggingKept(): Boolean = isKept
         override fun keepDebugging(isKept: Boolean) { this.isKept = isKept; calls += "keep $isKept" }
+        var isDeveloperUnwanted: Boolean? = false
+        var canShowDeveloper = false
+        override fun isDeveloperOffWanted(): Boolean? = isDeveloperUnwanted
+        override fun wantDeveloperOff(isWanted: Boolean) { isDeveloperUnwanted = isWanted; calls += "developer off $isWanted" }
+        override fun showDeveloperOptions(): Boolean { if (canShowDeveloper) calls += "show developer"; return canShowDeveloper }
         override fun start(mode: TetherMode) { calls += "start $mode" }
         override fun stop() { calls += "stop" }
         override fun traffic(): LongArray { calls += "traffic"; return longArrayOf(7, 9) }
@@ -310,6 +315,54 @@ class TetherViewModelTest {
         vm.keepDebugging(true)
         assertTrue(vm.state.value.isDebuggingKept)
         assertEquals(listOf("keep true"), gateway.calls)
+    }
+
+    @Test
+    fun turningDeveloperOptionsOff_isOfferedOnceSetUp_andSaved() {
+        val gateway = FakeGateway(embeddedState = true)
+        val vm = viewModel(gateway)
+        assertFalse(vm.state.value.canTurnDeveloperOff)
+        vm.turnDeveloperOff(false)
+        assertEquals(emptyList<String>(), gateway.calls)
+
+        gateway.paired = true
+        gateway.pairing.value = PairingState.DONE
+        assertTrue(vm.state.value.canTurnDeveloperOff)
+        assertEquals(false, vm.state.value.isDeveloperOffWanted)
+        vm.turnDeveloperOff(true)
+        assertEquals(true, vm.state.value.isDeveloperOffWanted)
+        assertEquals(listOf("developer off true"), gateway.calls)
+        assertEquals(true, viewModel(gateway).state.value.isDeveloperOffWanted)
+
+        gateway.isDeveloperUnwanted = null
+        assertFalse(viewModel(gateway).state.value.canTurnDeveloperOff)
+    }
+
+    @Test
+    fun turningDeveloperOptionsOff_isNotOffered_whileDebuggingIsKept() {
+        val gateway = FakeGateway(embeddedState = true, paired = true).apply { isRefused = true }
+        val vm = viewModel(gateway)
+        assertTrue(vm.state.value.canTurnDeveloperOff)
+        vm.keepDebugging(true)
+        assertFalse(vm.state.value.canTurnDeveloperOff)
+    }
+
+    @Test
+    fun developerOptionsAreShown_beforeTheUserIsSentThere() {
+        val gateway = FakeGateway(embeddedState = true, paired = true, saved = TetherMode.DIRECT).apply { canShowDeveloper = true }
+        val vm = viewModel(gateway)
+        gateway.report(TetherMode.DIRECT, TetherPhase.OFF, TetherEnd.NEEDS_DEBUGGING)
+        vm.onSettingsOpened()
+        vm.onReturned()
+        assertEquals(listOf("show developer", "start DIRECT"), gateway.calls)
+    }
+
+    @Test
+    fun setUpAgain_turnsDeveloperOptionsOnItself() {
+        val gateway = FakeGateway(embeddedState = true, developerOff = true).apply { canShowDeveloper = true }
+        val vm = viewModel(gateway)
+        assertEquals(SetupStep.WIRELESS_DEBUGGING, vm.startSetup())
+        assertFalse(vm.state.value.isDeveloperOff)
     }
 
     @Test

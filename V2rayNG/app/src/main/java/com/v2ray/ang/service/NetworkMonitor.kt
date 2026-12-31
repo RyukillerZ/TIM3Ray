@@ -4,6 +4,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.Build
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.core.ReconnectPolicy
 import com.v2ray.ang.extension.delay
@@ -50,6 +51,15 @@ class NetworkMonitor(
     @Volatile
     private var lostSinceAvailable = false
 
+    /** TIM3Ray: the network Android was last told carries the tunnel. */
+    @Volatile
+    private var announced: Network? = null
+
+    private fun announce(network: Network?) {
+        announced = network
+        onUnderlyingNetworksChanged(network?.let { arrayOf(it) })
+    }
+
     /** TIM3Ray: the upstream network the tunnel runs over, null before the first one or after it is lost. */
     val upstreamNetwork: Network?
         get() = upstream.takeIf { hasUpstream }
@@ -83,7 +93,7 @@ class NetworkMonitor(
             upstream = network
             lostSinceAvailable = false
             hasUpstream = true
-            onUnderlyingNetworksChanged(arrayOf(network))
+            announce(network)
             when (event) {
                 ReconnectPolicy.NetworkEvent.HANDOVER -> scheduleHandover(network)
                 ReconnectPolicy.NetworkEvent.REGAINED -> {
@@ -96,8 +106,7 @@ class NetworkMonitor(
         }
 
         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-            // it's a good idea to refresh capabilities
-            onUnderlyingNetworksChanged(arrayOf(network))
+            if (ReconnectPolicy.announcesAgain(announced, network, Build.VERSION.SDK_INT)) announce(network)
         }
 
         override fun onLost(network: Network) {
@@ -105,7 +114,7 @@ class NetworkMonitor(
                 lostSinceAvailable = true
                 hasUpstream = false
             }
-            onUnderlyingNetworksChanged(null)
+            announce(null)
         }
     }
 
@@ -130,6 +139,7 @@ class NetworkMonitor(
         handoverJob = null
         scope.cancel()
         upstream = null
+        announced = null
         hasUpstream = false
         if (!registered) return
         registered = false

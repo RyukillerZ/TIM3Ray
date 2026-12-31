@@ -253,6 +253,7 @@ object CoreConfigManager {
         applyObservability(v2rayConfig, balancerStrategies)
         applySpeedDisabled(v2rayConfig)
         resolveOutboundDomainsToHosts(v2rayConfig)
+        v2rayConfig.restKeepAlive()
 
         return v2rayConfig
     }

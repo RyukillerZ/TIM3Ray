@@ -67,6 +67,12 @@ object ReconnectPolicy {
         return FAILURE_BACKOFF_MS[min(failures, FAILURE_BACKOFF_MS.size) - 1]
     }
 
+    /**
+     * Whether Android has to hear again which network carries the VPN. Its capabilities change with every
+     * change of signal; since Android 10 the system passes those on to the VPN itself.
+     */
+    fun <T> announcesAgain(announced: T?, current: T, sdk: Int): Boolean = announced != current || sdk < 29
+
     /** What a network callback means for the tunnel. */
     enum class NetworkEvent {
         /** First network seen after registering: nothing to recover. */

@@ -75,11 +75,12 @@ private const val SYMBOL_OF_RADIUS = 0.80f
 internal fun ConnectButton(phase: ConnectPhase, areaHeight: Dp, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val buttonRadius = minOf(RADIUS_MAX, areaHeight * RADIUS_OF_AREA)
     val context = LocalContext.current
-    val light = remember { ConnectLight(phase) }
-    LaunchedEffect(phase) { light.follow(phase, isStill = context.isSavingBattery()) }
+    val look = phase.look
+    val light = remember { ConnectLight(look) }
+    // By the look, not the phase: going from connecting to checking must not start the ring again.
+    LaunchedEffect(look) { light.follow(look, isStill = context.isSavingBattery()) }
 
-    val showsStop = phase == ConnectPhase.CONNECTED || phase == ConnectPhase.CONNECTING
-    val label = stringResource(if (showsStop) R.string.acc_stop else R.string.acc_start)
+    val label = stringResource(if (phase.isStop) R.string.acc_stop else R.string.acc_start)
     val colors = glowColors()
     val scheme = MaterialTheme.colorScheme
     val symbol = painterResource(R.drawable.ic_glow_power_24dp)
@@ -179,20 +180,30 @@ private fun DrawScope.drawLight(
     }
 }
 
-/** What moves in the button. Starts in the end picture of [phase], so opening the screen moves nothing. */
+private enum class ButtonLook { DARK, WAITING, LIT }
+
+/** Lit only when the VPN really carries traffic. */
+private val ConnectPhase.look: ButtonLook
+    get() = when (this) {
+        ConnectPhase.IDLE, ConnectPhase.FAILED -> ButtonLook.DARK
+        ConnectPhase.CONNECTING, ConnectPhase.CHECKING, ConnectPhase.NO_INTERNET -> ButtonLook.WAITING
+        ConnectPhase.CONNECTED -> ButtonLook.LIT
+    }
+
+/** What moves in the button. Starts in the end picture of [look], so opening the screen moves nothing. */
 @Stable
-private class ConnectLight(phase: ConnectPhase) {
-    private val isLitAtFirst = phase == ConnectPhase.CONNECTED
+private class ConnectLight(look: ButtonLook) {
+    private val isLitAtFirst = look == ButtonLook.LIT
 
     /** Share of the ring that is drawn. */
     val ring = Animatable(
-        when (phase) {
-            ConnectPhase.CONNECTED -> 1f
-            ConnectPhase.CONNECTING -> RING_WAITING
-            else -> 0f
+        when (look) {
+            ButtonLook.LIT -> 1f
+            ButtonLook.WAITING -> RING_WAITING
+            ButtonLook.DARK -> 0f
         }
     )
-    val ringAlpha = Animatable(if (isLitAtFirst || phase == ConnectPhase.CONNECTING) 1f else 0f)
+    val ringAlpha = Animatable(if (isLitAtFirst || look == ButtonLook.WAITING) 1f else 0f)
 
     /** The light around the button; goes a little over 1 once. */
     val bloom = Animatable(if (isLitAtFirst) 1f else 0f)
@@ -201,10 +212,10 @@ private class ConnectLight(phase: ConnectPhase) {
     val lit = Animatable(if (isLitAtFirst) 1f else 0f)
     val ripple = Animatable(0f)
 
-    suspend fun follow(phase: ConnectPhase, isStill: Boolean) = when (phase) {
-        ConnectPhase.CONNECTING -> if (isStill) show(RING_WAITING, 1f, 0f) else wait()
-        ConnectPhase.CONNECTED -> if (isStill) show(1f, 1f, 1f) else lightUp()
-        ConnectPhase.IDLE, ConnectPhase.FAILED -> if (isStill) show(0f, 0f, 0f) else goDark()
+    suspend fun follow(look: ButtonLook, isStill: Boolean) = when (look) {
+        ButtonLook.WAITING -> if (isStill) show(RING_WAITING, 1f, 0f) else wait()
+        ButtonLook.LIT -> if (isStill) show(1f, 1f, 1f) else lightUp()
+        ButtonLook.DARK -> if (isStill) show(0f, 0f, 0f) else goDark()
     }
 
     private suspend fun show(ring: Float, ringAlpha: Float, light: Float) {
