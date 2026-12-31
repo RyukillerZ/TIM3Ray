@@ -343,6 +343,9 @@ sleep 10; back 60; adb shell cmd statusbar collapse   # adbd went before the tes
 paired(){ adb shell dumpsys package $PKG | grep -q "WRITE_SECURE_SETTINGS: granted=true"; }
 check "the right code: TIM3Ray may switch debugging" wait_for 40 paired
 wait_for 40 debugging_off_noted; notes
+# Some bank apps (GXBank) also refuse to open while Developer options are on. From here on they are off, as TIM3Ray
+# could leave them: everything below shows whether the hotspot needs them.
+adb shell settings put global development_settings_enabled 0; echo "  Developer options are off from here on"
 check "after the setup USB and wireless debugging are off (a bank app would run)" debugging_off_noted
 [ $fail = 0 ] || { echo "EMBEDDED TEST: FAILED (stopped after the setup)"; shot 4-end; adb logcat -d | grep -E "tim3-embedded|hiddenapi.*tim3|AdbDebugging|adbd +: |NoSuch|Exception" | grep -v PackageConfig | tail -40 | cut -c1-240 | sed 's/^/    /'; exit 1; }
 [ -n "$NOPORT" ] || check "adbd keeps a port for later" [ "$(adb shell getprop service.adb.tcp.port | tr -d '\r')" = 5555 ]
@@ -417,7 +420,7 @@ if [ -n "$NOPORT" ]; then # without the parts about the port
   note_new; adb shell am force-stop $PKG; check "app killed: the hotspot and the helper are gone" wait_for 40 off_clean || left
   check "app killed: debugging went off too" wait_for 20 debugging_off_noted
   check "Android itself never restarted" [ "$SYS0" = "$(system_pid)" ]
-  check "no crash" sh -c "[ $(adb logcat -d -b crash | grep -c "$PKG") = 0 ]"
+  check "Developer options stayed off all along" not dev_on; check "no crash" sh -c "[ $(adb logcat -d -b crash | grep -c "$PKG") = 0 ]"
   helper_log 60 | grep -E "sharing|ended|try"
   [ $fail = 0 ] && echo "EMBEDDED TEST: PASSED (Android 11's part)" || { echo "EMBEDDED TEST: FAILED"; helper_log 60; }; exit $fail
 fi
@@ -520,7 +523,7 @@ turn_off; wait_for 30 off_clean
 
 check "Android itself never restarted" [ "$SYS0" = "$(system_pid)" ]
 echo "  crashes: $(adb logcat -d -b crash | grep -c "$PKG")"
-check "no crash" sh -c "[ $(adb logcat -d -b crash | grep -c "$PKG") = 0 ]"
+check "Developer options stayed off all along" not dev_on; check "no crash" sh -c "[ $(adb logcat -d -b crash | grep -c "$PKG") = 0 ]"
 shot 7-end
 [ $fail = 0 ] && echo "EMBEDDED TEST: PASSED" || { echo "EMBEDDED TEST: FAILED"; helper_log 60; why; }
 exit $fail
