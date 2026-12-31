@@ -14,7 +14,8 @@ s=socket.socket(); s.setsockopt(1,2,1); s.bind(('0.0.0.0',$MUTE)); s.listen(9); 
 while True: k.append(s.accept())" & P="$P $!"
 cat > s.json <<J
 {"log":{"loglevel":"warning"},"inbounds":[{"listen":"0.0.0.0","port":$PA,"protocol":"vless","settings":{"clients":[{"id":"$U"}],"decryption":"none"},"streamSettings":{"network":"tcp","security":"none"}}],
- "outbounds":[{"tag":"net","protocol":"freedom"}]}
+ "outbounds":[{"tag":"net","protocol":"freedom"},{"tag":"web","protocol":"freedom","settings":{"redirect":"127.0.0.1:$WEB"}}],
+ "routing":{"rules":[{"ip":["93.184.215.14"],"outboundTag":"web"}]}}
 J
 "$SERVER" run -c s.json > server.log 2>&1 & P="$P $!"; trap 'kill $P 2>/dev/null' EXIT
 cat > ui.py <<'PY'
@@ -138,6 +139,17 @@ check "connected: nothing is drawn" still 15 0
 check "Check ping is offered" says "Check ping"
 B1=$(bounds "Block ads"); tap "Check ping"; sleep 8; shot 14-ping; echo "  after the test: $(screen | cut -c1-240)"
 check "the result does not move the tiles" [ "$B1" = "$(bounds "Block ads")" ]
+# the tiles while they are in use: each choice reaches the running VPN
+web(){ adb shell "printf 'GET / HTTP/1.0\r\nHost: $1\r\n\r\n' | nc -w 6 93.184.215.14 80" 2>/dev/null | grep -q "HTTP/1"; }
+soon(){ local i; for i in 1 2 3 4 5 6 7 8; do "$@" && return 0; sleep 3; done; return 1; }
+check "connected: an ordinary site answers" soon web smoke-site.tim3.org
+check "connected, Block ads on: an ad address does not" not web doubleclick.net
+tap "Block ads"; sleep 4; check "Block ads off while connected: the VPN comes back by itself" says "Since "
+check "and the ad address answers now" soon web doubleclick.net; shot 14b-ads-off-connected
+tap "Block ads"; sleep 4; check "on again while connected: back by itself" says "Since "
+check "an ordinary site answers" soon web smoke-site.tim3.org; check "and the ad address is stopped again" not web doubleclick.net
+tap "Auto-switch"; check "Auto-switch on while connected" switch_is "Auto-switch" true; sleep 3
+check "it stays connected and works" soon web smoke-site.tim3.org; shot 14c-both-lit; tap "Auto-switch"; check "and off" switch_is "Auto-switch" false
 tap "Config"; sleep 1; shot 15-config-on; tap "Home"; shot 16-home-again
 SINCE=$(screen | grep -oE 'Since [^"]+'); adb shell am force-stop $PKG 2>/dev/null
 adb shell am kill $PKG; open_app; echo "  since: $SINCE / $(screen | grep -oE 'Since [^"]+|Tap to [a-z]+')"

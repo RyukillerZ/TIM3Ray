@@ -409,6 +409,20 @@ sleep 3; check "kept: USB debugging stays on" [ "$(adb shell settings get global
 adb shell setprop debug.tim3.adb.refused 0
 open_screen; turn_on; check "allowed again: the hotspot is on" wait_for 60 says "Direct ·"
 
+# ---- 8c. the same from the Home screen: its Hotspot tile is one tap on, one tap off ----
+home(){ r "am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity" >/dev/null 2>&1; sleep 3; seen "Block ads" || { tap "Home"; sleep 1; }; }
+home; shot 8c-home-on; note_new
+tap "Hotspot"; sleep 6; back 60
+check "Home tile: one tap turns the hotspot off" wait_for 30 off_clean
+check "Home tile: USB debugging went off with it" wait_for 10 debugging_off_noted; notes
+home; check "Home tile: still on Home" seen "Block ads"; shot 8c-home-off
+tap_later "Hotspot"; note_new   # debugging is on again for this test only: off from outside, then the tile
+r "setsid sh -c 'sleep 2; settings put global adb_enabled 0' >/dev/null 2>&1 &"; sleep 12; back 90
+check "Home tile: with debugging off, one tap turns it on by itself" noted "back by the app"
+check "Home tile: and the hotspot comes on" wait_for 60 hotspot_on; notes
+check "Home tile: a device joins" join; check "Home tile: its traffic flows" wait_for 3 via_direct direct3
+shot 8c-home-on-again; open_screen; check "Home tile: the Hotspot screen says the same" wait_for 10 says "Direct ·"
+
 # ---- 9. the helper dies, then the app ----
 r "kill -9 $(helper_pid)"; sleep 5; back 60
 check "helper killed: the hotspot is turned off" wait_for 40 not hotspot_on
