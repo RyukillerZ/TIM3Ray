@@ -315,6 +315,9 @@ class MainViewModel(
             is MainAction.SetAutoSwitch -> setHomeFunction("save auto-switch", { it.copy(isAutoSwitchOn = action.isOn) }) {
                 dataSource.setAutoSwitch(action.isOn)
             }
+            is MainAction.SetBatterySaver -> setHomeFunction("save Battery saver", { it.copy(isBatterySaverOn = action.isOn) }) {
+                dataSource.setBatterySaver(action.isOn)
+            }
             MainAction.Initialize -> initialize()
             MainAction.RefreshGroups -> setupGroupTab(forceRefresh = true)
             MainAction.TestAllServers -> testAllRealPing(true)

@@ -13,7 +13,7 @@ import socket,time
 s=socket.socket(); s.setsockopt(1,2,1); s.bind(('0.0.0.0',$MUTE)); s.listen(9); k=[]
 while True: k.append(s.accept())" & P="$P $!"
 cat > s.json <<J
-{"log":{"loglevel":"warning"},"inbounds":[{"listen":"0.0.0.0","port":$PA,"protocol":"vless","settings":{"clients":[{"id":"$U"}],"decryption":"none"},"streamSettings":{"network":"tcp","security":"none"}}],
+{"log":{"loglevel":"info"},"inbounds":[{"listen":"0.0.0.0","port":$PA,"protocol":"vless","settings":{"clients":[{"id":"$U"}],"decryption":"none"},"streamSettings":{"network":"tcp","security":"none"}}],
  "outbounds":[{"tag":"net","protocol":"freedom"},{"tag":"web","protocol":"freedom","settings":{"redirect":"127.0.0.1:$WEB"}}],
  "routing":{"rules":[{"ip":["93.184.215.14"],"outboundTag":"web"}]}}
 J
@@ -80,6 +80,7 @@ shot 02-home-off
 check "off: Home says how to connect" says "Tap to connect"
 check "Home: Block ads is on in a new install" switch_is "Block ads" true
 check "Home: Auto-switch asks to be set up" says "Set up"
+check "Home: Battery saver is off in a new install" switch_is "Battery saver" false
 
 # ---- the four tabs, and back
 tap "Config"; shot 03-config-off; check "Config lists every config" sh -c "echo '$(screen)' | grep -q 'Eastel payload.*Backup SG.*SSH Slow'"
@@ -113,6 +114,21 @@ tap "Auto-switch"; check "and off" switch_is "Auto-switch" false
 tap "Hotspot"; sleep 1; dump
 grep -q "What devices use" ui.xml && echo "OK   Hotspot opens its screen while it is not set up" || { echo "FAIL Hotspot tile/tab"; fail=1; }
 tap "Home"
+
+# ---- Battery saver, while off: it says what it does before it goes on
+tap "Battery saver"; check "Battery saver explains itself first" says "What you get"; shot 11a-saver-dialog
+check "what it costs is told too" says "No internet after turning it on"
+check "nothing about the speed display, which is off" not grep -q "speed in the notification" ui.xml
+tap "Not now"; check "Not now: it stays off" switch_is "Battery saver" false
+tap "Battery saver"; adb shell input keyevent BACK; sleep 1; check "Back: it stays off" switch_is "Battery saver" false
+tap "Battery saver"; tap "Turn on"; check "Turn on: it is on" switch_is "Battery saver" true; shot 11b-saver-on
+adb shell am force-stop $PKG; open_app; check "and still on after the app was closed" switch_is "Battery saver" true
+tap "More"; tap "Settings"; sleep 1
+for i in 1 2 3 4 5 6 7 8; do dump; python3 ui.py "Mux Settings" >/dev/null && break; adb shell input swipe 500 1500 500 700 300; sleep 1; done
+tap "Mux Settings"; adb shell input swipe 500 1500 500 900 300; sleep 1; check "Settings say that Battery saver sets Mux" says "Battery saver is on and sets this"; shot 11c-saver-settings
+check "and the user's own Mux is still off" switch_is "Enable Mux" false
+adb shell input keyevent BACK; sleep 1; tap "Home"; tap "Battery saver"; check "one tap turns it off, without a question" switch_is "Battery saver" false
+adb shell am force-stop $PKG; open_app; check "and it stays off" switch_is "Battery saver" false
 
 # ---- connecting: the ring waits, nothing is lit, nothing moves
 animations 1; adb shell am force-stop $PKG; open_app
@@ -151,6 +167,16 @@ tap "Block ads"; sleep 4; check "on again while connected: back by itself" says 
 check "an ordinary site answers" soon web example.com; check "and the ad address is stopped again" not web doubleclick.net
 tap "Auto-switch"; check "Auto-switch on while connected" switch_is "Auto-switch" true; sleep 3
 check "it stays connected and works" soon web example.com; shot 14c-both-lit; tap "Auto-switch"; check "and off" switch_is "Auto-switch" false
+shared(){ grep -c "common/mux: received request" server.log; }
+B2=$(bounds "Battery saver"); check "no connection was shared so far" [ "$(shared)" = 0 ]
+tap "Battery saver"; shot 14d-saver-dialog-connected; tap "Turn on"; sleep 4; check "Battery saver on while connected: the VPN comes back by itself" says "Since "
+check "an ordinary site answers" soon web example.com; N=$(shared); check "over a shared connection ($N)" [ "$N" -gt 0 ]
+check "an ad address is still stopped" not web doubleclick.net; shot 14e-saver-lit
+check "connected with Battery saver: nothing is drawn" still 10 0
+check "the tiles have not moved" [ "$B2" = "$(bounds "Battery saver")" ]
+tap " ms"; sleep 6; check "a ping works with it" says ' ms"'
+tap "Battery saver"; sleep 4; check "off while connected: back by itself" says "Since "; soon web example.com >/dev/null; N=$(shared)
+check "an ordinary site answers" soon web example.com; sleep 1; check "and nothing is shared any more" [ "$(shared)" = "$N" ]
 tap "Config"; sleep 1; shot 15-config-on; tap "Home"; shot 16-home-again
 SINCE=$(screen | grep -oE 'Since [^"]+'); adb shell am force-stop $PKG 2>/dev/null
 adb shell am kill $PKG; open_app; echo "  since: $SINCE / $(screen | grep -oE 'Since [^"]+|Tap to [a-z]+')"
@@ -164,12 +190,12 @@ check "off: one tap" tap "Stop service"; sleep 3; check "off again" says "Tap to
 # ---- other phones: small screen, large text, light theme
 adb shell wm size 720x1280; adb shell wm density 320; sleep 2; open_app; shot 20-small-home
 check "small screen (360x640): the tiles are in view" [ "$(bounds "Auto-switch")" -gt 0 ]
-adb shell settings put system font_scale 1.3; sleep 2; open_app; shot 21-small-large-text; tap "Config"; shot 22-small-config; tap "Home"
+adb shell settings put system font_scale 1.3; sleep 2; open_app; shot 21-small-large-text; tap "Battery saver"; shot 21a-small-saver; check "small screen, large text: the buttons are in reach" says "Turn on"; tap "Not now"; tap "Config"; shot 22-small-config; tap "Home"
 adb shell settings put system font_scale 1.0; adb shell wm size reset; adb shell wm density reset; sleep 2; open_app
 tap "More"; tap "Settings"; sleep 1
 for i in 1 2 3 4 5 6; do dump; python3 ui.py "UI mode settings" >/dev/null && break; adb shell input swipe 500 1500 500 700 300; sleep 1; done
 tap "UI mode settings" && sleep 1 && tap "Light" && sleep 1; adb shell input keyevent BACK; sleep 1; tap "Home"; shot 30-light-home
-tap "Start service"; tun; sleep 6; shot 31-light-home-on; tap "Config"; shot 32-light-config; tap "Hotspot"; shot 33-light-hotspot; tap "More"; shot 34-light-more; tap "Home"; tap "Stop service"; sleep 2
+tap "Battery saver"; shot 30a-light-saver; tap "Turn on"; tap "Start service"; tun; sleep 6; shot 31-light-home-on; tap "Config"; shot 32-light-config; tap "Hotspot"; shot 33-light-hotspot; tap "More"; shot 34-light-more; tap "Home"; tap "Stop service"; sleep 2
 adb shell input keyevent HOME; sleep 1; adb shell input swipe 500 1800 500 500 300; sleep 2; shot 40-launcher
 C=$(adb logcat -d -b crash | grep -c "$PKG"); check "no crash ($C)" [ "$C" = 0 ]; [ "$C" = 0 ] || adb logcat -d -b crash | head -60
 adb logcat -d > "$OUT/logcat.txt"

@@ -12,6 +12,7 @@ import com.v2ray.ang.extension.isNotNullEmpty
 import com.v2ray.ang.extension.nullIfBlank
 import com.v2ray.ang.fmt.SshFmt
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.util.HttpUtil
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.LogUtil
@@ -48,7 +49,7 @@ object CoreOutboundBuilder {
     /** Applies global outbound options (mux, protocol-specific tweaks, etc.). */
     private fun updateOutboundWithGlobalSettings(outbound: OutboundBean): Boolean {
         try {
-            var muxEnabled = MmkvManager.decodeSettingsBool(AppConfig.PREF_MUX_ENABLED, false)
+            var canShare = true
             val protocol = outbound.protocol
             if (protocol.equals(EConfigType.SHADOWSOCKS.name, true)
                 || protocol.equals(EConfigType.SOCKS.name, true)
@@ -59,19 +60,27 @@ object CoreOutboundBuilder {
                 || protocol.equals(EConfigType.HYSTERIA.name, true)
                 || protocol.equals(EConfigType.MASQUE.name, true)
             ) {
-                muxEnabled = false
+                canShare = false
             } else if (outbound.streamSettings?.network == NetworkType.XHTTP.type) {
-                muxEnabled = false
+                canShare = false
             }
 
-            if (muxEnabled) {
+            val own = if (!canShare || !MmkvManager.decodeSettingsBool(AppConfig.PREF_MUX_ENABLED, false)) null else MuxChoice(
+                concurrency = MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_CONCURRENCY, "8").orEmpty().toInt(),
+                xudpConcurrency = MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_XUDP_CONCURRENCY, AppConfig.DEFAULT_MUX_XUDP_CONCURRENCY).orEmpty().toInt(),
+                quic = MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_XUDP_QUIC, "reject"),
+            )
+            val mux = MuxPolicy.choose(
+                isShareable = canShare,
+                hasFlow = protocol.equals(EConfigType.VLESS.name, true) && outbound.settings?.flow?.isNotEmpty() == true,
+                isSaverOn = SettingsManager.isBatterySaverOn(),
+                own = own,
+            )
+            if (mux != null) {
                 outbound.mux?.enabled = true
-                outbound.mux?.concurrency = MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_CONCURRENCY, "8").orEmpty().toInt()
-                outbound.mux?.xudpConcurrency = MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_XUDP_CONCURRENCY, AppConfig.DEFAULT_MUX_XUDP_CONCURRENCY).orEmpty().toInt()
-                outbound.mux?.xudpProxyUDP443 = MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_XUDP_QUIC, "reject")
-                if (protocol.equals(EConfigType.VLESS.name, true) && outbound.settings?.flow?.isNotEmpty() == true) {
-                    outbound.mux?.concurrency = -1
-                }
+                outbound.mux?.concurrency = mux.concurrency
+                outbound.mux?.xudpConcurrency = mux.xudpConcurrency
+                outbound.mux?.xudpProxyUDP443 = mux.quic
             } else {
                 outbound.mux?.enabled = false
                 outbound.mux?.concurrency = -1

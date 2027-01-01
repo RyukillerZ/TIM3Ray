@@ -66,6 +66,7 @@ sealed interface MainAction {
     /** Applies at once: a running VPN restarts, as it does after a change in Settings. */
     data class SetBlockAds(val isOn: Boolean) : MainAction
     data class SetAutoSwitch(val isOn: Boolean) : MainAction
+    data class SetBatterySaver(val isOn: Boolean) : MainAction
     data object Initialize : MainAction
     data object RefreshGroups : MainAction
     data object ToggleService : MainAction

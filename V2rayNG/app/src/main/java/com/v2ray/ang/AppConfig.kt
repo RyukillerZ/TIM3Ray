@@ -105,6 +105,8 @@ object AppConfig {
     const val PREF_TIM3_DEBUG_KEEP = "pref_tim3_debug_keep"
     /** Developer options go off together with USB debugging, for bank apps that refuse them too. */
     const val PREF_TIM3_DEVELOPER_OFF = "pref_tim3_developer_off"
+    /** Battery saver: off until the user turns it on, then on until the user turns it off. */
+    const val PREF_TIM3_BATTERY_SAVER = "pref_tim3_battery_saver"
     const val PREF_ENABLE_LOCAL_PROXY = "pref_enable_local_proxy"
     const val PREF_SOCKS_PORT = "pref_socks_port"
     const val PREF_DYNAMIC_SOCKS_PORT = "pref_dynamic_socks_port"

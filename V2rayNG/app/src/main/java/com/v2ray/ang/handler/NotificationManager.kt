@@ -96,9 +96,10 @@ object NotificationManager {
         }
     }
 
-    // TIM3Ray: a hidden notification is never seen, so do not poll traffic stats for it.
+    // TIM3Ray: a hidden notification is never seen, so do not poll traffic stats for it. Nor while the user saves battery.
     private fun isTrafficShown(): Boolean =
-        MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) == true && !SettingsManager.isNotificationHidden()
+        MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) == true && !SettingsManager.isNotificationHidden() &&
+            !SettingsManager.isBatterySaverOn()
 
     /** TIM3Ray: the core is about to restart inside this session and its counters go back to zero; keep them. */
     fun keepTrafficBeforeReload() {

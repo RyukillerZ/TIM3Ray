@@ -129,4 +129,18 @@ class HomeStateTest {
         assertTrue(groups.none { it.second.isEmpty() })
         assertEquals(R.string.tim3_more_connection, groups.first().first)
     }
+
+    @Test
+    fun batterySaver_isOffUntilTurnedOn() {
+        assertFalse(HomeFunctions().isBatterySaverOn)
+        assertEquals(TileState.OFF, batterySaverTileState(HomeFunctions(isBatterySaverUsable = true), ConnectPhase.CONNECTED))
+    }
+
+    @Test
+    fun batterySaver_glowsOnlyWhereItDoesSomething() {
+        val on = HomeFunctions(isBatterySaverOn = true, isBatterySaverUsable = true)
+        assertEquals(TileState.IN_USE, batterySaverTileState(on, ConnectPhase.CONNECTED))
+        assertEquals(TileState.ON, batterySaverTileState(on, ConnectPhase.IDLE))
+        assertEquals(TileState.ON, batterySaverTileState(on.copy(isBatterySaverUsable = false), ConnectPhase.CONNECTED))
+    }
 }

@@ -16,6 +16,11 @@ data class HomeFunctions(
     val isAutoSwitchReady: Boolean = false,
     /** The older hotspot sharing, over a proxy, is switched on. */
     val isProxySharing: Boolean = false,
+    val isBatterySaverOn: Boolean = false,
+    /** The chosen config is of a kind that Battery saver does something for. */
+    val isBatterySaverUsable: Boolean = false,
+    /** The notification shows the speed, which Battery saver stops. */
+    val isShowingSpeed: Boolean = false,
 )
 
 /** What the ping button on the Home screen says. */
@@ -66,6 +71,12 @@ internal fun vpnTileState(isOn: Boolean, phase: ConnectPhase): TileState = when 
     !isOn -> TileState.OFF
     phase == ConnectPhase.CONNECTED -> TileState.IN_USE
     else -> TileState.ON
+}
+
+/** On, but without a glow, with a config it changes nothing for. */
+internal fun batterySaverTileState(functions: HomeFunctions, phase: ConnectPhase): TileState = when {
+    functions.isBatterySaverOn && !functions.isBatterySaverUsable -> TileState.ON
+    else -> vpnTileState(functions.isBatterySaverOn, phase)
 }
 
 internal fun hotspotTileState(phase: TetherPhase, isProxySharing: Boolean, connect: ConnectPhase): TileState = when {

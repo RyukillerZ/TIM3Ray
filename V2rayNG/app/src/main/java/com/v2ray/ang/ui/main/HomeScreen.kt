@@ -36,7 +36,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,9 +78,9 @@ private val BUTTON_AREA_MAX = 288.dp
 private val BUTTON_AREA_MIN = 144.dp
 
 /** What is below the button, and room for one more row of tiles. */
-private val BELOW_BUTTON = 328.dp
-private val ROOM_FOR_MORE = 104.dp
-private const val TILES_PER_ROW = 3
+private val BELOW_BUTTON = 374.dp
+private val ROOM_FOR_MORE = 74.dp
+private const val TILES_PER_ROW = 2
 
 /** One function on the Home screen. A new one needs only another entry in [HomeScreen]'s list. */
 private class HomeTile(
@@ -125,7 +129,18 @@ internal fun HomeScreen(
                     onOpen = { onAction(MainAction.SelectTab(MainTab.CONFIG)) },
                 )
                 Spacer(Modifier.height(12.dp))
-                Tiles(homeTiles(uiState, tether, onAction, onOpenAutoSwitch, onTapHotspot))
+                var isExplainingSaver by rememberSaveable { mutableStateOf(false) }
+                Tiles(homeTiles(uiState, tether, onAction, onOpenAutoSwitch, onTapHotspot, onExplainSaver = { isExplainingSaver = true }))
+                if (isExplainingSaver) {
+                    BatterySaverDialog(
+                        isShowingSpeed = uiState.functions.isShowingSpeed,
+                        onTurnOn = {
+                            isExplainingSaver = false
+                            onAction(MainAction.SetBatterySaver(true))
+                        },
+                        onDismiss = { isExplainingSaver = false },
+                    )
+                }
             }
         }
     }
@@ -138,6 +153,7 @@ private fun homeTiles(
     onAction: (MainAction) -> Unit,
     onOpenAutoSwitch: () -> Unit,
     onTapHotspot: () -> Unit,
+    onExplainSaver: () -> Unit,
 ): List<HomeTile> {
     val functions = uiState.functions
     val isAutoSwitching = functions.isAutoSwitchOn && functions.isAutoSwitchReady
@@ -171,6 +187,13 @@ private fun homeTiles(
                 TetherPhase.OFF -> onOff(functions.isProxySharing)
             },
             onTap = onTapHotspot,
+        ),
+        HomeTile(
+            iconRes = R.drawable.ic_glow_battery_24dp,
+            label = stringResource(R.string.tim3_tile_battery_saver),
+            state = batterySaverTileState(functions, uiState.connectPhase),
+            stateText = onOff(functions.isBatterySaverOn),
+            onTap = { if (functions.isBatterySaverOn) onAction(MainAction.SetBatterySaver(false)) else onExplainSaver() },
         ),
     )
 }
@@ -379,7 +402,7 @@ private fun ConfigCard(config: SelectedConfig?, hasConfigs: Boolean, isInUse: Bo
     }
 }
 
-/** Rows of three; an incomplete row keeps its tiles at the same width. */
+/** Rows of two; an incomplete row keeps its tiles at the same width. */
 @Composable
 private fun Tiles(tiles: List<HomeTile>, gap: Dp = 10.dp) {
     Column(verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -396,7 +419,7 @@ private fun Tiles(tiles: List<HomeTile>, gap: Dp = 10.dp) {
 private fun Tile(tile: HomeTile, modifier: Modifier) {
     val isOn = tile.state != TileState.OFF
     val accent: Color = if (isOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-    Column(
+    Row(
         modifier
             .glowCard(isLit = tile.state == TileState.IN_USE, shape = CARD_SHAPE, from = GlowFrom.BOTTOM)
             .clickable(role = Role.Switch, onClick = tile.onTap)
@@ -404,14 +427,15 @@ private fun Tile(tile: HomeTile, modifier: Modifier) {
                 toggleableState = ToggleableState(isOn)
                 stateDescription = tile.stateText
             }
-            .heightIn(min = 92.dp)
-            .padding(horizontal = 2.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+            .heightIn(min = 64.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(painterResource(tile.iconRes), contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.height(6.dp))
-        Text(tile.label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(tile.stateText, style = MaterialTheme.typography.bodySmall, color = accent, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(tile.label, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(tile.stateText, style = MaterialTheme.typography.bodySmall, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }

@@ -19,6 +19,7 @@ import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.extension.serializable
 import com.v2ray.ang.core.AutoSwitchPolicy
 import com.v2ray.ang.core.LauncherManager
+import com.v2ray.ang.core.MuxPolicy
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.AppLocaleManager
 import com.v2ray.ang.handler.GroupRules
@@ -156,11 +157,20 @@ class MainRepository(
                 profiles = profiles,
             ).ready,
             isProxySharing = SettingsManager.isProxySharing(),
+            isBatterySaverOn = SettingsManager.isBatterySaverOn(),
+            isBatterySaverUsable = MmkvManager.getSelectServer()?.let { MmkvManager.decodeServerConfig(it) }
+                ?.let { MuxPolicy.saverHelps(it.configType, it.network, it.flow) } ?: false,
+            isShowingSpeed = MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED, false) && !SettingsManager.isNotificationHidden(),
         )
     }
 
     override fun setBlockAds(isOn: Boolean) {
         MmkvManager.encodeSettings(AppConfig.PREF_TIM3_ADBLOCK, isOn)
+        LauncherManager.restartService(app)
+    }
+
+    override fun setBatterySaver(isOn: Boolean) {
+        SettingsManager.setBatterySaver(isOn)
         LauncherManager.restartService(app)
     }
 

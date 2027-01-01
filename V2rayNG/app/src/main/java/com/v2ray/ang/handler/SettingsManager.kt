@@ -363,6 +363,13 @@ object SettingsManager {
         MmkvManager.encodeSettings(AppConfig.PREF_TIM3_HIDE_NOTIFICATION, hidden)
     }
 
+    /** TIM3Ray: whether app connections share connections to the server and the speed display rests (see MuxPolicy). */
+    fun isBatterySaverOn(): Boolean = MmkvManager.decodeSettingsBool(AppConfig.PREF_TIM3_BATTERY_SAVER, false)
+
+    fun setBatterySaver(isOn: Boolean) {
+        MmkvManager.encodeSettings(AppConfig.PREF_TIM3_BATTERY_SAVER, isOn)
+    }
+
     /** TIM3Ray: hidden admin mode; while on, the drawer shows the Logcat menu. Off by default. */
     fun isAdminMode(): Boolean =
         MmkvManager.decodeSettingsBool(AppConfig.PREF_TIM3_ADMIN_MODE, false)

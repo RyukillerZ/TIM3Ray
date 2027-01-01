@@ -25,6 +25,8 @@ interface MainDataSource : Closeable {
     fun homeFunctions(): HomeFunctions
     /** Saves the choice and restarts a running VPN with it. */
     fun setBlockAds(isOn: Boolean)
+    /** Saves the choice, which stays until the user changes it, and restarts a running VPN with it. */
+    fun setBatterySaver(isOn: Boolean)
     /** Saves the choice and tells a running VPN. */
     fun setAutoSwitch(isOn: Boolean)
     /** The text under a config's name. */

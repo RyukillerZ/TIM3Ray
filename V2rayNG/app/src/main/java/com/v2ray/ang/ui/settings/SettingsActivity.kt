@@ -39,6 +39,7 @@ import com.v2ray.ang.extension.toastError
 import com.v2ray.ang.handler.AppLocaleManager
 import com.v2ray.ang.handler.EasyDns
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.MmkvManager.rememberMmkvBool
 import com.v2ray.ang.handler.MmkvManager.rememberMmkvString
 import com.v2ray.ang.handler.SettingsChangeManager
@@ -155,6 +156,7 @@ fun SettingsScreen(
     var vpnInterfaceAddress by rememberMmkvString(AppConfig.PREF_VPN_INTERFACE_ADDRESS_CONFIG_INDEX, "0")
     var vpnMtu by rememberMmkvString(AppConfig.PREF_VPN_MTU, "")
 
+    val isSaverOn = remember { SettingsManager.isBatterySaverOn() }   // turned on and off on the Home screen only
     var mux by rememberMmkvBool(AppConfig.PREF_MUX_ENABLED, false)
     var muxConcurrency by rememberMmkvString(AppConfig.PREF_MUX_CONCURRENCY, "8")
     var muxXudpConcurrency by rememberMmkvString(AppConfig.PREF_MUX_XUDP_CONCURRENCY, AppConfig.DEFAULT_MUX_XUDP_CONCURRENCY)
@@ -279,8 +281,9 @@ fun SettingsScreen(
             if (uiSettingsExpanded) {
                 SettingsSwitchItem(
                     title = stringResource(R.string.title_pref_speed_enabled),
-                    summary = stringResource(R.string.summary_pref_speed_enabled),
+                    summary = stringResource(if (isSaverOn) R.string.tim3_saver_rules_speed else R.string.summary_pref_speed_enabled),
                     checked = speedEnabled,
+                    enabled = !isSaverOn,
                     onCheckedChange = { speedEnabled = it }
                 )
                 SettingsSwitchItem(
@@ -605,21 +608,22 @@ fun SettingsScreen(
             if (muxSettingsExpanded) {
                 SettingsSwitchItem(
                     title = stringResource(R.string.title_pref_mux_enabled),
-                    summary = stringResource(R.string.summary_pref_mux_enabled),
+                    summary = stringResource(if (isSaverOn) R.string.tim3_saver_rules_mux else R.string.summary_pref_mux_enabled),
                     checked = mux,
+                    enabled = !isSaverOn,
                     onCheckedChange = { mux = it }
                 )
                 SettingsEditItem(
                     title = stringResource(R.string.title_pref_mux_concurrency),
                     value = muxConcurrency,
-                    enabled = mux,
+                    enabled = mux && !isSaverOn,
                     keyboardNumber = true,
                     onValueChanged = { muxConcurrency = it }
                 )
                 SettingsEditItem(
                     title = stringResource(R.string.title_pref_mux_xudp_concurrency),
                     value = muxXudpConcurrency,
-                    enabled = mux,
+                    enabled = mux && !isSaverOn,
                     keyboardNumber = true,
                     onValueChanged = { muxXudpConcurrency = it }
                 )
@@ -628,7 +632,7 @@ fun SettingsScreen(
                     entries = xudpQuicEntries,
                     values = xudpQuicValues,
                     selectedValue = muxXudpQuic,
-                    enabled = mux && muxXudpConcurrencyInt >= 0,
+                    enabled = mux && !isSaverOn && muxXudpConcurrencyInt >= 0,
                     onSelected = { muxXudpQuic = it }
                 )
             }
