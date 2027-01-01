@@ -178,7 +178,7 @@ tap "Auto-switch"; check "Auto-switch on while connected" switch_is "Auto-switch
 check "it stays connected and works" soon web example.com; shot 14c-both-lit; tap "Auto-switch"; check "and off" switch_is "Auto-switch" false
 shared(){ grep -c "common/mux: received request" server.log; }
 # a real browser with a page of 30 pictures
-chrome_page(){ adb shell "am start -W -a android.intent.action.VIEW -d 'http://93.184.215.14/page.html?$RANDOM' com.android.chrome" >/dev/null 2>&1; sleep 6; check "Chrome shows all 30 pictures $1" says "CAME 30 OF 30"; shot "14x-chrome-${1// /-}"; }
+chrome_page(){ adb shell "am start -W -a android.intent.action.VIEW -d 'http://93.184.215.14/page.html?$RANDOM' com.android.chrome" >/dev/null 2>&1; sleep 6; screen | grep -q "No thanks" && tap "No thanks"; check "Chrome shows all 30 pictures $1" says "CAME 30 OF 30"; shot "14x-chrome-${1// /-}"; }
 adb shell "echo 'chrome --disable-fre --no-first-run --no-default-browser-check' > /data/local/tmp/chrome-command-line"; adb shell am set-debug-app --persistent com.android.chrome
 chrome_page "without Battery saver"; open_app
 B2=$(bounds "Battery saver"); check "no connection was shared so far" [ "$(shared)" = 0 ]

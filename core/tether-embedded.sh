@@ -42,7 +42,7 @@ PY
 python3 web.py $WEB web.log & PIDS=$!
 python3 web.py $DIRECT direct.log & PIDS="$PIDS $!"
 python3 udp.py & PIDS="$PIDS $!"
-LOGLEVEL=warning; [ -n "${MUX:-}" ] && LOGLEVEL=info
+LOGLEVEL=info
 cat > server.json <<J
 {"log":{"loglevel":"$LOGLEVEL"},
  "inbounds":[{"listen":"0.0.0.0","port":$PA,"protocol":"vless","settings":{"clients":[{"id":"$U"}],"decryption":"none"},
@@ -398,6 +398,22 @@ check "VPN off: the hotspot itself stays on" hotspot_on
 vpn_on
 check "VPN back: the device works again" wait_for 5 via_vpn vpn2
 
+# Battery saver changed while a device is joined: the VPN comes back, and the hotspot with it
+go_home(){ r "am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity" >/dev/null 2>&1; sleep 3; seen "Block ads" || { tap "Home"; sleep 1; }; }
+shared(){ grep -c "common/mux: received request" server.log; }
+if [ -z "${MUX:-}${BATTERY:-}" ] && { go_home; seen "Battery saver"; }; then
+  check "Battery saver off: nothing is shared" [ "$(shared)" = 0 ]
+  tap "Battery saver"; sleep 1; tap "Turn on"; sleep 6; wait_for 40 tun_up; sleep 3
+  check "Battery saver turned on: the hotspot stays on" hotspot_on
+  check "Battery saver on: the device works again" wait_for 8 via_vpn saver1
+  check "Battery saver on: its request went over a shared connection" [ "$(shared)" -gt 0 ]
+  US=$(udp); check "Battery saver on: UDP goes there and back ($US)" [ "$US" = "echo:tim3" ]
+  go_home; tap "Battery saver"; sleep 6; wait_for 40 tun_up; sleep 3
+  check "Battery saver turned off: the device works again" wait_for 8 via_vpn saver2
+  check "Battery saver off: the hotspot stayed on" hotspot_on
+  N=$(shared); via_vpn saver3; check "Battery saver off: nothing is shared any more" [ "$(shared)" = "$N" ]
+  open_screen
+fi
 [ -n "${MUX:-}" ] && check "the device's connections are shared too (mux $MUX)" grep -q "common/mux: received request" server.log
 if [ -n "${BATTERY:-}" ]; then . "$LAB/hotspot.sh"; exit $fail; fi
 

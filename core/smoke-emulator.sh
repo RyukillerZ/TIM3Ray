@@ -516,7 +516,7 @@ auto_switch_case(){
   sleep 1
   echo "  switch-back: request crossed=$got, new connections through the main config's port=$(( $(grep -c conn fwd.log) - n ))"
   # with everything shared (MUX=full) the request needs no connection of its own: one that is open must be there
-  local held=0; [ "${MUX:-}" = full ] && { held=$(ss -Htn state established "( sport = :$PR )" | wc -l); echo "  switch-back: shared connections open through the main config's port=$held"; }
+  local held=0; case "${MUX:-}" in full|saver) true;; *) false;; esac && { held=$(ss -Htn state established "( sport = :$PR )" | wc -l); echo "  switch-back: shared connections open through the main config's port=$held"; }
   check "switch-back: traffic now goes through the main config" sh -c "[ $got = yes ] && { [ \$(grep -c conn fwd.log) -gt $n ] || [ $held -gt 0 ]; }"
   shot autoswitch-7-back-on-main
   battery_gate switch-back

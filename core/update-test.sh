@@ -16,7 +16,7 @@ http.server.ThreadingHTTPServer(("127.0.0.1", 18809), H).serve_forever()
 PY
 python3 web.py & P=$!
 cat > s.json <<J
-{"log":{"loglevel":"warning"},"inbounds":[{"listen":"0.0.0.0","port":$PA,"protocol":"vless","settings":{"clients":[{"id":"$U"}],"decryption":"none"},"streamSettings":{"network":"tcp","security":"none"}}],
+{"log":{"loglevel":"info"},"inbounds":[{"listen":"0.0.0.0","port":$PA,"protocol":"vless","settings":{"clients":[{"id":"$U"}],"decryption":"none"},"streamSettings":{"network":"tcp","security":"none"}}],
  "outbounds":[{"protocol":"freedom","settings":{"redirect":"127.0.0.1:$WEB"}},{"tag":"net","protocol":"freedom"}],"routing":{"rules":[{"port":"53,443","outboundTag":"net"}]}}
 J
 "$SERVER" run -c s.json > server.log 2>&1 & P="$P $!"; trap 'kill $P 2>/dev/null' EXIT
@@ -55,6 +55,34 @@ sleep 3; open_app; adb exec-out screencap -p > "$OUT/update-2-new.png"
 AFTER=$(names); echo "  after:  $AFTER"; check "the list of configs is the same" [ "$BEFORE" = "$AFTER" ]
 adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$(link Config-Lama)&connect=1' $PKG" >/dev/null 2>&1
 check "new version connects" tun; check "new version: traffic goes through" through new
+# ---- Battery saver: off after an update, and then whatever the user chose, until the user changes it
+MAIN=$PKG/com.v2ray.ang.ui.main.MainActivity
+saver(){ adb shell am start -W -n $MAIN >/dev/null 2>&1; sleep 4; adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml > u.xml; python3 - "$1" <<'PY'
+import sys, xml.etree.ElementTree as ET
+for n in ET.parse("u.xml").getroot().iter("node"):
+    t = [c.get("text") for c in n.iter("node")]
+    if n.get("checkable") == "true" and "Battery saver" in t and len(t) < 8: sys.exit(0 if n.get("checked") == sys.argv[1] else 1)
+sys.exit(1)
+PY
+}
+press(){ local xy; adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml > u.xml; xy=$(python3 - "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+for n in ET.parse("u.xml").getroot().iter("node"):
+    if n.get("text") == sys.argv[1]: a, b, c, d = map(int, re.findall(r"\d+", n.get("bounds"))); print((a + c) // 2, (b + d) // 2); break
+PY
+); [ -n "$xy" ] && adb shell input tap $xy; sleep 2; }
+again(){ R=$(adb install -r "$NEW" 2>&1 | tail -1); [ "$R" = Success ]; }
+reboot_phone(){ adb reboot; sleep 20; adb wait-for-device; local i; for i in $(seq 1 90); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done; sleep 20; adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard; adb shell am force-stop com.google.android.apps.nexuslauncher; }
+connect(){ adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$(link Config-Lama)&connect=1' $PKG" >/dev/null 2>&1; tun; }
+shared(){ grep -c "common/mux: received request" server.log; }
+check "after the update Battery saver is off" saver false; check "and nothing was shared" [ "$(shared)" = 0 ]
+press "Battery saver"; press "Turn on"; check "turned on" saver true; sleep 4; tun; check "it works" through saver-a; check "over a shared connection" [ "$(shared)" -gt 0 ]
+check "updated again" again; sleep 3; check "still on after an update" saver true
+reboot_phone; check "still on after the phone restarted" saver true
+check "connects after the restart" connect; N=$(shared); check "traffic goes through" through saver-b; check "and it is shared" [ "$(shared)" -gt "$N" ]
+saver true; press "Battery saver"; check "turned off" saver false; sleep 4; tun; check "it works" through saver-c; N=$(shared); through saver-d; check "and nothing is shared" [ "$(shared)" = "$N" ]
+check "updated once more" again; sleep 3; check "still off after an update" saver false
+reboot_phone; check "still off after the phone restarted" saver false
 check "USB debugging was not touched" [ "$(adb shell settings get global adb_enabled | tr -d '\r')" = 1 ]
 C=$(adb logcat -d -b crash | grep -c "$PKG"); check "no crash ($C)" [ "$C" = 0 ]
 [ $fail = 0 ] && echo "UPDATE TEST: PASSED" || echo "UPDATE TEST: FAILED"; exit $fail

@@ -1,5 +1,6 @@
 # Sourced by the tests: runs the app with Mux on, as the "Battery saver" under study would.
-# MUX=dns  only DNS and other UDP share connections; MUX=full  everything does. Needs $PKG and `su 0`.
+# MUX=saver  TIM3Ray's own Battery saver is on; before it existed: MUX=dns  only DNS and other UDP share
+# connections, MUX=full  everything does. Needs $PKG and `su 0`.
 # The settings are written into the app's own store (MMKV: entries are appended, the last one counts).
 mux_root(){ command adb shell "su 0 sh -c $(printf '%q' "$*")"; }
 mux_prepare(){
@@ -18,6 +19,7 @@ def var(n):
 text = lambda s: var(len(s)) + s.encode()
 new = {"pref_mux_enabled": b"\1", "pref_mux_concurrency": text("-1" if mode == "dns" else "8"), "pref_mux_xudp_concurrency": text("8"),
        "pref_mux_xudp_quic": text("skip" if mode == "dns" else "reject")}
+if mode == "saver": new = {"pref_tim3_battery_saver": b"\1"}
 add = b"".join(text(k) + var(len(v)) + v for k, v in new.items())
 def save(name, data):
     out = struct.pack("<I", len(data)) + data; out += b"\0" * (max(len(f), (len(out) + 4095) // 4096 * 4096) - len(out))

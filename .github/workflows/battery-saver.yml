@@ -1,7 +1,7 @@
 name: battery-saver
 
 # Research, builds nothing: would a "Battery saver" that shares connections (mux) keep everything working, and what
-# does it save? With the 1.1.1 build as it is, whose Mux setting does just that.
+# does it save? First with the 1.1.1 build, whose Mux setting does just that; since 1.1.2 with the app's own switch.
 on:
   push:
     branches: [hotspot-shizuku]
@@ -15,15 +15,19 @@ env:
   GH_TOKEN: ${{ github.token }}
 
 jobs:
-  # .github/battery-saver names the parts to run
+  # .github/battery-saver: line 1 the parts to run, line 2 the run IDs of the full build and of the hotspot test build
   pick:
     runs-on: ubuntu-latest
     outputs:
       parts: ${{ steps.p.outputs.parts }}
+      app: ${{ steps.p.outputs.app }}
+      tether: ${{ steps.p.outputs.tether }}
     steps:
     - uses: actions/checkout@v7
     - id: p
-      run: echo "parts=$(tr '\n' ' ' < .github/battery-saver)" >> "$GITHUB_OUTPUT"
+      run: |
+        { read -r PARTS; read -r APP TETHER; } < .github/battery-saver
+        printf 'parts=%s\napp=%s\ntether=%s\n' "$PARTS" "$APP" "$TETHER" >> "$GITHUB_OUTPUT"
 
   core:
     needs: pick
@@ -50,10 +54,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mux: [dns, full]
+        mux: [saver]
     uses: ./.github/workflows/smoke.yml
     with:
-      run_id: '53038702289'
+      run_id: ${{ needs.pick.outputs.app }}
       mux: ${{ matrix.mux }}
 
   phone:
@@ -64,11 +68,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [as-is, dns, full, ssh]
+        mode: [as-is, saver]
     steps:
     - uses: actions/checkout@v7
     - run: |
-        gh run download 53038702289 -n TIM3Ray-emulator-x86_64-release -D apk
+        gh run download ${{ needs.pick.outputs.app }} -n TIM3Ray-emulator-x86_64-release -D apk
         curl -fsSL -o xs.zip https://github.com/XTLS/Xray-core/releases/download/v25.10.15/Xray-linux-64.zip
         mkdir xs && unzip -q xs.zip -d xs && chmod +x xs/xray
         if [ ${{ matrix.mode }} = ssh ]; then bash core/ssh-engine-test/start-servers.sh
@@ -84,7 +88,7 @@ jobs:
         target: google_apis
         disable-animations: true
         emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-        script: MUX=${{ (matrix.mode == 'dns' || matrix.mode == 'full') && matrix.mode || '' }} SSH=${{ matrix.mode == 'ssh' && '1' || '' }} bash core/battery-lab/phone.sh "$(find apk -name '*.apk' | head -1)" xs/xray
+        script: MUX=${{ matrix.mode == 'saver' && 'saver' || '' }} SSH=${{ matrix.mode == 'ssh' && '1' || '' }} bash core/battery-lab/phone.sh "$(find apk -name '*.apk' | head -1)" xs/xray
 
   hotspot:
     needs: pick
@@ -95,20 +99,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        # everything the hotspot does, with connections shared
-        # - {api: '31', mux: full, battery: ''}   passed in run 53086531225
-        # - {api: '33', mux: full, battery: ''}   passed in run 53086531225
-        # - {api: '34', mux: dns, battery: ''}   passed in run 53086531225
-        # - {api: '36', mux: full, battery: ''}   passed in run 53086531225
-        - {api: '37.2', mux: full, battery: ''}
+        # everything the hotspot does
+        - {api: '31', mux: saver, battery: ''}
+        - {api: '33', mux: saver, battery: ''}
+        - {api: '36', mux: saver, battery: ''}
+        - {api: '37.2', mux: saver, battery: ''}
         # what it costs
         - {api: '34', mux: '', battery: '1'}
-        - {api: '34', mux: dns, battery: '1'}
-        - {api: '34', mux: full, battery: '1'}
+        - {api: '34', mux: saver, battery: '1'}
     steps:
     - uses: actions/checkout@v7
     - run: |
-        gh run download 53031659763 -n tether-x86_64 -D apk
+        gh run download ${{ needs.pick.outputs.tether }} -n tether-x86_64 -D apk
         sudo apt-get update -qq && sudo apt-get install -y -qq busybox-static >/dev/null
         cp "$(dpkg -L busybox-static | grep -E 'bin/busybox$' | head -1)" busybox
         curl -fsSL -o xs.zip https://github.com/XTLS/Xray-core/releases/download/v25.10.15/Xray-linux-64.zip
