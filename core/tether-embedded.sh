@@ -164,8 +164,6 @@ adb install -r "$APK" 2>&1 | tail -1
 adb shell appops set $PKG ACTIVATE_VPN allow
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
 adb shell pm grant $PKG android.permission.ACCESS_LOCAL_NETWORK 2>/dev/null
-if [ -n "${MUX:-}" ]; then . "$LAB/mux.sh"; mux_prepare || exit 1; fi
-if [ -n "${BATTERY:-}" ]; then for g in com.google.android.gms com.android.vending com.google.android.googlequicksearchbox; do adb shell pm disable-user --user 0 $g >/dev/null 2>&1; done; fi
 adb push "$BUSYBOX" /data/local/tmp/busybox >/dev/null; adb shell chmod 755 /data/local/tmp/busybox
 cat > dhcp.sh <<'SH'
 #!/system/bin/sh
@@ -367,6 +365,10 @@ check "after the setup USB and wireless debugging are off (a bank app would run)
 [ $fail = 0 ] || { echo "EMBEDDED TEST: FAILED (stopped after the setup)"; shot 4-end; adb logcat -d | grep -E "tim3-embedded|hiddenapi.*tim3|AdbDebugging|adbd +: |NoSuch|Exception" | grep -v PackageConfig | tail -40 | cut -c1-240 | sed 's/^/    /'; exit 1; }
 [ -n "$NOPORT" ] || check "adbd keeps a port for later" [ "$(adb shell getprop service.adb.tcp.port | tr -d '\r')" = 5555 ]
 adb logcat -d | grep -E "GoLog|v2ray.ang" | grep -iE "tim3-embedded|starter" | tail -8 | cut -c1-240 | sed 's/^/    app: /'
+
+# only now: both would change what the setup meets
+if [ -n "${MUX:-}" ]; then . "$LAB/mux.sh"; mux_prepare || exit 1; fi
+if [ -n "${BATTERY:-}" ]; then for g in com.google.android.gms com.android.vending com.google.android.googlequicksearchbox; do adb shell pm disable-user --user 0 $g >/dev/null 2>&1; done; fi
 
 # ---- 2. the hotspot, now without any Wi-Fi ----
 [ -n "$NOPORT" ] || adb shell svc wifi disable; sleep 3

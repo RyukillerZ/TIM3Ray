@@ -63,6 +63,8 @@ if what in('lines','radio'):   # set up, then run ourselves inside the phone's n
     sh('modprobe sch_netem',False)
     sh('ip netns add ph; ip netns add sv; ip link add p0 netns ph type veth peer name s0 netns sv; for n in ph sv; do ip -n $n link set lo up; done; '
        'ip -n ph addr add 10.9.0.1/24 dev p0; ip -n sv addr add 10.9.0.2/24 dev s0; ip -n ph link set p0 up; ip -n sv link set s0 up; for x in "ph p0" "sv s0"; do set -- $x; ip netns exec $1 ethtool -K $2 tso off gso off gro off >/dev/null 2>&1 || true; done')
+    if os.environ.get('CC'): sh('modprobe tcp_'+os.environ['CC'],False); sh('ip netns exec sv sysctl -w net.ipv4.tcp_congestion_control='+os.environ['CC'])   # how the server sends; TIM3VPN uses bbr
+    print('server sends with',subprocess.run('ip netns exec sv sysctl -n net.ipv4.tcp_congestion_control',shell=True,capture_output=True,text=True).stdout.strip(),flush=True)
     inb=lambda port,net,ss:{"port":port,"listen":"10.9.0.2","protocol":"vless","settings":{"clients":[{"id":U}],"decryption":"none"},"streamSettings":{"network":net,**ss}}
     json.dump({"log":{"loglevel":"error"},"inbounds":[inb(9001,"ws",{"wsSettings":{"path":"/x"}}),inb(9002,"httpupgrade",{"httpupgradeSettings":{"path":"/x"}}),inb(9003,"tcp",{})],
       "outbounds":[{"protocol":"freedom","streamSettings":{"sockopt":{"tcpKeepAliveIdle":-1}}}]},open('srv.json','w'))
