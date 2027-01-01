@@ -75,7 +75,7 @@ again(){ R=$(adb install -r "$NEW" 2>&1 | tail -1); [ "$R" = Success ]; }
 reboot_phone(){ adb reboot; sleep 20; adb wait-for-device; local i; for i in $(seq 1 90); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done; sleep 20; adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard; adb shell am force-stop com.google.android.apps.nexuslauncher; }
 connect(){ adb shell "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$(link Config-Lama)&connect=1' $PKG" >/dev/null 2>&1; tun; }
 shared(){ grep -c "common/mux: received request" server.log; }
-check "after the update Battery saver is off" saver false; check "and nothing was shared" [ "$(shared)" = 0 ]
+check "after the update Battery saver is off" saver false; N=$(shared); through saver-0; check "and a web request has its own connection" [ "$(shared)" = "$N" ]   # not all traffic: VLESS always carried UDP the shared way (XUDP)
 press "Battery saver"; press "Turn on"; check "turned on" saver true; sleep 4; tun; check "it works" through saver-a; check "over a shared connection" [ "$(shared)" -gt 0 ]
 check "updated again" again; sleep 3; check "still on after an update" saver true
 reboot_phone; check "still on after the phone restarted" saver true
