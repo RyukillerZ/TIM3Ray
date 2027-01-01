@@ -803,7 +803,12 @@ notification_case(){
   tap_text "Enable speed display" || echo "  (no speed switch)"; sleep 1
   as_select_main smoke-notif
   adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard 2>/dev/null; adb shell svc power stayon true
-  tap_text "Start service"; wait_until 20 tun_up; sleep 5
+  tap_text "Start service"; wait_until 20 tun_up; sleep 5; local i big=""
+  if [ "${MUX:-}" = saver ]; then   # Battery saver hides it, and gives the user's own choice back when it goes off
+    for i in 1 2 3 4 5; do as_request /smoke-notif-saver-$i; done; big=$(notif android.bigText); echo "  notification with Battery saver: $big"
+    check "notification: no speed while Battery saver is on, though switched on in Settings" sh -c "! echo \"\$1\" | grep -q '/s'" _ "$big"
+    tap_text "Battery saver"; sleep 4; wait_until 20 tun_up; sleep 5
+  fi
   local i; for i in 1 2 3 4 5 6; do as_request /smoke-notif-$i; sleep 1; done & local traffic=$!
   local busy=no big=""
   for i in $(seq 1 12); do big=$(notif android.bigText); echo "$big" | grep -q '/s · ↑' && { busy=yes; break; }; sleep 1; done
