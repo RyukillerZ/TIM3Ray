@@ -22,13 +22,13 @@ jobs:
     - uses: actions/checkout@v7
     - name: The core of 1.1.0 and the Xray release the VPS runs
       run: |
-        gh run download 52932657976 -n xray-tim3-linux-amd64 -D core-bin; find core-bin -type f
+        gh run download 53038702289 -n xray-tim3-linux-amd64 -D core-bin; find core-bin -type f
         curl -fsSL -o xs.zip https://github.com/XTLS/Xray-core/releases/download/v25.10.15/Xray-linux-64.zip
         mkdir xs && unzip -q xs.zip -d xs
         cp "$(find core-bin -type f -name 'xray*' | head -1)" cx && chmod +x cx xs/xray && ./cx version | head -1
     - name: Measure
       run: |
-        sudo python3 core/battery-lab/core-lab.py 31 "$PWD/cx" "$PWD/xs/xray"
+        sudo python3 core/battery-lab/core-lab2.py 31 "$PWD/cx" "$PWD/xs/xray"
         head -3 c*.log s*.log
   phone:
     runs-on: ubuntu-latest
@@ -36,7 +36,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        build: [52932657976, 53031683758]   # 1.1.0, 1.1.1
+        api: [34, 36]
+        build: [53038702289]   # 1.1.1
     steps:
     - uses: actions/checkout@v7
     - name: The 1.1.0 build for the emulator
@@ -49,9 +50,9 @@ jobs:
         sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk 2>/dev/null || true
     - uses: reactivecircus/android-emulator-runner@v2
       with:
-        api-level: 34
+        api-level: ${{ matrix.api }}
         arch: x86_64
         target: google_apis
         disable-animations: true
         emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-        script: bash core/battery-lab/phone.sh "$(find apk -name '*.apk' | head -1)" xs/xray
+        script: bash core/battery-lab/features.sh "$(find apk -name '*.apk' | head -1)" xs/xray
