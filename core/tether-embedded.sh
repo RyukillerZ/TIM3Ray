@@ -18,6 +18,7 @@ PKG=${SMOKE_PKG:-my.tim3.ray}
 U=11111111-2222-4333-8444-555555555555
 PA=18801; WEB=18809; DIRECT=18810
 IF=eth5
+LAB=$(dirname "$(realpath "$0")")/battery-lab
 OUT=${SMOKE_OUT:-$PWD/tether-embedded-out}; mkdir -p "$OUT"
 W=$(mktemp -d); cd "$W"; : > web.log; : > direct.log
 
@@ -41,13 +42,14 @@ PY
 python3 web.py $WEB web.log & PIDS=$!
 python3 web.py $DIRECT direct.log & PIDS="$PIDS $!"
 python3 udp.py & PIDS="$PIDS $!"
+LOGLEVEL=warning; [ -n "${MUX:-}" ] && LOGLEVEL=info
 cat > server.json <<J
-{"log":{"loglevel":"warning"},
+{"log":{"loglevel":"$LOGLEVEL"},
  "inbounds":[{"listen":"0.0.0.0","port":$PA,"protocol":"vless","settings":{"clients":[{"id":"$U"}],"decryption":"none"},
    "sniffing":{"enabled":true,"destOverride":["http","tls"],"routeOnly":true},"streamSettings":{"network":"tcp","security":"none"}}],
  "outbounds":[{"tag":"web","protocol":"freedom","settings":{"redirect":"127.0.0.1:$WEB"}},
-   {"tag":"udp","protocol":"freedom","settings":{"redirect":"127.0.0.1:19998"}},{"tag":"internet","protocol":"freedom"}],
- "routing":{"rules":[{"domain":["full:www.gstatic.com","full:www.google.com"],"outboundTag":"internet"},
+   {"tag":"udp","protocol":"freedom","settings":{"redirect":"127.0.0.1:19998"}},{"tag":"internet","protocol":"freedom"},{"tag":"push","protocol":"freedom","settings":{"redirect":"127.0.0.1:9100"}}],
+ "routing":{"rules":[{"port":"9100","outboundTag":"push"},{"domain":["full:www.gstatic.com","full:www.google.com"],"outboundTag":"internet"},
    {"port":"53","outboundTag":"internet"},{"port":"443","outboundTag":"internet"},
    {"network":"udp","port":"9999","outboundTag":"udp"}]}}
 J
@@ -162,6 +164,8 @@ adb install -r "$APK" 2>&1 | tail -1
 adb shell appops set $PKG ACTIVATE_VPN allow
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
 adb shell pm grant $PKG android.permission.ACCESS_LOCAL_NETWORK 2>/dev/null
+if [ -n "${MUX:-}" ]; then . "$LAB/mux.sh"; mux_prepare || exit 1; fi
+if [ -n "${BATTERY:-}" ]; then for g in com.google.android.gms com.android.vending com.google.android.googlequicksearchbox; do adb shell pm disable-user --user 0 $g >/dev/null 2>&1; done; fi
 adb push "$BUSYBOX" /data/local/tmp/busybox >/dev/null; adb shell chmod 755 /data/local/tmp/busybox
 cat > dhcp.sh <<'SH'
 #!/system/bin/sh
@@ -391,6 +395,9 @@ check "VPN off: nothing of the device gets out" not leaks
 check "VPN off: the hotspot itself stays on" hotspot_on
 vpn_on
 check "VPN back: the device works again" wait_for 5 via_vpn vpn2
+
+[ -n "${MUX:-}" ] && check "the device's connections are shared too (mux $MUX)" grep -q "common/mux: received request" server.log
+if [ -n "${BATTERY:-}" ]; then . "$LAB/hotspot.sh"; exit $fail; fi
 
 # ---- 4. idle battery cost (the top goal) ----
 ticks(){ r "cat /proc/$1/stat" 2>/dev/null | sed 's/.*) //' | awk '{print $12+$13}'; }

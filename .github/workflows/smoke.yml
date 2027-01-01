@@ -14,6 +14,10 @@ on:
       run_id:
         required: true
         type: string
+      mux:
+        required: false
+        default: ""
+        type: string
   workflow_dispatch:
     inputs:
       run_id:
@@ -110,7 +114,7 @@ jobs:
         target: google_apis
         disable-animations: true
         emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-        script: SMOKE_CASES=${{ inputs.cases || 'all' }} SSH_SMOKE=1 SMOKE_OUT=$GITHUB_WORKSPACE/smoke-out bash core/smoke-emulator.sh apk/*.apk xs/xray
+        script: MUX=${{ inputs.mux }} SMOKE_CASES=${{ inputs.cases || 'all' }} SSH_SMOKE=1 SMOKE_OUT=$GITHUB_WORKSPACE/smoke-out bash core/smoke-emulator.sh apk/*.apk xs/xray
 
     - name: SSH server logs
       if: always()
@@ -124,11 +128,11 @@ jobs:
       continue-on-error: true
       uses: actions/upload-artifact@v7
       with:
-        name: smoke-api${{ matrix.api-level }}-x86_64
+        name: smoke-api${{ matrix.api-level }}-x86_64${{ inputs.mux }}
         path: smoke-out
 
     - name: Publish screenshots to the smoke-shots pre-release
-      if: always()
+      if: ${{ always() && !inputs.mux }}
       env:
         GH_TOKEN: ${{ github.token }}
       run: |

@@ -1,0 +1,128 @@
+name: battery-saver
+
+# Research, builds nothing: would a "Battery saver" that shares connections (mux) keep everything working, and what
+# does it save? With the 1.1.1 build as it is, whose Mux setting does just that.
+on:
+  push:
+    branches: [hotspot-shizuku]
+    paths: ['.github/battery-saver']
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  # .github/battery-saver names the parts to run
+  pick:
+    runs-on: ubuntu-latest
+    outputs:
+      parts: ${{ steps.p.outputs.parts }}
+    steps:
+    - uses: actions/checkout@v7
+    - id: p
+      run: echo "parts=$(tr '\n' ' ' < .github/battery-saver)" >> "$GITHUB_OUTPUT"
+
+  core:
+    needs: pick
+    if: contains(needs.pick.outputs.parts, 'core')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [lines, radio]
+    steps:
+    - uses: actions/checkout@v7
+    - run: |
+        gh run download 53038702289 -n xray-tim3-linux-amd64 -D core-bin
+        curl -fsSL -o xs.zip https://github.com/XTLS/Xray-core/releases/download/v25.10.15/Xray-linux-64.zip
+        mkdir xs && unzip -q xs.zip -d xs; cp "$(find core-bin -type f -name 'xray*' | head -1)" cx; chmod +x cx xs/xray
+        sudo modprobe sch_netem || { sudo apt-get update -qq; sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" >/dev/null; sudo modprobe sch_netem; }
+        sudo python3 core/battery-lab/core-lab3.py ${{ matrix.what }} "$PWD/cx" "$PWD/xs/xray"
+
+  functions:
+    needs: pick
+    if: contains(needs.pick.outputs.parts, 'functions')
+    strategy:
+      fail-fast: false
+      matrix:
+        mux: [dns, full]
+    uses: ./.github/workflows/smoke.yml
+    with:
+      run_id: '53038702289'
+      mux: ${{ matrix.mux }}
+
+  phone:
+    needs: pick
+    if: contains(needs.pick.outputs.parts, 'phone')
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [as-is, dns, full, ssh]
+    steps:
+    - uses: actions/checkout@v7
+    - run: |
+        gh run download 53038702289 -n TIM3Ray-emulator-x86_64-release -D apk
+        curl -fsSL -o xs.zip https://github.com/XTLS/Xray-core/releases/download/v25.10.15/Xray-linux-64.zip
+        mkdir xs && unzip -q xs.zip -d xs && chmod +x xs/xray
+        if [ ${{ matrix.mode }} = ssh ]; then bash core/ssh-engine-test/start-servers.sh
+          sudo iptables -t nat -A OUTPUT -m owner --uid-owner tim3test -p tcp -d 93.184.215.14 --dport 443 -j REDIRECT --to-ports 9100
+          sudo iptables -t nat -A OUTPUT -m owner --uid-owner tim3test -p tcp -d 93.184.215.14 --dport 80 -j REDIRECT --to-ports 9102; fi
+        sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk 2>/dev/null || true
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+    - uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: 34
+        arch: x86_64
+        target: google_apis
+        disable-animations: true
+        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+        script: MUX=${{ (matrix.mode == 'dns' || matrix.mode == 'full') && matrix.mode || '' }} SSH=${{ matrix.mode == 'ssh' && '1' || '' }} bash core/battery-lab/phone.sh "$(find apk -name '*.apk' | head -1)" xs/xray
+
+  hotspot:
+    needs: pick
+    if: contains(needs.pick.outputs.parts, 'hotspot')
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        # everything the hotspot does, with connections shared
+        - {api: '31', mux: full, battery: ''}
+        - {api: '33', mux: full, battery: ''}
+        - {api: '34', mux: dns, battery: ''}
+        - {api: '36', mux: full, battery: ''}
+        - {api: '37.2', mux: full, battery: ''}
+        # what it costs
+        - {api: '34', mux: '', battery: '1'}
+        - {api: '34', mux: dns, battery: '1'}
+        - {api: '34', mux: full, battery: '1'}
+    steps:
+    - uses: actions/checkout@v7
+    - run: |
+        gh run download 53031659763 -n tether-x86_64 -D apk
+        sudo apt-get update -qq && sudo apt-get install -y -qq busybox-static >/dev/null
+        cp "$(dpkg -L busybox-static | grep -E 'bin/busybox$' | head -1)" busybox
+        curl -fsSL -o xs.zip https://github.com/XTLS/Xray-core/releases/download/v25.10.15/Xray-linux-64.zip
+        mkdir -p xs && unzip -q -o xs.zip -d xs && chmod +x xs/xray
+        [ ${{ matrix.api }} != 31 ] || gh run download 52915638775 -n m33 -D module
+        sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/lib/android/sdk/ndk /usr/share/swift 2>/dev/null || true
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+    - uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: ${{ matrix.api }}
+        arch: x86_64
+        target: google_apis
+        disable-animations: true
+        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+        script: |
+          mkdir -p tether-out; if [ -d module ]; then SMOKE_OUT=$GITHUB_WORKSPACE/tether-out bash core/hotspot-module.sh apk/*.apk module/*.apex; fi
+          MUX=${{ matrix.mux }} BATTERY=${{ matrix.battery }} SMOKE_OUT=$GITHUB_WORKSPACE/tether-out timeout -k 20 3600 bash core/tether-embedded.sh apk/*.apk xs/xray busybox

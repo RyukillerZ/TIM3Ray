@@ -7,6 +7,7 @@
 # usage: smoke-emulator.sh <apk> <server-xray>      (adb must already see a booted emulator)
 set -u
 APK=$(realpath "$1"); SERVER=$(realpath "$2")
+LAB=$(dirname "$(realpath "$0")")/battery-lab
 # the package of the APK given: the real app or "TIM3Ray Uji"
 PKG=$("$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)" dump packagename "$APK"); echo "package: $PKG"
 U=11111111-2222-4333-8444-555555555555
@@ -63,6 +64,11 @@ adb shell pm path $PKG >/dev/null 2>&1 || { echo "SMOKE TEST: FAILED (APK did no
 adb shell appops set $PKG ACTIVATE_VPN allow          # same as the user tapping OK on the VPN request
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
 adb shell dumpsys package $PKG | grep -m1 versionName
+# MUX=dns|full: the same checks with connections shared (see battery-lab/mux.sh), also after the app's data is cleared
+if [ -n "${MUX:-}" ]; then
+  . "$LAB/mux.sh"; mux_prepare || exit 1
+  adb(){ command adb "$@"; local rc=$?; case "$*" in "shell pm clear $PKG"*) mux_apply;; esac; return $rc; }
+fi
 
 # taps the first on-screen element whose text or description contains $1
 tap_text(){
@@ -997,5 +1003,6 @@ adb shell am start -W -n $PKG/com.v2ray.ang.ui.settings.SettingsActivity >/dev/n
 adb shell am start -W -n $PKG/com.v2ray.ang.ui.AboutActivity >/dev/null 2>&1; sleep 2; shot about
 
 adb shell am force-stop $PKG
+[ -n "${MUX:-}" ] && { echo "  requests inside a shared connection: $(grep -c "common/mux: received request" server.log)"; check "the connections were really shared (mux $MUX)" grep -q "common/mux: received request" server.log; }
 echo "server saw: $(grep -c ' accepted ' server.log) accepted connections; target saw: $(sort web.log | uniq -c | tr '\n' ' ')"
 [ $fail = 0 ] && echo "SMOKE TEST: ALL PASS" || { echo "SMOKE TEST: FAILED"; tail -5 server.log; exit 1; }
