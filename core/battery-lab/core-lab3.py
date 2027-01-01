@@ -8,7 +8,7 @@ U='11111111-2222-3333-4444-555555555555'; me=os.path.abspath(__file__)
 sh=lambda c,ok=True:subprocess.run(c,shell=True,check=ok,capture_output=not ok)
 # name: (mux or None, keepalive s)
 M=lambda t,u,q:{"enabled":True,"concurrency":t,"xudpConcurrency":u,"xudpProxyUDP443":q}
-V={'sekarang':(None,150),'DNS sahaja':(M(-1,8,"skip"),150),'penuh 8':(M(8,8,"reject"),150),'penuh 8, tiada isyarat':(M(8,8,"reject"),-1),'penuh 32':(M(32,8,"reject"),150)}
+V={'sekarang':(None,150),'DNS sahaja':(M(-1,8,"skip"),150),'penuh 8':(M(8,8,"reject"),150),'penuh 4':(M(4,8,"reject"),150),'penuh 2':(M(2,8,"reject"),150)}
 SEC={"ws":9001,"hup":9002,"tcp":9003,"front":9004}
 def server(path):
     def serve(port,fn):
@@ -90,12 +90,12 @@ def get(p,n,t=30):
     t0=time.time()
     try:
         c,_=socks(p,9102,t=t); c.sendall(b'GET /%d HTTP/1.1\r\nHost: a.test\r\n\r\n'%n); got=0
-        while d:=c.recv(262144):
+        while got<n+60 and (d:=c.recv(262144)):   # done when the page is there, as a browser is; not when the server hangs up
             got+=len(d)
             if time.time()-t0>t: break
         c.close()
     except OSError: got=0
-    return (time.time()-t0) if got>=n else None
+    return (time.time()-t0) if got>=n+60 else None
 def udp(p,dst=9101,t=4):
     t0=time.time()
     try:
@@ -121,14 +121,17 @@ if what=='in-lines':
         for i,n in enumerate(V):
             p=10800+i; get(p,1000)
             a=[get(p,20000) for _ in range(15)]; b=[udp(p) for _ in range(15)]
-            d=get(p,big,60); dl=f'{big*8/1e6/d:5.1f} Mbps' if d else 'gagal'
+            d=[x for x in(get(p,big,60) for _ in range(3)) if x]; dl=f'{big*8/1e6/st.median(d):5.1f} Mbps' if d else 'gagal'
             # six at once, as a web page or a feed loads
-            R=[]; T=[threading.Thread(target=lambda:R.append(get(p,150000,40))) for _ in range(6)]; t0=time.time(); [x.start() for x in T]; [x.join() for x in T]; six=time.time()-t0
+            R=[]; S=[]
+            for _ in range(7):
+                T=[threading.Thread(target=lambda:R.append(get(p,150000,40))) for _ in range(6)]; t0=time.time(); [x.start() for x in T]; [x.join() for x in T]; S.append(time.time()-t0)
+            six=st.median(S)
             # small pages while something big downloads
             D=[]; x=threading.Thread(target=lambda:D.append(get(p,big,60))); x.start(); time.sleep(.7); c=[]
             while x.is_alive() and len(c)<12: c.append(get(p,20000,20)); time.sleep(.2)
             x.join()
-            print(f'  {n:24s} laman {ms(a)} ms  DNS {ms(b)} ms  download {dl}  6 gambar serentak {six:4.1f} s{" (ada gagal)" if None in R else ""}  laman semasa download {ms(c)} ms',flush=True)
+            print(f'  {n:24s} laman {ms(a)} ms  DNS {ms(b)} ms  download {dl}  6 gambar serentak {six:4.1f} s ({min(S):.1f}-{max(S):.1f}){" (ada gagal)" if None in R else ""}  laman semasa download {ms(c)} ms',flush=True)
     line(50,0,40); print('C) Line putus 20 saat, kemudian server restart: berapa saat selepas pulih baru laman lalu (had cuba 5 s)')
     for i,n in enumerate(V):
         p=10800+i; out=[]

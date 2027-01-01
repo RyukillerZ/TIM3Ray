@@ -13,12 +13,12 @@ S
 adb push hold2.sh /data/local/tmp/hold2.sh >/dev/null
 hold(){ r "setsid /data/local/tmp/busybox nsenter --net=/proc/$NS/ns/net sh /data/local/tmp/hold2.sh $1 $2 >/dev/null 2>&1 &"; sleep 50; }
 release(){ r "pkill -f hold2.sh; pkill -f 'nc .* 9100'; pkill -f 'sleep 99998'; true"; sleep 4; }
-daemon_pid(){ adb shell pidof "$PKG:daemon" | tr -d '\r'; }
+ticks(){ r "cat /proc/$1/stat" 2>/dev/null | sed 's/.*) //' | awk '{print $12+$13}'; }
 cost(){ # name, seconds or a command, tcpdump filter
   adb shell input keyevent HOME; adb shell input keyevent SLEEP; sleep 12
   local h m d a b t0 t1; h=$(helper_pid); m=$(adb shell pidof $PKG | tr -d '\r'); d=$(r "ps -A -o PID,NAME | grep $PKG | grep -v hotspot" | awk -v m="$m" '$1!=m{print $1}' | head -1)
   r "rm -f /data/local/tmp/cost.cap; setsid tcpdump -i eth0 -n -tt -U -w /data/local/tmp/cost.cap '$3' >/dev/null 2>&1 &"; sleep 2
-  a="$(ticks $h) $(ticks $d) $(ticks $m)"; t0=$(adb shell date +%s.%N | tr -d '\r')
+  a="$(ticks $h) $(ticks $d) $(ticks $m)"; [ $(echo $a | wc -w) = 3 ] || echo "  a process is missing: helper $h, VPN $d, app $m"; t0=$(adb shell date +%s.%N | tr -d '\r')
   case "$2" in [0-9]*) sleep $2;; *) $2;; esac
   t1=$(adb shell date +%s.%N | tr -d '\r'); b="$(ticks $h) $(ticks $d) $(ticks $m)"; r "pkill tcpdump"; sleep 1
   r "tcpdump -n -tt -r /data/local/tmp/cost.cap 2>/dev/null" > cap.txt

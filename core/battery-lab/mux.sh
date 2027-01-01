@@ -18,12 +18,15 @@ def var(n):
 text = lambda s: var(len(s)) + s.encode()
 new = {"pref_mux_enabled": b"\1", "pref_mux_concurrency": text("-1" if mode == "dns" else "8"), "pref_mux_xudp_concurrency": text("8"),
        "pref_mux_xudp_quic": text("skip" if mode == "dns" else "reject")}
-for k, v in new.items(): data += text(k) + var(len(v)) + v
-out = struct.pack("<I", len(data)) + data; out += b"\0" * (max(len(f), (len(out) + 4095) // 4096 * 4096) - len(out))
-m[0:4] = struct.pack("<I", zlib.crc32(data)); m[28:32] = struct.pack("<I", len(data))
-open(d + "/SETTING", "wb").write(out); open(d + "/SETTING.crc", "wb").write(m); print("mux settings:", mode, "store version", struct.unpack("<I", m[4:8])[0], "bytes", size, "->", len(data))
+add = b"".join(text(k) + var(len(v)) + v for k, v in new.items())
+def save(name, data):
+    out = struct.pack("<I", len(data)) + data; out += b"\0" * (max(len(f), (len(out) + 4095) // 4096 * 4096) - len(out))
+    c = bytearray(m); c[0:4] = struct.pack("<I", zlib.crc32(data)); c[28:32] = struct.pack("<I", len(data))
+    open(d + "/" + name, "wb").write(out); open(d + "/" + name + ".crc", "wb").write(c)
+# "clean": only these four, for after the app's data is cleared: the rest would say that the first start already happened
+save("clean", data[:4] + add); data += add; save("SETTING", data); print("mux settings:", mode, "store version", struct.unpack("<I", m[4:8])[0], "bytes", size, "->", len(data))
 PY
-  command adb push "$MUX_DIR/SETTING" /data/local/tmp/mux.set >/dev/null; command adb push "$MUX_DIR/SETTING.crc" /data/local/tmp/mux.crc >/dev/null
-  mux_apply; }
+  mux_push SETTING; mux_apply; mux_push clean; }
+mux_push(){ command adb push "$MUX_DIR/$1" /data/local/tmp/mux.set >/dev/null; command adb push "$MUX_DIR/$1.crc" /data/local/tmp/mux.crc >/dev/null; }
 mux_apply(){ # also after the app's data was cleared
   mux_root "D=/data/data/$PKG; U=\$(stat -c %u \$D); C=\$(stat -c %C \$D); mkdir -p \$D/files/mmkv; cp /data/local/tmp/mux.set \$D/files/mmkv/SETTING; cp /data/local/tmp/mux.crc \$D/files/mmkv/SETTING.crc; chown -R \$U:\$U \$D/files; chmod -R u+rwX,go-rwx \$D/files; chcon -R \$C \$D/files"; }
