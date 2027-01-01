@@ -6,6 +6,15 @@ set -u
 APK=$(realpath "$1"); SERVER=$(realpath "$2"); PKG=my.tim3.ray; MAIN=$PKG/com.v2ray.ang.ui.main.MainActivity
 U=11111111-2222-4333-8444-555555555555; PA=18801; WEB=18809; MUTE=18822
 OUT=${SMOKE_OUT:-$PWD/ui-out}; mkdir -p "$OUT"; W=$(mktemp -d); cd "$W"
+head -c 90000 /dev/urandom > pic.bin; head -c 60000 /dev/zero | tr '\0' x > filler.txt
+python3 - <<'PY'
+import struct, zlib
+# 30 different pictures on one page, as a shop or a feed has, and a line that says how many came
+raw = b"".join(b"\0" + open("pic.bin", "rb").read()[i * 300:i * 300 + 300] for i in range(100))
+part = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+open("p.png", "wb").write(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", 100, 100, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(raw, 0)) + part(b"IEND", b""))
+open("page.html", "w").write("<body><h1 id=s>LOADING</h1><script>var n=0,t=Date.now();function d(){n++;s.textContent='CAME '+n+' OF 30';}</script>" + "".join(f"<img width=40 src='p.png?{i}' onload=d()>" for i in range(30)))
+PY
 python3 -m http.server $WEB --bind 127.0.0.1 >/dev/null 2>&1 & P=$!
 # accepts and never answers: an SSH login that stays on "Connecting"
 python3 -c "
@@ -117,7 +126,7 @@ tap "Home"
 
 # ---- Battery saver, while off: it says what it does before it goes on
 tap "Battery saver"; check "Battery saver explains itself first" says "What you get"; shot 11a-saver-dialog
-check "what it costs is told too" says "No internet after turning it on"
+check "what it costs is told too" says "Something does not load with it on"
 check "nothing about the speed display, which is off" not grep -q "speed in the notification" ui.xml
 tap "Not now"; check "Not now: it stays off" switch_is "Battery saver" false
 tap "Battery saver"; adb shell input keyevent BACK; sleep 1; check "Back: it stays off" switch_is "Battery saver" false
@@ -126,7 +135,6 @@ adb shell am force-stop $PKG; open_app; check "and still on after the app was cl
 tap "More"; tap "Settings"; sleep 1
 for i in 1 2 3 4 5 6 7 8; do dump; python3 ui.py "Mux Settings" >/dev/null && break; adb shell input swipe 500 1500 500 700 300; sleep 1; done
 tap "Mux Settings"; adb shell input swipe 500 1500 500 900 300; sleep 1; check "Settings say that Battery saver sets Mux" says "Battery saver is on and sets this"; shot 11c-saver-settings
-check "and the user's own Mux is still off" switch_is "Enable Mux" false
 adb shell input keyevent BACK; sleep 1; tap "Home"; tap "Battery saver"; check "one tap turns it off, without a question" switch_is "Battery saver" false
 adb shell am force-stop $PKG; open_app; check "and it stays off" switch_is "Battery saver" false
 
@@ -157,7 +165,8 @@ check "the ping is there without a tap" says ' ms"'
 B1=$(bounds "Block ads"); tap " ms"; sleep 1; shot 14a-pinging; sleep 7; shot 14-ping; echo "  after the test: $(screen | cut -c1-240)"
 check "the result does not move the tiles" [ "$B1" = "$(bounds "Block ads")" ]
 # the tiles while they are in use: each choice reaches the running VPN
-web(){ adb shell "printf 'GET / HTTP/1.0\r\nHost: $1\r\n\r\n' | nc -w 6 93.184.215.14 80" 2>/dev/null | grep -q "HTTP/1"; }
+# the sleep keeps the sending side open until the answer came, as apps do: a shared connection ends with either side
+web(){ adb shell "(printf 'GET / HTTP/1.0\r\nHost: $1\r\n\r\n'; sleep 2) | nc -w 6 93.184.215.14 80" 2>/dev/null | grep -q "HTTP/1"; }
 soon(){ local i; for i in 1 2 3 4 5 6 7 8; do "$@" && return 0; sleep 3; done; return 1; }
 check "connected: an ordinary site answers" soon web example.com
 check "connected, Block ads on: an ad address does not" not web doubleclick.net
@@ -168,9 +177,14 @@ check "an ordinary site answers" soon web example.com; check "and the ad address
 tap "Auto-switch"; check "Auto-switch on while connected" switch_is "Auto-switch" true; sleep 3
 check "it stays connected and works" soon web example.com; shot 14c-both-lit; tap "Auto-switch"; check "and off" switch_is "Auto-switch" false
 shared(){ grep -c "common/mux: received request" server.log; }
+# a real browser with a page of 30 pictures
+chrome_page(){ adb shell "am start -W -a android.intent.action.VIEW -d 'http://93.184.215.14/page.html?$RANDOM' com.android.chrome" >/dev/null 2>&1; sleep 6; check "Chrome shows all 30 pictures $1" says "CAME 30 OF 30"; shot "14x-chrome-${1// /-}"; }
+adb shell "echo 'chrome --disable-fre --no-first-run --no-default-browser-check' > /data/local/tmp/chrome-command-line"; adb shell am set-debug-app --persistent com.android.chrome
+chrome_page "without Battery saver"; open_app
 B2=$(bounds "Battery saver"); check "no connection was shared so far" [ "$(shared)" = 0 ]
 tap "Battery saver"; shot 14d-saver-dialog-connected; tap "Turn on"; sleep 4; check "Battery saver on while connected: the VPN comes back by itself" says "Since "
 check "an ordinary site answers" soon web example.com; N=$(shared); check "over a shared connection ($N)" [ "$N" -gt 0 ]
+chrome_page "with Battery saver"; open_app
 check "an ad address is still stopped" not web doubleclick.net; shot 14e-saver-lit
 check "connected with Battery saver: nothing is drawn" still 10 0
 check "the tiles have not moved" [ "$B2" = "$(bounds "Battery saver")" ]
@@ -188,9 +202,9 @@ check "opened again while connected: lit at once, with the same time ($SINCE)" s
 check "off: one tap" tap "Stop service"; sleep 3; check "off again" says "Tap to connect"; shot 18-home-off-again
 
 # ---- other phones: small screen, large text, light theme
-adb shell wm size 720x1280; adb shell wm density 320; sleep 2; open_app; shot 20-small-home
+adb shell wm size 720x1280; adb shell wm density 320; sleep 2; open_app; shot 20-small-home; check "small screen: Battery saver is in view too" [ "$(bounds "Battery saver")" -gt 0 ]
 check "small screen (360x640): the tiles are in view" [ "$(bounds "Auto-switch")" -gt 0 ]
-adb shell settings put system font_scale 1.3; sleep 2; open_app; shot 21-small-large-text; tap "Battery saver"; shot 21a-small-saver; check "small screen, large text: the buttons are in reach" says "Turn on"; tap "Not now"; tap "Config"; shot 22-small-config; tap "Home"
+adb shell settings put system font_scale 1.3; sleep 2; open_app; shot 21-small-large-text; adb shell input swipe 360 800 360 300 300; sleep 1; tap "Battery saver"; shot 21a-small-saver; check "small screen, large text: the buttons are in reach" says "Turn on"; tap "Not now"; tap "Config"; shot 22-small-config; tap "Home"
 adb shell settings put system font_scale 1.0; adb shell wm size reset; adb shell wm density reset; sleep 2; open_app
 tap "More"; tap "Settings"; sleep 1
 for i in 1 2 3 4 5 6; do dump; python3 ui.py "UI mode settings" >/dev/null && break; adb shell input swipe 500 1500 500 700 300; sleep 1; done

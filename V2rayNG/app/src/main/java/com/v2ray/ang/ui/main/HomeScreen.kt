@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.v2ray.ang.R
 import com.v2ray.ang.hotspot.TetherPhase
 import com.v2ray.ang.ui.TetherViewModel
@@ -75,7 +76,7 @@ internal val CARD_SHAPE = RoundedCornerShape(18.dp)
 
 /** The connect button's area: smaller on a short screen, so the tiles below stay in view. */
 private val BUTTON_AREA_MAX = 288.dp
-private val BUTTON_AREA_MIN = 144.dp
+private val BUTTON_AREA_MIN = 104.dp
 
 /** What is below the button, and room for one more row of tiles. */
 private val BELOW_BUTTON = 374.dp
@@ -428,13 +429,13 @@ private fun Tile(tile: HomeTile, modifier: Modifier) {
                 stateDescription = tile.stateText
             }
             .heightIn(min = 64.dp)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(painterResource(tile.iconRes), contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(tile.label, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(tile.label, style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(tile.stateText, style = MaterialTheme.typography.bodySmall, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

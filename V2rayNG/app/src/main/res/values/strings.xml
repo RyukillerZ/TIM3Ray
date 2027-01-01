@@ -854,7 +854,7 @@
     <string name="tim3_saver_know_download">Turn it off for big downloads: other pages open slower meanwhile, and it uses a bit more power</string>
     <string name="tim3_saver_know_types">Works with VLESS and VMess. No change for SSH or the Direct hotspot</string>
     <string name="tim3_saver_know_speed">The speed in the notification is hidden while it is on</string>
-    <string name="tim3_saver_know_server">No internet after turning it on? Turn it off: some servers do not support it</string>
+    <string name="tim3_saver_know_server">Something does not load with it on? Turn it off: some servers and apps do not support it</string>
     <string name="tim3_saver_stays">Stays on until you turn it off. If you are connected, the VPN reconnects for a moment.</string>
     <string name="tim3_saver_turn_on">Turn on</string>
     <string name="tim3_saver_not_now">Not now</string>
