@@ -402,7 +402,8 @@ check "VPN back: the device works again" wait_for 5 via_vpn vpn2
 go_home(){ r "am start -W -n $PKG/com.v2ray.ang.ui.main.MainActivity" >/dev/null 2>&1; sleep 3; seen "Block ads" || { tap "Home"; sleep 1; }; }
 shared(){ grep -c "common/mux: received request" server.log; }
 if [ -z "${MUX:-}${BATTERY:-}" ] && { go_home; seen "Battery saver"; }; then
-  check "Battery saver off: nothing is shared" [ "$(shared)" = 0 ]
+  # a web request, not all traffic: VLESS has always carried UDP such as the test's echo the shared way (XUDP)
+  N=$(shared); via_vpn saver0; check "Battery saver off: a request has its own connection" [ "$(shared)" = "$N" ]
   tap "Battery saver"; sleep 1; tap "Turn on"; sleep 6; wait_for 40 tun_up; sleep 3
   check "Battery saver turned on: the hotspot stays on" hotspot_on
   check "Battery saver on: the device works again" wait_for 8 via_vpn saver1
