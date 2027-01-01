@@ -23,6 +23,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.EOFException
 import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketException
 import javax.net.ssl.SSLException
 
 /**
@@ -51,6 +53,7 @@ internal object EmbeddedBootstrap {
     private const val GLANCE_MS = 1_500L
     private const val GLANCE_WIRELESS_MS = 4_000L
     private const val RETRY_MS = 250L
+    private const val AGAIN_MS = 1_500L
     private val key: AdbKey by lazy { AdbKey(MmkvAdbKeyStore(), "TIM3Ray") }
 
     sealed interface Result {
@@ -95,17 +98,30 @@ internal object EmbeddedBootstrap {
     suspend fun start(context: Context): Result = withContext(Dispatchers.IO) {
         val app = context.applicationContext
         guarded("start") {
-            reach(app).use { client ->
-                val starter = app.applicationInfo.nativeLibraryDir + "/libtim3starter.so"
-                val said = client.shell(
-                    "$starter --apk=${app.applicationInfo.sourceDir} --pkg=${app.packageName} --v=${BuildConfig.VERSION_CODE}"
-                )
-                LogUtil.i(AppConfig.TAG, "Hotspot starter: ${said.trim()} (component=tim3-embedded)")
-                val problem = said.lineSequence().firstOrNull { it.startsWith("fatal:") }
-                if (problem != null) throw IOException(problem.trim())
+            try {
+                runStarter(app)
+            } catch (e: IOException) {
+                if (!isCutOff(e)) throw e
+                // adbd was switched on a moment ago and Android started it once more, which also ends what it ran.
+                LogUtil.w(AppConfig.TAG, "Hotspot: adbd went away during the start, trying once more (component=tim3-embedded)", e)
+                delay(AGAIN_MS)
+                runStarter(app)
             }
         }
     }
+
+    private suspend fun runStarter(app: Context) = reach(app).use { client ->
+        val starter = app.applicationInfo.nativeLibraryDir + "/libtim3starter.so"
+        val said = client.shell(
+            "$starter --apk=${app.applicationInfo.sourceDir} --pkg=${app.packageName} --v=${BuildConfig.VERSION_CODE}"
+        )
+        LogUtil.i(AppConfig.TAG, "Hotspot starter: ${said.trim()} (component=tim3-embedded)")
+        val problem = said.lineSequence().firstOrNull { it.startsWith("fatal:") }
+        if (problem != null) throw IOException(problem.trim())
+    }
+
+    /** The connection ended under us, as opposed to an answer that says what is wrong. */
+    internal fun isCutOff(e: IOException): Boolean = e is EOFException || (e is SocketException && e !is ConnectException)
 
     private suspend fun guarded(operation: String, run: suspend () -> Unit): Result = try {
         run()
