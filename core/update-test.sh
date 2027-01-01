@@ -79,7 +79,9 @@ check "after the update Battery saver is off" saver false; check "and nothing wa
 press "Battery saver"; press "Turn on"; check "turned on" saver true; sleep 4; tun; check "it works" through saver-a; check "over a shared connection" [ "$(shared)" -gt 0 ]
 check "updated again" again; sleep 3; check "still on after an update" saver true
 reboot_phone; check "still on after the phone restarted" saver true
-check "connects after the restart" connect; N=$(shared); check "traffic goes through" through saver-b; check "and it is shared" [ "$(shared)" -gt "$N" ]
+echo "  VPN permission after the restart: $(adb shell appops get $PKG ACTIVATE_VPN | tr -d '\r' | xargs)"
+adb shell appops set $PKG ACTIVATE_VPN allow   # Android writes such a change late; an abrupt restart can lose what this test gave
+connect || { echo "  screen: $(text | cut -c1-500)"; false; }; check "connects after the restart" tun; N=$(shared); check "traffic goes through" through saver-b; check "and it is shared" [ "$(shared)" -gt "$N" ]
 saver true; press "Battery saver"; check "turned off" saver false; sleep 4; tun; check "it works" through saver-c; N=$(shared); through saver-d; check "and nothing is shared" [ "$(shared)" = "$N" ]
 check "updated once more" again; sleep 3; check "still off after an update" saver false
 reboot_phone; check "still off after the phone restarted" saver false

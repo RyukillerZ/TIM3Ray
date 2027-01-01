@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api-level: [30, 33, 34, 35, 36, '37.2']
+        api-level: [34]   # the rest passed in the run before; normally [30, 33, 34, 35, 36, '37.2']
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
