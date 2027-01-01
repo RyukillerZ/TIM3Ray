@@ -799,9 +799,13 @@ notif(){ # one extra of the VPN notification (id 1), as Android holds it
 notification_case(){
   fresh_app
   open_link "vless://$U@$ADDR:$PA?$WSQ#smoke-notif" 0; sleep 3
+  # Settings leave the speed to Battery saver while it is on, so choose the speed first
+  [ "${MUX:-}" = saver ] && { as_select_main smoke-notif; tap_text "Battery saver"; sleep 2; }
   adb shell am start -W -n $PKG/com.v2ray.ang.ui.settings.SettingsActivity >/dev/null 2>&1; sleep 2
   tap_text "Enable speed display" || echo "  (no speed switch)"; sleep 1
   as_select_main smoke-notif
+  [ "${MUX:-}" = saver ] && { tap_text "Battery saver"; sleep 2
+    check "Battery saver says that it hides the speed shown now" sh -c "echo \"\$1\" | grep -q 'speed in the notification is hidden'" _ "$(screen_text)"; tap_text "Turn on"; sleep 2; }
   adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard 2>/dev/null; adb shell svc power stayon true
   tap_text "Start service"; wait_until 20 tun_up; sleep 5; local i big=""
   if [ "${MUX:-}" = saver ]; then   # Battery saver hides it, and gives the user's own choice back when it goes off
