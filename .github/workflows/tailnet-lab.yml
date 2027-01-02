@@ -26,6 +26,7 @@ jobs:
           [ -f out-$a ] && { zip -q -9 z.zip out-$a; echo "SIZE $a ${t:+reduced} file $(stat -c %s out-$a) in the APK $(stat -c %s z.zip)"; rm -f z.zip out-$a; }
         done; done
   idle:
+    if: contains(github.event.head_commit.message, '[idle]')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

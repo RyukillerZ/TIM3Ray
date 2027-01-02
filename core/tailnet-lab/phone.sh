@@ -6,10 +6,10 @@ st(){ echo "screen $(s dumpsys power | grep -m1 -oE 'mWakefulness=\w+' | cut -d=
 echo "=== Android $(s getprop ro.build.version.release) API $(s getprop ro.build.version.sdk)"
 head_up http://10.0.2.2:8080; node pc 41002 "" http://127.0.0.1:8080
 adb install -r "$APK" | tail -1; s am start-foreground-service -n probe.tail/.S --es control http://10.0.2.2:8080 --es key "$K" | tail -1
-for i in $(seq 1 30); do sleep 4; s logcat -d -s TAILPROBE:I | grep -qE "UP|FAILED" && break; done
-s logcat -d -s TAILPROBE:I | grep -E "links|UP|FAILED|ended" | sed 's/^.*TAILPROBE: /  /' | tail -4
+for i in $(seq 1 30); do sleep 4; s logcat -d -s TAILPROBE:I | grep -qE "TAILPROBE: (UP|FAILED)" && break; done
+s logcat -d -s TAILPROBE:I | grep -E "TAILPROBE: (links|UP|FAILED|ended)" | sed 's/^.*TAILPROBE: /  /' | tail -4
 A=$(./tailscale --socket=$W/stpc.sock status | awk '/phoneapp/{print $1}'); echo "the phone's app is $A; VPN slot used: $(s dumpsys connectivity | grep -c 'VPN CONNECTED')"
-[ -n "$A" ] || { s logcat -d -s TAILPROBE:I | tail -30 | cut -c1-220; exit 1; }
+[ -n "$A" ] || { s logcat -d -s TAILPROBE:I | grep -v "\[v" | tail -60 | cut -c1-220; exit 1; }
 echo "screen on: $(ask $A) | $(st)"; ./tailscale --socket=$W/stpc.sock ping -c 3 $A | tail -1
 s su 0 setprop service.adb.tcp.port 5577; s su 0 setprop ctl.restart adbd; sleep 8; timeout 60 adb -s emulator-5554 wait-for-device; adb devices
 s locksettings set-pin 1234; s dumpsys battery unplug >/dev/null; s input keyevent SLEEP; sleep 5; s dumpsys deviceidle force-idle deep | tail -1

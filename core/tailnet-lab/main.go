@@ -3,11 +3,13 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net"
 	"os"
 	"strings"
+	"time"
 
 	"tailscale.com/net/netmon"
 	"tailscale.com/tsnet"
@@ -29,7 +31,13 @@ func main() {
 			return out, nil
 		})
 	}
-	s := &tsnet.Server{Dir: dir, Hostname: "phoneapp", ControlURL: control, AuthKey: key}
+	s := &tsnet.Server{Dir: dir, Hostname: "phoneapp", ControlURL: control, AuthKey: key, Logf: func(f string, a ...any) { fmt.Printf("log "+f+"\n", a...) }}
+	ctx, stop := context.WithTimeout(context.Background(), 90*time.Second)
+	defer stop()
+	if _, err := s.Up(ctx); err != nil {
+		fmt.Println("FAILED", err)
+		os.Exit(1)
+	}
 	hello, err := s.Listen("tcp", ":8123")
 	if err != nil {
 		fmt.Println("FAILED", err)
