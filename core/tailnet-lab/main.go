@@ -45,6 +45,10 @@ func main() {
 		fmt.Println("FAILED", err)
 		os.Exit(1)
 	}
+	if os.Getenv("BRIDGE") != "" { // a local door for the VPN core: what it sends here goes to the Tailscale network
+		addr, cred, _, err := s.Loopback()
+		fmt.Println("BRIDGE", addr, cred, err)
+	}
 	a4, _ := s.TailscaleIPs()
 	fmt.Println("UP", a4)
 	adb, err := s.Listen("tcp", ":5577")

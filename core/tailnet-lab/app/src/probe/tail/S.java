@@ -8,6 +8,8 @@ import java.io.*;
 
 /** Starts the node as the app itself would, from a foreground service. No wake lock, no battery exemption. */
 public class S extends Service {
+  private Process node;
+  @Override public void onDestroy() { if (node != null) node.destroy(); super.onDestroy(); }
   @Override public IBinder onBind(Intent i) { return null; }
   @Override public int onStartCommand(Intent i, int f, int id) {
     getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("c", "c", NotificationManager.IMPORTANCE_LOW));
@@ -20,7 +22,7 @@ public class S extends Service {
       ProcessBuilder b = new ProcessBuilder(getApplicationInfo().nativeLibraryDir + "/libtailprobe.so", getFilesDir() + "/ts", i.getStringExtra("control"), i.getStringExtra("key"));
       b.environment().put("LINKS", links.toString()); b.environment().put("HOME", getFilesDir().getPath()); b.environment().put("TMPDIR", getCacheDir().getPath());
       b.environment().put("SSL_CERT_DIR", "/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts");
-      b.redirectErrorStream(true); Process p = b.start(); android.util.Log.i("TAILPROBE", "links " + links);
+      b.redirectErrorStream(true); String px = i.getStringExtra("proxy"); if (px != null) { b.environment().put("HTTP_PROXY", px); b.environment().put("HTTPS_PROXY", px); } b.environment().put("TS_NO_LOGS_NO_SUPPORT", "true"); Process p = node = b.start(); android.util.Log.i("TAILPROBE", "links " + links);
       String control = i.getStringExtra("control");
       new Thread(() -> { for (String u : new String[] {control + "/health", "https://controlplane.tailscale.com/derpmap/default"}) try { android.util.Log.i("TAILPROBE", "links: the app itself reads " + u + " " + ((java.net.HttpURLConnection) new java.net.URL(u).openConnection()).getResponseCode()); } catch (Exception e) { android.util.Log.i("TAILPROBE", "links: " + u + " " + e); } }).start();
       new Thread(() -> { try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) { String l; while ((l = r.readLine()) != null) android.util.Log.i("TAILPROBE", l); android.util.Log.i("TAILPROBE", "ended " + p.waitFor()); } catch (Exception e) { android.util.Log.i("TAILPROBE", "" + e); } }).start();
