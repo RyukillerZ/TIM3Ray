@@ -92,7 +92,7 @@ class TetherPolicyTest {
     fun codesCrossToAnotherProcess_soTheyNeverChange() {
         assertEquals(mapOf("VPN" to 1, "DIRECT" to 2), TetherMode.entries.associate { it.name to it.code })
         assertEquals(listOf(0, 1, 2, 3, 4), TetherPhase.entries.map { it.code })
-        assertEquals(listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10), TetherEnd.entries.map { it.code })
+        assertEquals(listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11), TetherEnd.entries.map { it.code })
         assertNull(TetherMode.of(0))
         assertEquals(TetherPhase.OFF, TetherPhase.of(99))
         assertEquals(TetherEnd.FAILED, TetherEnd.of(99))
@@ -101,7 +101,7 @@ class TetherPolicyTest {
     @Test
     fun onlyEndingsNobodySeesLeaveANotification() {
         val noticed = TetherEnd.entries.filter { TetherText.endNotice(it) != null }
-        assertEquals(listOf(TetherEnd.BYPASSED, TetherEnd.HELPER_LOST, TetherEnd.LEFT_ON), noticed)
+        assertEquals(listOf(TetherEnd.BYPASSED, TetherEnd.HELPER_LOST, TetherEnd.LEFT_ON, TetherEnd.PHONE_TIMER), noticed)
         assertEquals(listOf(TetherEnd.NONE, TetherEnd.USER), TetherEnd.entries.filter { TetherText.endText(it) == null })
     }
 

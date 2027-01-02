@@ -109,7 +109,7 @@ class HomeStateTest {
 
     @Test
     fun hotspotScreen_opensForEndingsTheUserMustReadAbout() {
-        val quiet = setOf(TetherEnd.NONE, TetherEnd.USER, TetherEnd.IDLE, TetherEnd.HOTSPOT_OFF)
+        val quiet = setOf(TetherEnd.NONE, TetherEnd.USER, TetherEnd.IDLE, TetherEnd.HOTSPOT_OFF, TetherEnd.PHONE_TIMER)
         for (end in TetherEnd.entries) assertEquals(end !in quiet, needsHotspotScreen(end), end.name)
     }
 
