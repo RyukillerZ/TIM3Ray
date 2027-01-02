@@ -60,7 +60,7 @@ jobs:
         target: google_apis
         disable-animations: true
         emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-        script: bash core/audit/soak.sh "$(find apk -name '*.apk' | head -1)" xs/xray
+        script: bash core/audit/${{ contains(github.event.head_commit.message, 'pages') && 'pages' || 'soak' }}.sh "$(find apk -name '*.apk' | head -1)" xs/xray
 
   lint:
     if: contains(github.event.head_commit.message, 'lint')
