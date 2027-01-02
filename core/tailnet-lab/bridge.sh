@@ -9,7 +9,7 @@ cat /etc/ssl/certs/ca-certificates.crt t.crt > ca.pem; export SSL_CERT_FILE=$W/c
 echo '{"log":{"loglevel":"info"},"inbounds":[{"listen":"0.0.0.0","port":18801,"protocol":"vless","settings":{"clients":[{"id":"'$U'"}],"decryption":"none"}}],"outbounds":[{"protocol":"freedom"}]}' > srv.json
 $R/xs/xray run -c srv.json > srv.log 2>&1 & sleep 2
 cd $W; ( python3 -m http.server 8123 --bind 127.0.0.1 >/dev/null 2>&1 & ); PCIP=$(./tailscale --socket=$W/stpc.sock ip -4); echo "  core: $CORE"; chmod +x "$CORE"; "$CORE" version | head -1
-BRIDGE=1 $R/nodeprobe $W/br $CTL "$K" > br.log 2>&1 & for i in $(seq 1 40); do sleep 1; grep -aq "^BRIDGE" br.log && break; done; BA=; BC=; read -r _ BA BC _ < <(grep -am1 "^BRIDGE" br.log); [ -n "${BA:-}" ] || grep -av "\[v" br.log | tail -25 | cut -c1-220
+sudo env BRIDGE=1 SSL_CERT_FILE=$SSL_CERT_FILE HOME=/root $R/nodeprobe $W/br $CTL "$K" > br.log 2>&1 & for i in $(seq 1 40); do sleep 1; grep -aq "^BRIDGE" br.log && break; done; BA=; BC=; read -r _ BA BC _ < <(grep -am1 "^BRIDGE" br.log); [ -n "${BA:-}" ] || grep -av "\[v" br.log | tail -25 | cut -c1-220
 cfg(){ python3 - "$1" ${BA%:*} ${BA##*:} "$BC" <<'PY'
 import json, sys
 on, h, p, c = sys.argv[1:5]
@@ -21,4 +21,4 @@ PY
 }
 get(){ curl -s -m 12 -o /dev/null -w '%{http_code}' -x socks5h://127.0.0.1:1080 "$1"; }
 for on in 0 1; do cfg $on > cl.json; "$CORE" run -c cl.json > cl$on.log 2>&1 & C=$!; sleep 3; ok "rule $on: a device on Tailscale (http://$PCIP:8123)" "$(get http://$PCIP:8123/)" $([ $on = 1 ] && echo 200 || echo 000); ok "rule $on: an ordinary site through the VPN" "$(get http://$PUB:8080/health)" 200; kill $C; sleep 1; done; tail -2 cl1.log
-echo "=== BRIDGE DONE"; sudo pkill socat; pkill nodeprobe; pkill xray; pkill -f http.server; pkill tailscaled; pkill -x hs; exit 0
+echo "=== BRIDGE DONE"; sudo pkill socat; sudo pkill nodeprobe; pkill xray; pkill -f http.server; pkill tailscaled; pkill -x hs; exit 0
