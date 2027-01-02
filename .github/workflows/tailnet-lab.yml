@@ -20,7 +20,7 @@ jobs:
     - uses: actions/setup-go@v6
       with: {go-version: stable, cache: false}
     - run: |
-        mkdir b && cp core/tailnet-lab/main.go b/ && cd b && go mod init probe >/dev/null 2>&1 && go get tailscale.com@latest 2>&1 | tail -2 && go mod tidy >/dev/null 2>&1; grep "tailscale.com " go.mod; go version
+        mkdir b && cp core/tailnet-lab/*.go b/ && cd b && go mod init probe >/dev/null 2>&1 && go get tailscale.com@latest 2>&1 | tail -2 && go mod tidy >/dev/null 2>&1; grep "tailscale.com " go.mod; go version
         OMIT=$(go run tailscale.com/cmd/featuretags --min --add=netstack,useproxy 2>/dev/null || true); echo "omit: ${OMIT:0:200}"
         for t in "" "$OMIT"; do for a in arm64 arm; do
           CGO_ENABLED=0 GOOS=$([ $a = arm ] && echo linux || echo android) GOARCH=$a GOARM=7 go build -trimpath -tags "$t" -ldflags "-s -w" -o out-$a . 2>&1 | tail -5
@@ -46,7 +46,7 @@ jobs:
       with: {go-version: stable, cache: false}
     - name: The probe app
       run: |
-        mkdir b && cp core/tailnet-lab/main.go b/ && (cd b && go mod init probe >/dev/null 2>&1 && go get tailscale.com@latest 2>&1 | tail -1 && go mod tidy >/dev/null 2>&1 && D=$(go list -m -f "{{.Dir}}" tailscale.com) && { grep -rhn "^func Set.*Android\|^func UpdateLastKnown\|^func RegisterInterfaceGetter\|^func SetEnabled" $D/net/netns $D/net/netmon; grep -n "netns\." $D/tsnet/tsnet.go; true; } && CC=$(ls -d $ANDROID_HOME/ndk/* | sort -V | tail -1)/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android31-clang CGO_ENABLED=1 GOOS=android GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o libtailprobe.so .) && ls -l b/libtailprobe.so
+        mkdir b && cp core/tailnet-lab/*.go b/ && (cd b && go mod init probe >/dev/null 2>&1 && go get tailscale.com@latest 2>&1 | tail -1 && go mod tidy >/dev/null 2>&1 && D=$(go list -m -f "{{.Dir}}" tailscale.com) && { grep -rhn "^func Set.*Android\|^func UpdateLastKnown\|^func RegisterInterfaceGetter\|^func SetEnabled" $D/net/netns $D/net/netmon; grep -n "netns\." $D/tsnet/tsnet.go; true; } && CC=$(ls -d $ANDROID_HOME/ndk/* | sort -V | tail -1)/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android31-clang CGO_ENABLED=1 GOOS=android GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o libtailprobe.so .) && ls -l b/libtailprobe.so
         P=$(ls -d $ANDROID_HOME/platforms/android-3[56]* | sort -V | head -1); B=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1); mkdir -p o/lib/x86_64 && cp b/libtailprobe.so o/lib/x86_64/
         javac --release 17 -cp "$P/android.jar" -d o core/tailnet-lab/app/src/probe/tail/S.java && $B/d8 --min-api 31 --lib "$P/android.jar" --output o $(find o -name '*.class')
         $B/aapt2 link -o o/u.apk --manifest core/tailnet-lab/app/AndroidManifest.xml -I "$P/android.jar" --min-sdk-version 31 --target-sdk-version 35
@@ -77,7 +77,7 @@ jobs:
       with: {go-version: stable, cache: false}
     - name: The probe app
       run: |
-        mkdir b && cp core/tailnet-lab/main.go b/ && (cd b && go mod init probe >/dev/null 2>&1 && go get tailscale.com@latest 2>&1 | tail -1 && go mod tidy >/dev/null 2>&1 && D=$(go list -m -f "{{.Dir}}" tailscale.com) && { grep -rhn "^func Set.*Android\|^func UpdateLastKnown\|^func RegisterInterfaceGetter\|^func SetEnabled" $D/net/netns $D/net/netmon; grep -n "netns\." $D/tsnet/tsnet.go; true; } && CC=$(ls -d $ANDROID_HOME/ndk/* | sort -V | tail -1)/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android31-clang CGO_ENABLED=1 GOOS=android GOARCH=amd64 go build -trimpath -tags "$(CGO_ENABLED=0 GOOS= GOARCH= CC= go run tailscale.com/cmd/featuretags --min --add=netstack,useproxy)" -ldflags "-s -w" -o libtailprobe.so .) && ls -l b/libtailprobe.so
+        mkdir b && cp core/tailnet-lab/*.go b/ && (cd b && go mod init probe >/dev/null 2>&1 && go get tailscale.com@latest 2>&1 | tail -1 && go mod tidy >/dev/null 2>&1 && D=$(go list -m -f "{{.Dir}}" tailscale.com) && { grep -rhn "^func Set.*Android\|^func UpdateLastKnown\|^func RegisterInterfaceGetter\|^func SetEnabled" $D/net/netns $D/net/netmon; grep -n "netns\." $D/tsnet/tsnet.go; true; } && CC=$(ls -d $ANDROID_HOME/ndk/* | sort -V | tail -1)/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android31-clang CGO_ENABLED=1 GOOS=android GOARCH=amd64 go build -trimpath -tags "$(CGO_ENABLED=0 GOOS= GOARCH= CC= go run tailscale.com/cmd/featuretags --min --add=netstack,useproxy)" -ldflags "-s -w" -o libtailprobe.so .) && ls -l b/libtailprobe.so
         P=$(ls -d $ANDROID_HOME/platforms/android-3[56]* | sort -V | head -1); B=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1); mkdir -p o/lib/x86_64 && cp b/libtailprobe.so o/lib/x86_64/
         javac --release 17 -cp "$P/android.jar" -d o core/tailnet-lab/app/src/probe/tail/S.java && $B/d8 --min-api 31 --lib "$P/android.jar" --output o $(find o -name '*.class')
         $B/aapt2 link -o o/u.apk --manifest core/tailnet-lab/app/AndroidManifest.xml -I "$P/android.jar" --min-sdk-version 31 --target-sdk-version 35
