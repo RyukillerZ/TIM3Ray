@@ -104,4 +104,20 @@ class TetherPolicyTest {
         assertEquals(listOf(TetherEnd.BYPASSED, TetherEnd.HELPER_LOST, TetherEnd.LEFT_ON), noticed)
         assertEquals(listOf(TetherEnd.NONE, TetherEnd.USER), TetherEnd.entries.filter { TetherText.endText(it) == null })
     }
+
+    @Test
+    fun hotspotOffWithoutDevices_forAsLongAsTheTimer_isTheTimer() {
+        val limit = TetherPolicy.IDLE_LIMIT_MS
+        assertEquals(TetherEnd.IDLE, TetherPolicy.whyHotspotOff(limit, isKeptOn = false))
+        assertEquals(TetherEnd.IDLE, TetherPolicy.whyHotspotOff(limit - 5_000, isKeptOn = false))
+        assertEquals(TetherEnd.HOTSPOT_OFF, TetherPolicy.whyHotspotOff(limit / 2, isKeptOn = false))
+        assertEquals(TetherEnd.HOTSPOT_OFF, TetherPolicy.whyHotspotOff(null, isKeptOn = false))
+    }
+
+    @Test
+    fun keptOn_butOffAnyway_pointsToThePhone_onlyWithoutDevices() {
+        assertEquals(TetherEnd.PHONE_TIMER, TetherPolicy.whyHotspotOff(5 * 60_000L, isKeptOn = true))
+        assertEquals(TetherEnd.HOTSPOT_OFF, TetherPolicy.whyHotspotOff(20_000L, isKeptOn = true))
+        assertEquals(TetherEnd.HOTSPOT_OFF, TetherPolicy.whyHotspotOff(null, isKeptOn = true))
+    }
 }

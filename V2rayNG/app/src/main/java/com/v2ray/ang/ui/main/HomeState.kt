@@ -98,6 +98,6 @@ internal fun hotspotTap(tether: TetherViewModel.UiState, isProxySharing: Boolean
 
 /** A hotspot started from the tile ended in a way the user has to read about. */
 internal fun needsHotspotScreen(end: TetherEnd): Boolean = when (end) {
-    TetherEnd.NONE, TetherEnd.USER, TetherEnd.IDLE, TetherEnd.HOTSPOT_OFF -> false
+    TetherEnd.NONE, TetherEnd.USER, TetherEnd.IDLE, TetherEnd.HOTSPOT_OFF, TetherEnd.PHONE_TIMER -> false
     else -> true
 }

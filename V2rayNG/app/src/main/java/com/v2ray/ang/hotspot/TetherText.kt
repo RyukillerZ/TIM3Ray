@@ -36,12 +36,13 @@ object TetherText {
         TetherEnd.NEEDS_WIRELESS -> R.string.tim3_tether_end_needs_wireless
         TetherEnd.NEEDS_PAIRING -> R.string.tim3_tether_end_needs_pairing
         TetherEnd.NEEDS_DEBUGGING -> R.string.tim3_tether_end_needs_debugging
+        TetherEnd.PHONE_TIMER -> R.string.tim3_tether_end_phone_timer
     }
 
     /** The endings that also leave a notification: they happen by themselves and matter afterwards. */
     @StringRes
     fun endNotice(end: TetherEnd): Int? = when (end) {
-        TetherEnd.BYPASSED, TetherEnd.HELPER_LOST, TetherEnd.LEFT_ON -> endText(end)
+        TetherEnd.BYPASSED, TetherEnd.HELPER_LOST, TetherEnd.LEFT_ON, TetherEnd.PHONE_TIMER -> endText(end)
         else -> null
     }
 }

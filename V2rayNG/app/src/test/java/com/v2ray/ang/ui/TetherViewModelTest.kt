@@ -65,6 +65,9 @@ class TetherViewModelTest {
         override fun isDeveloperOffWanted(): Boolean? = isDeveloperUnwanted
         override fun wantDeveloperOff(isWanted: Boolean) { isDeveloperUnwanted = isWanted; calls += "developer off $isWanted" }
         override fun showDeveloperOptions(): Boolean { if (canShowDeveloper) calls += "show developer"; return canShowDeveloper }
+        var isStaying = false
+        override fun isKeptOn(): Boolean = isStaying
+        override fun keepOn(isWanted: Boolean) { isStaying = isWanted; calls += "stay $isWanted" }
         override fun start(mode: TetherMode) { calls += "start $mode" }
         override fun stop() { calls += "stop" }
         override fun traffic(): LongArray { calls += "traffic"; return longArrayOf(7, 9) }
@@ -336,6 +339,31 @@ class TetherViewModelTest {
 
         gateway.isDeveloperUnwanted = null
         assertFalse(viewModel(gateway).state.value.canTurnDeveloperOff)
+    }
+
+    @Test
+    fun withoutDevices_goesOffUnlessChosen_andTheChoiceStays() {
+        val gateway = FakeGateway()
+        val vm = viewModel(gateway)
+        assertFalse(vm.state.value.isKeptOn)
+        gateway.report(TetherMode.VPN, TetherPhase.ON) // also while sharing
+        vm.keepOn(true)
+        assertTrue(vm.state.value.isKeptOn)
+        assertTrue(viewModel(gateway).state.value.isKeptOn)
+        vm.keepOn(false)
+        assertFalse(viewModel(gateway).state.value.isKeptOn)
+        assertEquals(listOf("stay true", "stay false"), gateway.calls)
+    }
+
+    @Test
+    fun phoneTimerInTheWay_isShownUntilTheNextStart() {
+        val gateway = FakeGateway()
+        val vm = viewModel(gateway)
+        gateway.report(TetherMode.VPN, TetherPhase.OFF, TetherEnd.PHONE_TIMER)
+        assertTrue(vm.state.value.isPhoneTimerInTheWay)
+        assertTrue(vm.state.value.canStart)
+        gateway.report(TetherMode.VPN, TetherPhase.STARTING)
+        assertFalse(vm.state.value.isPhoneTimerInTheWay)
     }
 
     @Test

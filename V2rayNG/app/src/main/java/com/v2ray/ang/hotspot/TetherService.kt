@@ -201,6 +201,7 @@ class TetherService : Service() {
         helper = ready
         TetherCenter.attach(ready)
         if (isEmbedded) runCatching { ready.atTheEnd(DebugSwitch.isKept(), DebugSwitch.turnsDeveloperOff(this)) }
+        runCatching { ready.withoutDevices(TetherCenter.isKeptOn()) }
         try {
             service.linkToDeath({ scope.launch { onHelperLost("died") } }, 0)
         } catch (e: Exception) {

@@ -8,6 +8,7 @@
 #
 # usage: tether-emulator.sh <apk> <server-xray> <shizuku-apk> <static-busybox>
 set -u
+KEEP=$(dirname "$(realpath "$0")")/tether-keep.sh
 APK=$(realpath "$1"); SERVER=$(realpath "$2"); SHIZUKU=$(realpath "$3"); BUSYBOX=$(realpath "$4")
 PKG=${SMOKE_PKG:-my.tim3.ray}
 U=11111111-2222-4333-8444-555555555555
@@ -267,6 +268,13 @@ tap "Turn on hotspot"; check "and it starts again" wait_for 60 says "Direct ·"
 check "started again: only the running notification ($(notes))" [ "$(notes)" = "id=22 " ]
 adb shell am force-stop $PKG
 check "app killed: the helper turns everything off" wait_for 40 off_clean
+open_screen; . "$KEEP"; K(){ adb shell kill -9 "$1"; }; P(){ adb shell "su 2000 sh -c '$*'"; }; settle(){ :; }
+turn_on(){ tap "Turn on hotspot"; sleep 2; }; turn_off(){ tap "Turn off"; sleep 2; }
+keep_checks
+pick_stay; open_screen; turn_on; wait_for 60 says "Direct ·"; sleep 115; adb shell ip link del $IF
+check "Keep on, but the phone turned it off: the screen points to the phone's timer" wait_for 30 says "turn off the phone's own hotspot timer too"
+check "and a notification does too ($(notes))" [ "$(notes)" = "id=23 " ]; check "and the screen leads there" says "Open hotspot settings"; shot 7k-phone
+plug; pick_off10
 adb shell setprop debug.tim3.tether.idle 20000
 open_screen; tap "Turn on hotspot"; wait_for 60 says "Direct ·"
 check "no device: it turns itself off" wait_for 45 off_clean

@@ -115,6 +115,7 @@ choose_direct(){ tap "Shares the phone's own internet"; sleep 1; }
 turn_on(){ tap "Turn on hotspot"; sleep 2; back 60; }
 turn_off(){ tap "Turn off"; sleep 6; back 60; }
 
+. "$(dirname "$LAB")/tether-keep.sh"; K(){ r "kill -9 $1"; }; P(){ adb shell "$*"; }; settle(){ back 60; }
 vpn_on(){
   local link enc; link="vless://$U@10.0.2.2:$PA?type=tcp&security=none&encryption=none#tether"
   enc=$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=''))" "$link")
@@ -456,6 +457,7 @@ if [ -n "$NOPORT" ]; then # without the parts about the port
   check "Direct: a computer's traffic (TTL 128) leaves with the phone's TTL 64" ttl_sent 128
   check "Direct: another phone's traffic (TTL 64) leaves with 64, not 63" ttl_sent 64
   vpn_off; check "Direct: goes on when the VPN is off" wait_for 5 via_direct direct2
+  open_screen; turned_off; keep_checks; turn_on; wait_for 60 says "Direct ·"
   r "kill -9 $(helper_pid)"; check "helper killed: the hotspot is turned off" wait_for 60 not hotspot_on; wait_for 30 off_clean
   open_screen; turn_on; check "and it starts again" wait_for 60 says "Direct ·"
   note_new; adb shell am force-stop $PKG; check "app killed: the hotspot and the helper are gone" wait_for 40 off_clean || left
@@ -545,6 +547,10 @@ check "Home tile: with debugging off, one tap turns it on by itself" noted "back
 check "Home tile: and the hotspot comes on" wait_for 60 hotspot_on; notes
 check "Home tile: a device joins" join; check "Home tile: its traffic flows" wait_for 3 via_direct direct3
 shot 8c-home-on-again; open_screen; check "Home tile: the Hotspot screen says the same" wait_for 10 says "Direct ·"
+
+# ---- 8d. without devices: off after ten minutes, or kept on ----
+open_screen; turn_off; wait_for 30 off_clean; keep_checks
+open_screen; turn_on; wait_for 60 says "Direct ·"
 
 # ---- 9. the helper dies, then the app ----
 r "kill -9 $(helper_pid)"; sleep 5; back 60

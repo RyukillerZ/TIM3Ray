@@ -90,6 +90,9 @@ import java.util.Locale
 private const val WIRELESS_DEBUGGING = "toggle_adb_wireless"
 private const val USB_DEBUGGING = "enable_adb"
 
+/** The phone's own hotspot settings. Not in the SDK; where it is missing, the settings open at the top. */
+private const val ACTION_HOTSPOT_SETTINGS = "android.settings.TETHER_SETTINGS"
+
 /** "Google Play system update". Google Play answers it; not in the SDK. */
 private const val ACTION_MODULE_UPDATE = "android.settings.MODULE_UPDATE_SETTINGS"
 
@@ -151,6 +154,8 @@ fun TetherRoute(
         onOpenSystemUpdate = { context.openSettings(Intent(ACTION_MODULE_UPDATE)) },
         onKeepDebugging = viewModel::keepDebugging,
         onTurnDeveloperOff = viewModel::turnDeveloperOff,
+        onKeepOn = viewModel::keepOn,
+        onOpenHotspotSettings = { context.openSettings(Intent(ACTION_HOTSPOT_SETTINGS)) },
     )
 }
 
@@ -195,6 +200,8 @@ fun TetherScreen(
     onOpenSystemUpdate: () -> Unit,
     onKeepDebugging: (Boolean) -> Unit,
     onTurnDeveloperOff: (Boolean) -> Unit,
+    onKeepOn: (Boolean) -> Unit,
+    onOpenHotspotSettings: () -> Unit,
 ) {
     Scaffold(
         contentWindowInsets = WindowInsets(0),
@@ -232,6 +239,14 @@ fun TetherScreen(
                         else R.string.tim3_tether_open_wireless_summary
                     ),
                     onClick = onOpenDebugging,
+                )
+            }
+            if (state.isPhoneTimerInTheWay) {
+                SettingsMenuItem(
+                    icon = painterResource(R.drawable.ic_settings_24dp),
+                    title = stringResource(R.string.tim3_hotspot_open_settings),
+                    subtitle = stringResource(R.string.tim3_tether_phone_timer_summary),
+                    onClick = onOpenHotspotSettings,
                 )
             }
             if (state.canKeepDebugging) {
@@ -278,6 +293,8 @@ fun TetherScreen(
                     isInUse = state.status.phase == TetherPhase.ON,
                 )
             }
+            // After the setup, which has enough to read already
+            if (state.transportReady || state.status.phase.isRunning) NoDeviceChooser(state.isKeptOn, onKeepOn)
             onOpenProxyHotspot?.let { ProxyHotspotEntry(it) }
             if (state.canTurnDeveloperOff) OffChooser(state.isDeveloperOffWanted == true, onTurnDeveloperOff)
             TetherNote(stringResource(R.string.tim3_tether_notes))
@@ -286,6 +303,33 @@ fun TetherScreen(
             // In the tab, the tab bar has taken care of it.
             if (onBackClick != null) NavigationBarsSpacer()
         }
+    }
+}
+
+/** What becomes of a hotspot nobody uses. A change takes effect at once. */
+@Composable
+private fun NoDeviceChooser(isKeptOn: Boolean, onKeepOn: (Boolean) -> Unit) {
+    Text(
+        text = stringResource(R.string.tim3_tether_empty_title),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+    )
+    Column(Modifier.selectableGroup()) {
+        TetherModeRow(
+            title = stringResource(R.string.tim3_tether_empty_off),
+            summary = stringResource(R.string.tim3_tether_empty_off_summary),
+            isSelected = !isKeptOn,
+            isEnabled = true,
+            onSelect = { onKeepOn(false) },
+        )
+        TetherModeRow(
+            title = stringResource(R.string.tim3_tether_empty_keep),
+            summary = stringResource(R.string.tim3_tether_empty_keep_summary),
+            isSelected = isKeptOn,
+            isEnabled = true,
+            onSelect = { onKeepOn(true) },
+        )
     }
 }
 

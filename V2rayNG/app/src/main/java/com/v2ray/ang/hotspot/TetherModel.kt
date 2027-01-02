@@ -60,7 +60,10 @@ enum class TetherEnd(val code: Int) {
     NEEDS_PAIRING(9),
 
     /** Android does not let TIM3Ray turn USB debugging on: the user has to. */
-    NEEDS_DEBUGGING(10);
+    NEEDS_DEBUGGING(10),
+
+    /** The user keeps a hotspot without devices on, but the phone turned it off. */
+    PHONE_TIMER(11);
 
     companion object {
         fun of(code: Int): TetherEnd = entries.firstOrNull { it.code == code } ?: FAILED

@@ -15,6 +15,7 @@ on:
       - 'core/tether/**'
       - 'core/tether-emulator.sh'
       - 'core/tether-embedded.sh'
+      - 'core/tether-keep.sh'
       - 'core/hotspot-module.sh'
       - '.github/tether-build'
       - '.github/tether-only'
@@ -115,7 +116,7 @@ jobs:
         set -euo pipefail
         echo "sdk.dir=${ANDROID_HOME}" > local.properties; chmod 755 gradlew
         sed -i '10i\    ndkVersion = "29.0.14206865"' app/build.gradle.kts
-        ./gradlew testPlaystoreDebugUnitTest --tests "*TetherPolicyTest*" --tests "*PerAppVpnRulesTest*" --tests "*TetherViewModelTest*" --tests "*DebugSwitchTest*" --tests "*HotspotSupportTest*" --tests "*HomeStateTest*" --tests "*DeveloperOptionsTest*" --tests "*ConnectPhasePolicyTest*" --tests "*HotspotViewModelTest*"
+        ./gradlew testPlaystoreDebugUnitTest --tests "*TetherPolicyTest*" --tests "*PhoneTimerTest*" --tests "*PerAppVpnRulesTest*" --tests "*TetherViewModelTest*" --tests "*DebugSwitchTest*" --tests "*HotspotSupportTest*" --tests "*HomeStateTest*" --tests "*DeveloperOptionsTest*" --tests "*ConnectPhasePolicyTest*" --tests "*HotspotViewModelTest*"
         python3 - <<'PY'
         import glob, xml.etree.ElementTree as E
         for f in sorted(glob.glob("app/build/test-results/**/*.xml", recursive=True)):
@@ -196,7 +197,7 @@ jobs:
         emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot ${{ matrix.api-level == '30' && '-show-kernel' || '' }}
         script: |
           mkdir -p tether-out; if [ -d module ]; then SMOKE_OUT=$GITHUB_WORKSPACE/tether-out bash core/hotspot-module.sh apk/*.apk module/*.apex || touch module-failed; fi
-          if [ "${{ matrix.path }}" = shizuku ]; then SMOKE_OUT=$GITHUB_WORKSPACE/tether-out bash core/tether-emulator.sh apk/*.apk xs/xray shizuku/*.apk busybox; else SECURE=${{ matrix.path == 'secure' && '1' || '' }} SMOKE_OUT=$GITHUB_WORKSPACE/tether-out timeout -k 20 3000 bash core/tether-embedded.sh apk/*.apk xs/xray busybox; fi
+          if [ "${{ matrix.path }}" = shizuku ]; then SMOKE_OUT=$GITHUB_WORKSPACE/tether-out bash core/tether-emulator.sh apk/*.apk xs/xray shizuku/*.apk busybox; else SECURE=${{ matrix.path == 'secure' && '1' || '' }} SMOKE_OUT=$GITHUB_WORKSPACE/tether-out timeout -k 20 3900 bash core/tether-embedded.sh apk/*.apk xs/xray busybox; fi
           test ! -e module-failed
     - uses: actions/upload-artifact@v7
       if: always()

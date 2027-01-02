@@ -9,6 +9,12 @@ object TetherPolicy {
     /** With no device for this long the hotspot turns itself off. */
     const val IDLE_LIMIT_MS = 10 * 60_000L
 
+    /** Android's own timer runs from the same moment and is set to the same time; it may be a little ahead. */
+    private const val PHONE_TIMER_MARGIN_MS = 30_000L
+
+    /** Phones with a timer of their own: none is known to be shorter. */
+    private const val PHONE_TIMER_MIN_MS = 110_000L
+
     /** Used when the outgoing network names no IPv4 DNS server. */
     val FALLBACK_DNS = listOf("1.1.1.1", "8.8.8.8")
 
@@ -44,6 +50,17 @@ object TetherPolicy {
      */
     fun isIdle(clients: Int, carriedBefore: Long, carriedNow: Long): Boolean =
         clients == 0 && carriedNow == carriedBefore
+
+    /**
+     * Android says only that the hotspot is off. With no device for [emptyMs], its timer is the likely reason.
+     * @param isKeptOn the user chose to keep a hotspot without devices on
+     */
+    fun whyHotspotOff(emptyMs: Long?, isKeptOn: Boolean, idleLimitMs: Long = IDLE_LIMIT_MS): TetherEnd = when {
+        emptyMs == null -> TetherEnd.HOTSPOT_OFF
+        isKeptOn -> if (emptyMs >= PHONE_TIMER_MIN_MS) TetherEnd.PHONE_TIMER else TetherEnd.HOTSPOT_OFF
+        emptyMs >= idleLimitMs - PHONE_TIMER_MARGIN_MS -> TetherEnd.IDLE
+        else -> TetherEnd.HOTSPOT_OFF
+    }
 
     /**
      * Whether Android reports our network before all those tethering might take by itself ([rivals]).

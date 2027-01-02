@@ -41,6 +41,9 @@ class TetherHelper(context: Context) : ITetherHelper.Stub() {
     private var isDeveloperTurnedOff = false
 
     @Volatile
+    private var isKeptOn = false
+
+    @Volatile
     private var session: TetherSession? = null
     private var callback: ITetherCallback? = null
 
@@ -90,7 +93,7 @@ class TetherHelper(context: Context) : ITetherHelper.Stub() {
             }
             runCatching {
                 TetherSession(shell, wanted, testValue(TYPE_PROPERTY)?.toInt() ?: TYPE_WIFI,
-                    testValue(IDLE_PROPERTY) ?: TetherPolicy.IDLE_LIMIT_MS, worker, events) { report(callback, it) }
+                    testValue(IDLE_PROPERTY) ?: TetherPolicy.IDLE_LIMIT_MS, isKeptOn, worker, events) { report(callback, it) }
             }.onFailure {
                 Log.e(HELPER_LOG_TAG, "could not prepare a session", it)
                 report(callback, TetherStatus(end = TetherEnd.FAILED, detail = it.message ?: it.javaClass.simpleName))
@@ -108,6 +111,11 @@ class TetherHelper(context: Context) : ITetherHelper.Stub() {
     override fun atTheEnd(keepDebugging: Boolean, turnDeveloperOff: Boolean) {
         isDebuggingKept = keepDebugging
         isDeveloperTurnedOff = turnDeveloperOff
+    }
+
+    override fun withoutDevices(keepOn: Boolean) {
+        isKeptOn = keepOn
+        session?.keepOn(keepOn)
     }
 
     override fun stop() {
@@ -143,6 +151,8 @@ class TetherHelper(context: Context) : ITetherHelper.Stub() {
         val isOff = off.await(CLEAN_UP_MS / 2, TimeUnit.MILLISECONDS)
         tethering.preferTestNetworks(false)
         tethering.stopListening()
+        runCatching { TetherSession.phoneTimer(tethering).restore() }
+            .onFailure { Log.w(HELPER_LOG_TAG, "could not give the phone its own timer back", it) }
         return isOff
     }
 

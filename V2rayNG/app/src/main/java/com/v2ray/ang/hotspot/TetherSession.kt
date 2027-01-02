@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.RequiresApi
+import java.io.File
 import java.net.InetAddress
 
 /**
@@ -30,6 +31,7 @@ internal class TetherSession(
     private val mode: TetherMode,
     type: Int,
     private val idleLimitMs: Long,
+    isKeptOn: Boolean,
     private val worker: Handler,
     private val events: Handler,
     private val onStatus: (TetherStatus) -> Unit,
@@ -39,6 +41,7 @@ internal class TetherSession(
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val tethering = Tethering(context, type) { events.post(it) }
     private val testNetworks = TestNetworks(context)
+    private val phoneTimer = phoneTimer(tethering)
     private val life = Binder()
 
     private val lock = Object()
@@ -68,6 +71,10 @@ internal class TetherSession(
     private var isFinished = false
     private var isIdleTimerSet = false
     private var carriedAtIdleStart = 0L
+    private var isKeptOn = isKeptOn
+
+    /** Since when no device is connected, by a clock that also counts sleep; null while one is. */
+    private var emptySince: Long? = null
     private var published: TetherStatus? = null
 
     @Volatile
@@ -132,6 +139,7 @@ internal class TetherSession(
             makeOwnNetwork(servers)
             TetherEngine.start(checkNotNull(tun).descriptor.fd, MTU)
             synchronized(lock) { TetherEngine.use(outgoing?.networkHandle) }
+            if (attempt == 0) setPhoneTimer()
             // Off first: a helper that was killed may have left it on.
             tethering.preferTestNetworks(false)
             tethering.preferTestNetworks(true)
@@ -384,7 +392,10 @@ internal class TetherSession(
         }
         if (isLost && observation.isHotspotOn) return finish(TetherEnd.FAILED, "the test network was lost")
         when (val verdict = TetherPolicy.judge(observation)) {
-            is TetherPolicy.Verdict.End -> finish(verdict.reason)
+            is TetherPolicy.Verdict.End -> finish(
+                if (verdict.reason != TetherEnd.HOTSPOT_OFF) verdict.reason
+                else TetherPolicy.whyHotspotOff(emptySince?.let { SystemClock.elapsedRealtime() - it }, isKeptOn, idleLimitMs)
+            )
             is TetherPolicy.Verdict.UpstreamMissing -> {
                 worker.removeCallbacks(upstreamCheck)
                 worker.postDelayed(upstreamCheck, UPSTREAM_GRACE_MS)
@@ -406,7 +417,8 @@ internal class TetherSession(
 
     /** One timer while no device is connected, none otherwise. It does not wake a sleeping phone. */
     private fun watchIdle(count: Int) {
-        if (count > 0) {
+        emptySince = if (count > 0) null else emptySince ?: SystemClock.elapsedRealtime()
+        if (count > 0 || isKeptOn) {
             worker.removeCallbacks(idleCheck)
             isIdleTimerSet = false
         } else if (!isIdleTimerSet) {
@@ -414,6 +426,22 @@ internal class TetherSession(
             carriedAtIdleStart = carried()
             worker.postDelayed(idleCheck, idleLimitMs)
         }
+    }
+
+    /** From any thread: the user changed the choice. It counts at once, from now for the ten minutes. */
+    fun keepOn(isWanted: Boolean) {
+        worker.post {
+            if (isFinished || isKeptOn == isWanted) return@post
+            isKeptOn = isWanted
+            emptySince = null
+            if (!isStarted) return@post
+            setPhoneTimer()
+            watchIdle(synchronized(lock) { clients })
+        }
+    }
+
+    private fun setPhoneTimer() = step("set the phone's own timer") {
+        Log.i(TAG, "keep on without devices=$isKeptOn, the phone's timer follows=${phoneTimer.set(!isKeptOn)}")
     }
 
     private fun checkIdle() {
@@ -435,6 +463,7 @@ internal class TetherSession(
         val isOff = !isHotspotRequested || stopHotspot()
         step("clear the route preference") { if (isHotspotRequested) tethering.preferTestNetworks(false) }
         step("stop listening to tethering") { tethering.stopListening() }
+        step("give the phone its own timer back") { phoneTimer.restore() }
         step("stop following networks") { connectivity.unregisterNetworkCallback(outgoingCallback) }
         step("stop the engine") { TetherEngine.stop() }
         step("release the test network") { if (isOwnRequested) connectivity.unregisterNetworkCallback(ownNetworkCallback) }
@@ -480,29 +509,34 @@ internal class TetherSession(
         if (!isSilent) onStatus(status)
     }
 
-    private companion object {
-        const val TAG = HELPER_LOG_TAG
+    companion object {
+        /** Readable and writable by the shell user only. */
+        private val TIMER_MARKER = File("/data/local/tmp/.tim3_hotspot_timer")
+
+        fun phoneTimer(tethering: Tethering) = PhoneTimer(TIMER_MARKER, tethering::isPhoneTimerOn, tethering::setPhoneTimer)
+
+        private const val TAG = HELPER_LOG_TAG
 
         /** From the block reserved for documentation (RFC 5737): it cannot clash with a real network. */
-        const val TUN_ADDRESS = "192.0.2.2"
-        const val TUN_PREFIX = 24
-        const val MTU = 1500
+        private const val TUN_ADDRESS = "192.0.2.2"
+        private const val TUN_PREFIX = 24
+        private const val MTU = 1500
 
         /** NetworkCapabilities.TRANSPORT_TEST, hidden. */
-        const val TRANSPORT_TEST = 7
+        private const val TRANSPORT_TEST = 7
 
-        const val FIRST_STATE_MS = 2_000L
-        const val NETWORK_MS = 10_000L
-        const val NETWORK_LOOK_MS = 500L
-        const val HOTSPOT_START_MS = 15_000L
-        const val HOTSPOT_STOP_MS = 8_000L
-        const val ROUTE_SETTLE_MS = 1_000L
-        const val ROUTE_TRIES = 4
-        const val ORDER_STRICT_MS = 1_500L
-        const val ORDER_BUDGET_MS = 3_000L
-        const val ORDER_MS = 1_000L
-        const val ORDER_SETTLE_MS = 30L
-        const val UPSTREAM_GRACE_MS = 10_000L
-        const val STOP_TRIES = 2
+        private const val FIRST_STATE_MS = 2_000L
+        private const val NETWORK_MS = 10_000L
+        private const val NETWORK_LOOK_MS = 500L
+        private const val HOTSPOT_START_MS = 15_000L
+        private const val HOTSPOT_STOP_MS = 8_000L
+        private const val ROUTE_SETTLE_MS = 1_000L
+        private const val ROUTE_TRIES = 4
+        private const val ORDER_STRICT_MS = 1_500L
+        private const val ORDER_BUDGET_MS = 3_000L
+        private const val ORDER_MS = 1_000L
+        private const val ORDER_SETTLE_MS = 30L
+        private const val UPSTREAM_GRACE_MS = 10_000L
+        private const val STOP_TRIES = 2
     }
 }

@@ -1,5 +1,7 @@
 package com.v2ray.ang.hotspot
 
+import com.v2ray.ang.AppConfig
+import com.v2ray.ang.handler.MmkvManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,6 +27,15 @@ object TetherCenter {
 
     internal fun attach(helper: ITetherHelper?) {
         this.helper = helper
+    }
+
+    /** The user's choice for a hotspot without devices: keep it on, or (unless chosen) off after ten minutes. */
+    fun isKeptOn(): Boolean = MmkvManager.decodeSettingsBool(AppConfig.PREF_TIM3_HOTSPOT_KEEP_ON, false)
+
+    /** Saves the choice; a running hotspot follows it at once. */
+    fun keepOn(isWanted: Boolean) {
+        MmkvManager.encodeSettings(AppConfig.PREF_TIM3_HOTSPOT_KEEP_ON, isWanted)
+        runCatching { helper?.withoutDevices(isWanted) } // one-way; a dead helper is noticed by its death link
     }
 
     /** Bytes from and to the devices, or null when nothing is shared. Blocks: call it off the main thread. */

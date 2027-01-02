@@ -23,7 +23,9 @@ internal object MuxPolicy {
 
     /** A VLESS flow (Vision) needs a connection for each app connection, so the saver would change nothing useful. */
     fun saverHelps(type: EConfigType?, network: String?, flow: String?): Boolean =
-        canShare(type, network) && (type != EConfigType.VLESS || flow.isNullOrEmpty())
+        // A group or chain is run as its member configs, each with its own sharing: take it as useful.
+        type == EConfigType.POLICYGROUP || type == EConfigType.PROXYCHAIN ||
+            canShare(type, network) && (type != EConfigType.VLESS || flow.isNullOrEmpty())
 
     /**
      * What a config is run with, or null for no sharing.

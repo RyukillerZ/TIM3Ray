@@ -41,9 +41,15 @@ class MuxPolicyTest {
         }
         assertFalse(MuxPolicy.saverHelps(EConfigType.VLESS, "xhttp", null))
         assertFalse(MuxPolicy.saverHelps(EConfigType.VLESS, "tcp", "xtls-rprx-vision"))
-        for (type in EConfigType.entries.filter { it != EConfigType.VLESS && it != EConfigType.VMESS }) {
+        for (type in EConfigType.entries.filter { it !in setOf(EConfigType.VLESS, EConfigType.VMESS, EConfigType.POLICYGROUP, EConfigType.PROXYCHAIN) }) {
             assertFalse(MuxPolicy.saverHelps(type, "ws", null), type.name)
         }
         assertFalse(MuxPolicy.saverHelps(null, null, null))
+    }
+
+    @Test
+    fun saverHelps_groupsAndChains_whoseMembersShare() {
+        assertTrue(MuxPolicy.saverHelps(EConfigType.POLICYGROUP, null, null))
+        assertTrue(MuxPolicy.saverHelps(EConfigType.PROXYCHAIN, null, null))
     }
 }

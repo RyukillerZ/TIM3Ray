@@ -757,6 +757,13 @@
         <item quantity="other">%1$d devices</item>
     </plurals>
     <string name="tim3_tether_end_idle">Turned off: no device was connected for 10 minutes</string>
+    <string name="tim3_tether_end_phone_timer">The phone\'s hotspot was turned off. If you did not do that, turn off the phone\'s own hotspot timer too.</string>
+    <string name="tim3_tether_phone_timer_summary">Look for \"Turn off hotspot automatically\" or a timeout, and turn it off</string>
+    <string name="tim3_tether_empty_title">When no device is connected</string>
+    <string name="tim3_tether_empty_off">Turn off after 10 minutes</string>
+    <string name="tim3_tether_empty_off_summary">Saves battery.</string>
+    <string name="tim3_tether_empty_keep">Keep on</string>
+    <string name="tim3_tether_empty_keep_summary">Until you turn it off. Uses more battery, and some bank apps do not open while the hotspot is on.</string>
     <string name="tim3_tether_end_hotspot_off">Off: the phone\'s hotspot was turned off</string>
     <string name="tim3_tether_end_bypassed">Hotspot turned off: Android sent its traffic another way. Turn it on again here.</string>
     <string name="tim3_tether_end_failed">Could not turn on the hotspot</string>
@@ -772,7 +779,7 @@
     <string name="tim3_tether_needs_update">This phone first needs a newer hotspot part from Google. It is free, and your Android version stays the same.\n\n1. Open Google Play system update below and install what it offers.\n2. Restart the phone.\n3. Come back here. If this message is still here, look for one more update.\n\nUntil then, \"Share by proxy and QR code\" works: each device is set up once.</string>
     <string name="tim3_tether_open_update">Open Google Play system update</string>
     <string name="tim3_tether_open_update_summary">In the phone\'s settings: Security (or About phone), Google Play system update</string>
-    <string name="tim3_tether_notes">Uses the hotspot name and password from your phone\'s settings. If a hotspot is already on, it restarts once.\n\nWith Full VPN, devices use the VPN. If the VPN drops they lose internet until it reconnects; for a moment while it is coming back they may use the phone\'s own connection.\n\nTo save battery, the hotspot turns itself off after 10 minutes with no device.</string>
+    <string name="tim3_tether_notes">Uses the hotspot name and password from your phone\'s settings. If a hotspot is already on, it restarts once.\n\nWith Full VPN, devices use the VPN. If the VPN drops they lose internet until it reconnects; for a moment while it is coming back they may use the phone\'s own connection.</string>
     <string name="tim3_tether_channel">Hotspot without setup</string>
     <string name="tim3_tether_notification_title">TIM3Ray hotspot</string>
     <string name="tim3_tether_end_needs_wireless">Join a Wi-Fi and tap Turn on hotspot again. Needed once after the phone restarts.</string>

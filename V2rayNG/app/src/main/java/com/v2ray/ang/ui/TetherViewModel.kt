@@ -58,7 +58,12 @@ class TetherViewModel @JvmOverloads constructor(
         val isDebuggingKept: Boolean = false,
         /** Developer options go off together with USB debugging. Null: not up to TIM3Ray on this phone. */
         val isDeveloperOffWanted: Boolean? = null,
+        /** A hotspot without devices stays on, instead of ten minutes. */
+        val isKeptOn: Boolean = false,
     ) {
+        /** The phone's own timer turned the hotspot off against the user's choice. */
+        val isPhoneTimerInTheWay: Boolean get() = status.end == TetherEnd.PHONE_TIMER
+
         val isSupported: Boolean get() = support == HotspotSupport.READY
 
         /** The chosen transport is ready to bring the helper up. */
@@ -107,6 +112,10 @@ class TetherViewModel @JvmOverloads constructor(
         scope.launch {
             val saved = withContext(ioDispatcher) { attempt("read the hotspot mode") { gateway.savedMode() } }
             if (saved != null) _state.update { if (it.status.phase.isRunning) it else it.copy(mode = saved) }
+        }
+        scope.launch {
+            val isKeptOn = withContext(ioDispatcher) { attempt("read the choice for no devices") { gateway.isKeptOn() } } ?: false
+            _state.update { it.copy(isKeptOn = isKeptOn) }
         }
         scope.launch {
             val embedded = withContext(ioDispatcher) { attempt("read the transport") { gateway.isEmbedded() } } ?: true
@@ -173,6 +182,12 @@ class TetherViewModel @JvmOverloads constructor(
         if (!_state.value.canTurnDeveloperOff) return
         _state.update { it.copy(isDeveloperOffWanted = isWanted) }
         scope.launch(ioDispatcher) { attempt("save the Developer options choice") { gateway.wantDeveloperOff(isWanted) } }
+    }
+
+    /** Also while sharing: it counts at once. */
+    fun keepOn(isWanted: Boolean) {
+        _state.update { it.copy(isKeptOn = isWanted) }
+        scope.launch(ioDispatcher) { attempt("save the choice for no devices") { gateway.keepOn(isWanted) } }
     }
 
     /** The user is sent to Android's settings to turn on what the hotspot waits for. */

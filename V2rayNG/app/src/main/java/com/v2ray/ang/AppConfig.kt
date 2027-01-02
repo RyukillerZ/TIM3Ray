@@ -105,6 +105,8 @@ object AppConfig {
     const val PREF_TIM3_DEBUG_KEEP = "pref_tim3_debug_keep"
     /** Developer options go off together with USB debugging, for bank apps that refuse them too. */
     const val PREF_TIM3_DEVELOPER_OFF = "pref_tim3_developer_off"
+    /** Hotspot without setup: stays on without devices, instead of ten minutes. */
+    const val PREF_TIM3_HOTSPOT_KEEP_ON = "pref_tim3_hotspot_keep_on"
     /** Battery saver: off until the user turns it on, then on until the user turns it off. */
     const val PREF_TIM3_BATTERY_SAVER = "pref_tim3_battery_saver"
     const val PREF_ENABLE_LOCAL_PROXY = "pref_enable_local_proxy"

@@ -178,6 +178,25 @@ internal class Tethering(private val context: Context, private val type: Int, pr
         return builderClass.getMethod("build").call(builder)
     }
 
+    /** Whether Android turns off a hotspot without devices by itself; null when it does not say. */
+    fun isPhoneTimerOn(): Boolean? = savedConfig()?.let { it.javaClass.getMethod("isAutoShutdownEnabled").call(it) as? Boolean }
+
+    /** Name, password and the rest stay as they are. Also works while the hotspot is on. */
+    fun setPhoneTimer(isOn: Boolean): Boolean {
+        val wifi = context.getSystemService(Context.WIFI_SERVICE) ?: return false
+        val saved = savedConfig() ?: return false
+        val builderClass = Class.forName("android.net.wifi.SoftApConfiguration\$Builder")
+        val builder = builderClass.getConstructor(saved.javaClass).newInstance(saved)
+        builderClass.getMethod("setAutoShutdownEnabled", Boolean::class.javaPrimitiveType).call(builder, isOn)
+        return wifi.javaClass.getMethod("setSoftApConfiguration", saved.javaClass)
+            .call(wifi, builderClass.getMethod("build").call(builder)) == true
+    }
+
+    private fun savedConfig(): Any? {
+        val wifi = context.getSystemService(Context.WIFI_SERVICE) ?: return null
+        return wifi.javaClass.getMethod("getSoftApConfiguration").call(wifi)
+    }
+
     /** The Wi-Fi service's own way to start the hotspot. @return whether it accepted. */
     fun startThroughWifi(): Boolean {
         val wifi = context.getSystemService(Context.WIFI_SERVICE) ?: return false

@@ -29,4 +29,7 @@ interface ITetherHelper {
      * and Developer options with it.
      */
     oneway void atTheEnd(boolean keepDebugging, boolean turnDeveloperOff) = 6;
+
+    /** What becomes of a hotspot without devices: keepOn, or off after ten minutes. Before start, and at any time. */
+    oneway void withoutDevices(boolean keepOn) = 7;
 }

@@ -72,6 +72,10 @@ interface TetherGateway {
     fun isDeveloperOffWanted(): Boolean?
     fun wantDeveloperOff(isWanted: Boolean)
 
+    /** What becomes of a hotspot without devices: it stays on, or goes off after ten minutes. */
+    fun isKeptOn(): Boolean
+    fun keepOn(isWanted: Boolean)
+
     /** Before Android's Developer options are opened. False when the user has to turn them on. */
     fun showDeveloperOptions(): Boolean
 
@@ -156,6 +160,9 @@ class DefaultTetherGateway(private val application: Application) : TetherGateway
 
     override fun wantDeveloperOff(isWanted: Boolean) =
         DebugSwitch.wantDeveloperOff(application, isWanted, isSharing = TetherCenter.sharing.value.status.phase.isRunning)
+
+    override fun isKeptOn(): Boolean = TetherCenter.isKeptOn()
+    override fun keepOn(isWanted: Boolean) = TetherCenter.keepOn(isWanted)
 
     override fun showDeveloperOptions(): Boolean = DebugSwitch.showDeveloperOptions(application)
 
