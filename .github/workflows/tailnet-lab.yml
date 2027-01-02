@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   size:
+    if: contains(github.event.head_commit.message, '[size]')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -29,5 +30,34 @@ jobs:
     timeout-minutes: 60
     steps:
     - uses: actions/checkout@v7
-    - env: {GH_TOKEN: '${{ github.token }}'}
-      run: sudo -E bash core/tailnet-lab/idle.sh
+    - run: sudo bash core/tailnet-lab/idle.sh
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix: {api: ['34', '36']}
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-go@v6
+      with: {go-version: stable, cache: false}
+    - name: The probe app
+      run: |
+        mkdir b && cp core/tailnet-lab/main.go b/ && (cd b && go mod init probe >/dev/null 2>&1 && go get tailscale.com@latest 2>&1 | tail -1 && go mod tidy >/dev/null 2>&1 && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o libtailprobe.so .) && ls -l b/libtailprobe.so
+        P=$(ls -d $ANDROID_HOME/platforms/android-3[56]* | sort -V | head -1); B=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1); mkdir -p o/lib/x86_64 && cp b/libtailprobe.so o/lib/x86_64/
+        javac --release 17 -cp "$P/android.jar" -d o core/tailnet-lab/app/src/probe/tail/S.java && $B/d8 --min-api 31 --lib "$P/android.jar" --output o $(find o -name '*.class')
+        $B/aapt2 link -o o/u.apk --manifest core/tailnet-lab/app/AndroidManifest.xml -I "$P/android.jar" --min-sdk-version 31 --target-sdk-version 35
+        (cd o && zip -q -r u.apk classes.dex lib) && $B/zipalign -f 4 o/u.apk o/a.apk
+        keytool -genkeypair -keystore o/k -storepass probe123 -alias k -keyalg RSA -dname CN=probe >/dev/null 2>&1
+        $B/apksigner sign --ks o/k --ks-pass pass:probe123 --out tail.apk o/a.apk; ls -l tail.apk
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+        sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL 2>/dev/null || true
+    - uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: ${{ matrix.api }}
+        arch: x86_64
+        target: google_apis
+        disable-animations: true
+        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+        script: bash core/tailnet-lab/phone.sh
