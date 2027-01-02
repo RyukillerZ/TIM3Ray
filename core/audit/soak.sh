@@ -27,7 +27,7 @@ for n in E.fromstring(sys.stdin.read()).iter('node'):
     if sys.argv[1] in (n.get('text'),n.get('content-desc')): a,b,c,d=map(int,re.findall(r'\d+',n.get('bounds'))); print((a+c)//2,(b+d)//2); break" "$1"; }
 press(){ local p; p=$(xy "$1"); [ -n "$p" ] && adb shell input tap $p; }
 cat > page.sh <<'S'
-(printf "GET / HTTP/1.1\r\nHost: a.test\r\n\r\n"; sleep ${1:-1}) | nc -w 6 93.184.215.14 80 | wc -c
+(printf "GET / HTTP/1.1\r\nHost: shop.example.com\r\n\r\n"; sleep ${1:-1}) | nc -w 6 93.184.215.14 80 | wc -c
 S
 adb push page.sh /data/local/tmp/ >/dev/null
 page(){ adb shell "su 2000 sh /data/local/tmp/page.sh ${1:-1}" | tr -dc 0-9; }; got=0
