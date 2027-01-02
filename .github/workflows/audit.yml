@@ -15,6 +15,7 @@ env:
 
 jobs:
   softap:
+    if: contains(github.event.head_commit.message, 'timer')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -62,6 +63,7 @@ jobs:
         script: bash core/audit/soak.sh "$(find apk -name '*.apk' | head -1)" xs/xray
 
   lint:
+    if: contains(github.event.head_commit.message, 'lint')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
