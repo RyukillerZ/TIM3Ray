@@ -14,13 +14,20 @@ count(){ # name, minutes
   sleep 60; local c0 c1; c0=$(ps -o cputimes= -C tailscaled | head -1); timeout $(($2*60)) ip netns exec ph tcpdump -i p0 -n -tt -l 2>/dev/null > cap.txt; c1=$(ps -o cputimes= -C tailscaled | head -1)
   python3 - "$1" $2 <<'PY'
 import sys, collections
-m = int(sys.argv[2]); L = [l.split() for l in open("cap.txt") if " IP" in l]; T = [float(l[0]) for l in L]; t0 = T[0] if T else 0; aw = e = b = last = 0; end = t0 + m * 60
-for x in T: b += x - last > 10; last = x; aw += max(0, min(x + 10, end) - max(x, e)); e = max(e, x + 10)
-print(f"IDLE {sys.argv[1]:44s} packets {len(T)} ({len(T)/m:.1f}/min), wake-ups {b} ({b/m:.1f}/min), radio {100*aw/(m*60):.0f}%")
-kind = collections.Counter((next((w for w in l[2:5] if not w.startswith("10.77.0.2") and w not in (">", "IP")), "?")).rstrip(":") for l in L); print("   ", kind.most_common(6))
+m = int(sys.argv[2]); L = [l.split() for l in open("cap.txt") if " IP" in l]
+def host(l): return next((w for w in (l[2], l[4].rstrip(":")) if not w.startswith("10.77.0.2.")), "?")
+def show(name, T):
+    if not T: print(f"IDLE {name:58s} no packets"); return
+    end = T[0] + m * 60; aw = e = b = last = 0
+    for x in T: b += x - last > 10; last = x; aw += max(0, min(x + 10, end) - max(x, e)); e = max(e, x + 10)
+    print(f"IDLE {name:58s} packets {len(T)/m:5.1f}/min, separate wake-ups {b/m:.1f}/min, radio {100*aw/(m*60):.0f}%")
+show(sys.argv[1] + " | everything", [float(l[0]) for l in L])
+show(sys.argv[1] + " | without our own test control server", [float(l[0]) for l in L if ":8080" not in " ".join(l) and ".8080" not in " ".join(l[2:5])])
+for h, n in collections.Counter(map(host, L)).most_common(5):
+    T = [float(l[0]) for l in L if host(l) == h]; show(sys.argv[1] + " | only " + h, T); g = sorted(y - x for x, y in zip(T, T[1:]) if y - x > 2); print("      usual gap", round(g[len(g)//2], 1) if g else "-", "s")
 PY
 }
 count "nothing used" $MIN
-( while :; do ask $A >/dev/null; sleep 300; done ) & count "the other device keeps asking every 5 min" 10
+( while :; do ask $A >/dev/null; sleep 300; done ) >/dev/null 2>&1 & BG=$!; count "the other device keeps asking every 5 min" 10
 echo "after all that, from the other device: $(ask $A)"; grep -iE "derp.*connected|home is now" tsphone.log | tail -2 | cut -c1-160
-pkill tailscaled; pkill hs; exit 0
+kill $BG; pkill tailscaled; pkill hs; exit 0
