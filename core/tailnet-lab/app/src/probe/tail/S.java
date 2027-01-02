@@ -22,6 +22,8 @@ public class S extends Service {
       ProcessBuilder b = new ProcessBuilder(getApplicationInfo().nativeLibraryDir + "/libtailprobe.so", getFilesDir() + "/ts", i.getStringExtra("control"), i.getStringExtra("key"));
       b.environment().put("LINKS", links.toString()); b.environment().put("HOME", getFilesDir().getPath()); b.environment().put("TMPDIR", getCacheDir().getPath());
       b.environment().put("SSL_CERT_DIR", "/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts");
+      String ca = i.getStringExtra("ca"); // the test server's own certificate, next to the phone's
+      if (ca != null) { File d = new File(getFilesDir(), "ca"); d.mkdirs(); try (FileOutputStream o = new FileOutputStream(new File(d, "lab.pem"))) { o.write(android.util.Base64.decode(ca, 0)); } b.environment().put("SSL_CERT_DIR", d + ":" + b.environment().get("SSL_CERT_DIR")); }
       b.redirectErrorStream(true); String px = i.getStringExtra("proxy"); if (px != null) { b.environment().put("HTTP_PROXY", px); b.environment().put("HTTPS_PROXY", px); } b.environment().put("TS_NO_LOGS_NO_SUPPORT", "true"); Process p = node = b.start(); android.util.Log.i("TAILPROBE", "links " + links);
       String control = i.getStringExtra("control");
       new Thread(() -> { for (String u : new String[] {control + "/health", "https://controlplane.tailscale.com/derpmap/default"}) try { android.util.Log.i("TAILPROBE", "links: the app itself reads " + u + " " + ((java.net.HttpURLConnection) new java.net.URL(u).openConnection()).getResponseCode()); } catch (Exception e) { android.util.Log.i("TAILPROBE", "links: " + u + " " + e); } }).start();

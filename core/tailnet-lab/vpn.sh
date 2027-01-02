@@ -6,7 +6,9 @@ U=11111111-2222-4333-8444-555555555555; PUB=93.184.215.15; PKG=$("$(ls "$ANDROID
 s(){ timeout 40 adb shell "$@" 2>&1 | tr -d '\r'; }; now(){ date +%s%N | cut -c1-13; }
 ok(){ echo "$([ "$2" = "$3" ] && echo PASS || echo FAIL) $1${4:+ | $4}$([ "$2" = "$3" ] || echo " (got: $2)")"; }
 echo "=== Android $(s getprop ro.build.version.release) API $(s getprop ro.build.version.sdk), $PKG"
-sudo ip addr add $PUB/32 dev lo; head_up http://$PUB:8080; node pc 41002 "" http://$PUB:8080
+sudo ip addr add $PUB/32 dev lo; openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=lab" -addext "subjectAltName=IP:$PUB" -keyout t.key -out t.crt 2>/dev/null; cat t.key t.crt > t.pem; which socat >/dev/null || sudo apt-get install -y -q socat >/dev/null 2>&1
+sudo socat OPENSSL-LISTEN:443,bind=$PUB,cert=$W/t.pem,verify=0,fork,reuseaddr TCP:127.0.0.1:8080 2>/dev/null &
+cat /etc/ssl/certs/ca-certificates.crt t.crt > ca.pem; export SSL_CERT_FILE=$W/ca.pem; CTL=https://$PUB; head_up $CTL; node pc 41002 "" $CTL
 echo '{"log":{"loglevel":"info"},"inbounds":[{"listen":"0.0.0.0","port":18801,"protocol":"vless","settings":{"clients":[{"id":"'$U'"}],"decryption":"none"}}],"outbounds":[{"protocol":"freedom"}]}' > srv.json
 $R/xs/xray run -c srv.json > srv.log 2>&1 & sleep 2
 adb install -r "$TIM" | tail -1; adb install -r "$APK" | tail -1; s appops set $PKG ACTIVATE_VPN allow; s pm grant $PKG android.permission.POST_NOTIFICATIONS
@@ -14,7 +16,7 @@ PU=$(s cmd package list packages -U probe.tail | grep -oE 'uid:[0-9]+' | cut -d:
 fw(){ s "su 0 iptables $*"; }
 fw -N lab; fw -A lab -o lo -j RETURN; fw -A lab -d 10.0.2.0/24 -j RETURN; fw -A lab -o tun0 -m owner --uid-owner $PU -j REJECT; fw -A lab -o tun0 -j RETURN; fw -A lab -j REJECT; fw -I OUTPUT -j lab; s "su 0 ip6tables -I OUTPUT ! -o lo -j REJECT"
 health(){ echo -e "GET /health HTTP/1.0\r\n\r" | timeout 12 adb shell "toybox nc -w 6 $PUB 8080" 2>/dev/null | head -1 | tr -d '\r' | grep -c "200"; }
-up(){ s logcat -c; T0=$(now); s am start-foreground-service -n probe.tail/.S --es control http://$PUB:8080 --es key "$K" ${1:+--es proxy $1} >/dev/null; for i in $(seq 1 ${2:-50}); do sleep 1; G=$(s logcat -d -s TAILPROBE:I | grep -oE "TAILPROBE: (UP|FAILED).*" | head -1); [ -n "$G" ] && break; done; echo "  ${G:-no answer} after $((($(now)-T0)/1000)).$((($(now)-T0)%1000/100)) s"; }
+up(){ s logcat -c; T0=$(now); s am start-foreground-service -n probe.tail/.S --es control $CTL --es key "$K" --es ca "$(base64 -w0 t.crt)" ${1:+--es proxy $1} >/dev/null; for i in $(seq 1 ${2:-50}); do sleep 1; G=$(s logcat -d -s TAILPROBE:I | grep -oE "TAILPROBE: (UP|FAILED).*" | head -1); [ -n "$G" ] && break; done; echo "  ${G:-no answer} after $((($(now)-T0)/1000)).$((($(now)-T0)%1000/100)) s"; }
 down(){ s am stop-service -n probe.tail/.S >/dev/null; sleep 3; }
 procs(){ s ps -A -o NAME,ARGS | grep -c libtailprobe; }
 until_ask(){ local t=$(now) i; for i in $(seq 1 30); do [ "$(ask $A)" = "hello from inside the app" ] && { echo "$((($(now)-t)/1000))"; return; }; sleep 1; done; echo never; }
@@ -34,7 +36,7 @@ echo "--- 5. screen off 5 min, deep Doze"; s dumpsys battery unplug; s input key
 echo "--- 6. the VPN stops and comes back while Tailscale is on"; s am force-stop $PKG; sleep 8; ok "VPN off: not reached (no data)" "$(ask $A | grep -c hello)" 0
 s "am start -W -a android.intent.action.VIEW -d 'tim3ray://install-config?url=$E&connect=1' $PKG" | tail -1; for i in $(seq 1 30); do sleep 2; [ "$(health)" = 1 ] && break; done; ok "VPN back" "$(health)" 1; echo "  reached again by itself after $(until_ask) s"
 down; echo "--- 7. TIM3Ray's core sends 100.64.x to Tailscale, the rest as before (on this computer)"; cd $W; ( python3 -m http.server 8123 --bind 127.0.0.1 >/dev/null 2>&1 & ); PCIP=$(./tailscale --socket=$W/stpc.sock ip -4); echo "  core: $CORE"; chmod +x "$CORE"; "$CORE" version | head -1
-BRIDGE=1 $R/nodeprobe $W/br http://$PUB:8080 "$K" > br.log 2>&1 & for i in $(seq 1 40); do sleep 1; grep -q "^BRIDGE" br.log && break; done; BA=; BC=; read -r _ BA BC _ < <(grep -m1 "^BRIDGE" br.log); [ -n "${BA:-}" ] || grep -v "\[v" br.log | tail -25 | cut -c1-220
+BRIDGE=1 $R/nodeprobe $W/br $CTL "$K" > br.log 2>&1 & for i in $(seq 1 40); do sleep 1; grep -q "^BRIDGE" br.log && break; done; BA=; BC=; read -r _ BA BC _ < <(grep -m1 "^BRIDGE" br.log); [ -n "${BA:-}" ] || grep -v "\[v" br.log | tail -25 | cut -c1-220
 cfg(){ python3 - "$1" ${BA%:*} ${BA##*:} "$BC" <<'PY'
 import json, sys
 on, h, p, c = sys.argv[1:5]
@@ -46,4 +48,4 @@ PY
 }
 get(){ curl -s -m 12 -o /dev/null -w '%{http_code}' -x socks5h://127.0.0.1:1080 "$1"; }
 for on in 0 1; do cfg $on > cl.json; "$CORE" run -c cl.json > cl$on.log 2>&1 & C=$!; sleep 3; ok "rule $on: a device on Tailscale (http://$PCIP:8123)" "$(get http://$PCIP:8123/)" $([ $on = 1 ] && echo 200 || echo 000); ok "rule $on: an ordinary site through the VPN" "$(get http://$PUB:8080/health)" 200; kill $C; sleep 1; done; tail -2 cl1.log
-echo "=== TAILNET VPN DONE"; pkill nodeprobe; pkill xray; pkill -f http.server; pkill tailscaled; pkill -x hs; exit 0
+echo "=== TAILNET VPN DONE"; sudo pkill socat; pkill nodeprobe; pkill xray; pkill -f http.server; pkill tailscaled; pkill -x hs; exit 0
