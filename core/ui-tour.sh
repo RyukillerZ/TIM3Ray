@@ -104,7 +104,8 @@ grep -q "Options for Backup SG" ui.xml && { adb shell input keyevent BACK; sleep
 check "Back from Config goes to Home" says "Tap to connect"
 tap "Config"; check "and the search is over" says "Options for Eastel payload"
 tap "More options"; shot 06-config-menu; check "Config's menu is complete" sh -c "echo '$(screen)' | grep -q 'New group.*Restart'"; adb shell input keyevent BACK; sleep 1
-tap "Hotspot"; shot 07-hotspot; check "Hotspot: what devices use, and the proxy way" sh -c "echo '$(screen)' | grep -q 'Full VPN' && echo '$(screen)' | grep -q 'Share by proxy and QR code'"
+both(){ dump; grep -qF "$1" ui.xml && grep -qF "$2" ui.xml; }   # the words hold apostrophes, which a quoted echo does not survive
+tap "Hotspot"; shot 07-hotspot; check "Hotspot: what devices use, and the proxy way" both "Full VPN" "Share by proxy and QR code"
 tap "Share by proxy and QR code"; sleep 1; check "the proxy hotspot opens" says "Share VPN with hotspot devices"; shot 08-hotspot-proxy; adb shell input keyevent BACK; sleep 1
 tap "More"; shot 09-more; check "More: everything else" sh -c "echo '$(screen)' | grep -q 'Settings.*Per-app.*Routing.*Auto-switch.*subscriptions.*Asset.*Backup.*update.*About'"
 check "More: no Logcat for users" not sh -c "echo '$(screen)' | grep -q Logcat"
