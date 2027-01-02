@@ -34,7 +34,10 @@ page(){ adb shell "su 2000 sh /data/local/tmp/page.sh ${1:-1}" | tr -dc 0-9; }; 
 loads(){ [ "$(page)" -gt 19000 ] 2>/dev/null; }
 state(){ local d; d=$(adb shell pidof "$PKG:daemon" | tr -d '\r'); [ -n "$d" ] || d=$(adb shell "ps -A -o PID,NAME" | grep "$PKG:" | awk '{print $1}' | head -1)
   echo "  $1: VPN process memory $(adb shell dumpsys meminfo $d | awk '/TOTAL PSS/{print int($3/1024)}') MB, open files $(adb shell ls /proc/$d/fd | wc -l), threads $(adb shell ls /proc/$d/task | wc -l); server connections $(ss -Htn state established '( sport = :9001 )' | wc -l)"; }
-within 60 up; sleep 6; ok "connected" loads; state "start"
+within 60 up; sleep 6
+echo "  one page by hand: $(adb shell 'su 2000 sh /data/local/tmp/page.sh 1' 2>&1 | tr -d '\r' | head -3)"; adb shell "ls -la /data/local/tmp/page.sh; cat /data/local/tmp/page.sh; su 2000 id; ip route get 93.184.215.14 uid 2000" | head; curl -s -m 5 -o /dev/null -w "  the web server itself: %{http_code} %{size_download}\n" http://127.0.0.1:9102/; tail -5 srv.log
+[ -n "$(page)" ] && [ "$(page)" -gt 19000 ] || { adb shell "su 2000 sh -x /data/local/tmp/page.sh 2"; exit 1; }
+ok "connected" loads; state "start"
 press "Battery saver"; sleep 1; press "Turn on"; sleep 8; within 30 up; ok "Battery saver on: works" loads; state "Battery saver on"
 B=$(xy "Battery saver")
 for i in $(seq 15); do adb shell input tap $B; sleep 0.4; adb shell input keyevent BACK; sleep 0.6; adb shell am start -n $MAIN >/dev/null 2>&1; sleep 0.5; done   # off/dialog/closed again, quickly
