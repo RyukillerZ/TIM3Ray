@@ -1,0 +1,136 @@
+name: audit
+
+# A look for weak spots in a released build. Builds no APK for users.
+on:
+  push:
+    branches: [hotspot-shizuku]
+    paths: ['core/audit/**', '.github/workflows/audit.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  softap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ['30', '31', '33', '34', '35', '36', '37.2']
+    steps:
+    - uses: actions/checkout@v7
+    - run: |
+        sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL 2>/dev/null || true
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+    - uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: ${{ matrix.api }}
+        arch: x86_64
+        target: google_apis
+        disable-animations: true
+        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+        script: bash core/audit/softap.sh
+
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ['34', '36']
+    steps:
+    - uses: actions/checkout@v7
+    - run: |
+        gh run download 53107297374 -n TIM3Ray-emulator-x86_64-release -D apk
+        curl -fsSL -o xs.zip https://github.com/XTLS/Xray-core/releases/download/v25.10.15/Xray-linux-64.zip
+        mkdir xs && unzip -q xs.zip -d xs && chmod +x xs/xray
+        sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL 2>/dev/null || true
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+    - uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: ${{ matrix.api }}
+        arch: x86_64
+        target: google_apis
+        disable-animations: true
+        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+        script: bash core/audit/soak.sh "$(find apk -name '*.apk' | head -1)" xs/xray
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: recursive
+    - name: Cache key of the native parts this branch does not change
+      run: echo "NATIVE=$(git rev-parse HEAD:AndroidLibXrayLite HEAD:core/patches HEAD:compile-hevtun.sh HEAD:hev-socks5-tunnel | sha256sum | cut -c1-16)" >> "$GITHUB_ENV"
+    - uses: actions/cache/restore@v5
+      id: native
+      with:
+        path: V2rayNG/app/libs
+        key: tether-native-x86_64-${{ env.NATIVE }}
+    - uses: android-actions/setup-android@v4
+      with:
+        log-accepted-android-sdk-licenses: false
+        cmdline-tools-version: '14742923'
+        packages: 'platforms;android-37.0 build-tools;37.0.0 platform-tools ndk;29.0.14206865'
+    - uses: actions/setup-go@v6
+      with:
+        go-version-file: AndroidLibXrayLite/go.mod
+        cache-dependency-path: core/tether/go.sum
+    - name: Xray core and tun2socks (only when not cached)
+      if: steps.native.outputs.cache-hit != 'true'
+      run: |
+        set -euo pipefail
+        export NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865 ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865
+        sed 's/^ABIS=.*/ABIS="x86_64"/' compile-hevtun.sh > "$PWD/hevtun-x86.sh"; bash hevtun-x86.sh
+        mkdir -p V2rayNG/app && cp -r libs V2rayNG/app/
+        REV=$(awk '$1=="github.com/xtls/xray-core"{print $2}' AndroidLibXrayLite/go.mod | sed 's/.*-//')
+        git clone -q --filter=blob:none https://github.com/XTLS/Xray-core "$RUNNER_TEMP/xray-core"
+        git -C "$RUNNER_TEMP/xray-core" checkout -q --detach "$REV"
+        for p in "$PWD"/core/patches/*.patch; do git -C "$RUNNER_TEMP/xray-core" apply "$p"; done
+        go install golang.org/x/mobile/cmd/gomobile@latest
+        export PATH=$PATH:$(go env GOPATH)/bin
+        cd AndroidLibXrayLite
+        go mod edit -replace github.com/xtls/xray-core="$RUNNER_TEMP/xray-core"
+        mkdir -p assets data; bash gen_assets.sh download; cp data/*.dat assets/
+        gomobile init; go mod tidy
+        gomobile bind -androidapi 24 -target android/amd64 -trimpath -ldflags='-s -w -buildid= -checklinkname=0' \
+          -o "$GITHUB_WORKSPACE/V2rayNG/app/libs/libv2ray.aar" ./
+    - uses: actions/cache/save@v5
+      if: steps.native.outputs.cache-hit != 'true'
+      with:
+        path: V2rayNG/app/libs
+        key: tether-native-x86_64-${{ env.NATIVE }}
+    - name: Hotspot engine
+      run: |
+        export NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865
+        rm -rf libs/x86_64/libtim3tether.so
+        ABIS=x86_64 bash compile-tether.sh && mkdir -p V2rayNG/app/libs/x86_64 && cp libs/x86_64/libtim3tether.so V2rayNG/app/libs/x86_64/
+        find V2rayNG/app/libs -type f | xargs ls -la
+    - uses: actions/setup-java@v6.3.0
+      with:
+        distribution: temurin
+        java-version: '21'
+    - uses: gradle/actions/setup-gradle@v6
+    - name: Android lint
+      working-directory: V2rayNG
+      run: |
+        echo "sdk.dir=${ANDROID_HOME}" > local.properties; chmod 755 gradlew
+        sed -i '10i\    ndkVersion = "29.0.14206865"' app/build.gradle.kts
+        ./gradlew lintPlaystoreDebug --continue > lint.log 2>&1 || true; tail -15 lint.log
+        python3 - <<'PY'
+        import glob, collections, xml.etree.ElementTree as E
+        for f in glob.glob("app/build/reports/lint-results-*.xml"):
+            n = collections.Counter(); L = []
+            for i in E.parse(f).getroot():
+                n[i.get("severity"), i.get("id")] += 1; l = i.find("location"); p = l.get("file").split("/app/")[-1] + ":" + str(l.get("line"))
+                if i.get("severity") in ("Error", "Fatal") or "hotspot" in p or "Tether" in p or "ui/main" in p: L.append((i.get("severity"), i.get("id"), p, i.get("message")[:170]))
+            print(f); [print("  ", k, v) for k, v in n.most_common()]; [print("LINT", *x) for x in L[:80]]
+        PY
