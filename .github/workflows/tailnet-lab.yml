@@ -1,0 +1,33 @@
+name: tailnet-lab
+
+# Research: what Tailscale inside the app would weigh and cost. Builds nothing for users.
+on:
+  push:
+    branches: [hotspot-shizuku]
+    paths: ['core/tailnet-lab/**', '.github/workflows/tailnet-lab.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  size:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-go@v6
+      with: {go-version: stable, cache: false}
+    - run: |
+        mkdir b && cp core/tailnet-lab/main.go b/ && cd b && go mod init probe >/dev/null 2>&1 && go get tailscale.com@latest 2>&1 | tail -2 && go mod tidy >/dev/null 2>&1; grep "tailscale.com " go.mod; go version
+        OMIT=$(go run tailscale.com/cmd/featuretags --min --add=netstack,advertiseroutes 2>/dev/null || true); echo "omit: ${OMIT:0:200}"
+        for t in "" "$OMIT"; do for a in arm64 arm; do
+          CGO_ENABLED=0 GOOS=$([ $a = arm ] && echo linux || echo android) GOARCH=$a GOARM=7 go build -trimpath -tags "$t" -ldflags "-s -w" -o out-$a . 2>&1 | tail -5
+          [ -f out-$a ] && { zip -q -9 z.zip out-$a; echo "SIZE $a ${t:+reduced} file $(stat -c %s out-$a) in the APK $(stat -c %s z.zip)"; rm -f z.zip out-$a; }
+        done; done
+  idle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@v7
+    - env: {GH_TOKEN: '${{ github.token }}'}
+      run: sudo -E bash core/tailnet-lab/idle.sh
