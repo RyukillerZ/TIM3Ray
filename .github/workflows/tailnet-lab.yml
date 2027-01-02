@@ -101,3 +101,17 @@ jobs:
         disable-animations: true
         emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
         script: bash core/tailnet-lab/vpn.sh
+  bridge:
+    if: contains(github.event.head_commit.message, '[bridge]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-go@v6
+      with: {go-version: stable, cache: false}
+    - env: {GH_TOKEN: '${{ github.token }}'}
+      run: |
+        gh run download 53256465909 -n xray-tim3-linux-amd64 -D core-tim3
+        curl -fsSL -o xs.zip https://github.com/XTLS/Xray-core/releases/download/v25.10.15/Xray-linux-64.zip; mkdir xs && unzip -q xs.zip -d xs
+        mkdir b && cp core/tailnet-lab/*.go b/ && cd b && go mod init probe >/dev/null 2>&1 && go get tailscale.com@latest 2>&1 | tail -1 && go mod tidy >/dev/null 2>&1 && CGO_ENABLED=0 go build -trimpath -o ../nodeprobe .
+    - run: bash core/tailnet-lab/bridge.sh
