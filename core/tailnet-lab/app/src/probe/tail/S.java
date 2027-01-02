@@ -21,6 +21,8 @@ public class S extends Service {
       b.environment().put("LINKS", links.toString()); b.environment().put("HOME", getFilesDir().getPath()); b.environment().put("TMPDIR", getCacheDir().getPath());
       b.environment().put("SSL_CERT_DIR", "/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts");
       b.redirectErrorStream(true); Process p = b.start(); android.util.Log.i("TAILPROBE", "links " + links);
+      String control = i.getStringExtra("control");
+      new Thread(() -> { for (String u : new String[] {control + "/health", "https://controlplane.tailscale.com/derpmap/default"}) try { android.util.Log.i("TAILPROBE", "links: the app itself reads " + u + " " + ((java.net.HttpURLConnection) new java.net.URL(u).openConnection()).getResponseCode()); } catch (Exception e) { android.util.Log.i("TAILPROBE", "links: " + u + " " + e); } }).start();
       new Thread(() -> { try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) { String l; while ((l = r.readLine()) != null) android.util.Log.i("TAILPROBE", l); android.util.Log.i("TAILPROBE", "ended " + p.waitFor()); } catch (Exception e) { android.util.Log.i("TAILPROBE", "" + e); } }).start();
     } catch (Exception e) { android.util.Log.i("TAILPROBE", "FAILED " + e); }
     return START_NOT_STICKY;

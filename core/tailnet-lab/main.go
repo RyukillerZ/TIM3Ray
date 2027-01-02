@@ -30,6 +30,8 @@ func main() {
 			}
 			return out, nil
 		})
+		name, _, _ := strings.Cut(links, "=")
+		netmon.UpdateLastKnownDefaultRouteInterface(name)
 	}
 	s := &tsnet.Server{Dir: dir, Hostname: "phoneapp", ControlURL: control, AuthKey: key, Logf: func(f string, a ...any) { fmt.Printf("log "+f+"\n", a...) }}
 	ctx, stop := context.WithTimeout(context.Background(), 90*time.Second)
